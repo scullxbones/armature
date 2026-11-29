@@ -7,16 +7,16 @@ const (
 	dagEraCanonical
 )
 
-// DAGMode is the classified dag-transition action. RootID is TargetID for
+// dagMode is the classified dag-transition action. RootID is TargetID for
 // legacy confirm and Payload.IssueID for canonical promote (they may differ).
-type DAGMode struct {
+type dagMode struct {
 	era        dagEra
 	RootID     string
 	Confidence string
 	Confirmed  bool
 }
 
-func (m DAGMode) Canonical() bool {
+func (m dagMode) Canonical() bool {
 	return m.era == dagEraCanonical
 }
 
@@ -24,19 +24,19 @@ func (m DAGMode) Canonical() bool {
 // the canonical path only; it is not an era discriminator. Empty canonical To
 // defaults to verified. IssueID presence selects canonical even if Confirmed
 // is also set.
-func DecodeDAGMode(op Op) DAGMode {
+func DecodeDAGMode(op Op) dagMode {
 	if op.Payload.IssueID != "" {
 		confidence := op.Payload.To
 		if confidence == "" {
 			confidence = "verified"
 		}
-		return DAGMode{
+		return dagMode{
 			era:        dagEraCanonical,
 			RootID:     op.Payload.IssueID,
 			Confidence: confidence,
 		}
 	}
-	return DAGMode{
+	return dagMode{
 		era:       dagEraLegacy,
 		RootID:    op.TargetID,
 		Confirmed: op.Payload.Confirmed,

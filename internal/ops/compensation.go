@@ -1,27 +1,27 @@
 package ops
 
-// WorktreeAction is the tri-state worktree restore encoded onto Payload.
+// worktreeAction is the tri-state worktree restore encoded onto Payload.
 // Dual wire flags (WorktreePath + ClearWorktreePath) are the JSONL encoding,
 // not the writer contract: empty WorktreePath means leave, not clear.
-type WorktreeAction uint8
+type worktreeAction uint8
 
 const (
-	WorktreeUnchanged WorktreeAction = iota
+	WorktreeUnchanged worktreeAction = iota
 	WorktreeClear
 	WorktreeSet
 )
 
 // WorktreeRestore is the typed tri-state (clear | set | leave/unchanged).
 type WorktreeRestore struct {
-	Action WorktreeAction
+	Action worktreeAction
 	Path   string
 }
 
-// EncodeWorktree maps the tri-state onto the historical payload flags.
+// encodeWorktree maps the tri-state onto the historical payload flags.
 // Clear takes the clear_worktree_path bit. Set writes a non-empty path.
 // Unchanged writes neither. A Set with an empty path encodes as Clear
 // because an empty worktree_path is indistinguishable from omitempty leave.
-func EncodeWorktree(w WorktreeRestore) (worktreePath string, clear bool) {
+func encodeWorktree(w WorktreeRestore) (worktreePath string, clear bool) {
 	switch w.Action {
 	case WorktreeClear:
 		return "", true
@@ -76,7 +76,7 @@ type Compensation struct {
 
 // Encode writes Compensation onto the append-only Payload schema.
 func (c Compensation) Encode() Payload {
-	path, clear := EncodeWorktree(c.Worktree)
+	path, clear := encodeWorktree(c.Worktree)
 	return Payload{
 		To:                                c.To,
 		RestoreClaim:                      c.RestoreClaim,
