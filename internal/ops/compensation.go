@@ -31,7 +31,6 @@ func encodeWorktree(w WorktreeRestore) (worktreePath string, clear bool) {
 	}
 }
 
-// DecodeWorktreeRestore lets ClearWorktreePath win when both wire flags are set.
 func DecodeWorktreeRestore(p Payload) WorktreeRestore {
 	if p.ClearWorktreePath {
 		return WorktreeRestore{Action: WorktreeClear}
