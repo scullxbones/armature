@@ -7,8 +7,8 @@ const (
 	dagEraCanonical
 )
 
-// dagMode is the classified dag-transition action. RootID is TargetID for
-// legacy confirm and Payload.IssueID for canonical promote (they may differ).
+// RootID is TargetID for legacy confirm and Payload.IssueID for canonical
+// promote (they may differ).
 type dagMode struct {
 	era        dagEra
 	RootID     string

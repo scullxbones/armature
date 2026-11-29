@@ -18,7 +18,6 @@ type LeaseFacts struct {
 	ClaimToken             string
 }
 
-// CompensationInput is the borrowed, read-only decision input for PlanCompensation.
 type CompensationInput struct {
 	Prior        LeaseFacts
 	WorkerID     string
@@ -29,8 +28,7 @@ type CompensationInput struct {
 // PlanCompensation is a pure restore-vs-release decision. It returns the
 // compensating Transition payload encoded from ops.Compensation: restore a
 // live same-Worker lease, or release a stale/foreign lease to open. Empty
-// WorkerID or IfClaimToken is an input error. Inputs are never mutated.
-// Worktree flags are written only through WorktreeRestore.
+// WorkerID or IfClaimToken is an input error.
 func PlanCompensation(in CompensationInput) (ops.Payload, error) {
 	if in.WorkerID == "" {
 		return ops.Payload{}, fmt.Errorf("worker ID is required")
