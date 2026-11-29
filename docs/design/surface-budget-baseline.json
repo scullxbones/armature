@@ -1061,7 +1061,7 @@
       ]
     },
     "internal/ops": {
-      "count": 231,
+      "count": 224,
       "names": [
         "AffectsValidity",
         "AppendAndCommit",
@@ -1086,16 +1086,10 @@
         "Compensation.To",
         "Compensation.Worktree",
         "CurrentSchemaVersion",
-        "DAGMode",
-        "DAGMode.Canonical",
-        "DAGMode.Confidence",
-        "DAGMode.Confirmed",
-        "DAGMode.RootID",
         "DecodeContextFiles",
         "DecodeDAGMode",
         "DecodeScope",
         "DecodeWorktreeRestore",
-        "EncodeWorktree",
         "ExtractOps",
         "GateEvidence",
         "GateEvidence.ActionsRepository",
@@ -1286,7 +1280,6 @@
         "TruncateWorkerID",
         "ValidTransitionTargets",
         "WorkerOwnsLog",
-        "WorktreeAction",
         "WorktreeClear",
         "WorktreeRestore",
         "WorktreeRestore.Action",

@@ -43,7 +43,7 @@ func TestCompensationEncode_REQ_MATENC_S1_T3(t *testing.T) {
 
 	t.Run("empty set encodes as clear not leave", func(t *testing.T) {
 		t.Parallel()
-		path, clear := EncodeWorktree(WorktreeRestore{Action: WorktreeSet, Path: ""})
+		path, clear := encodeWorktree(WorktreeRestore{Action: WorktreeSet, Path: ""})
 		assert.True(t, clear)
 		assert.Empty(t, path)
 		decoded := DecodeWorktreeRestore(Payload{WorktreePath: path, ClearWorktreePath: clear})

@@ -30,7 +30,7 @@ type CompensationInput struct {
 // compensating Transition payload encoded from ops.Compensation: restore a
 // live same-Worker lease, or release a stale/foreign lease to open. Empty
 // WorkerID or IfClaimToken is an input error. Inputs are never mutated.
-// Worktree flags are written only via EncodeWorktree.
+// Worktree flags are written only through WorktreeRestore.
 func PlanCompensation(in CompensationInput) (ops.Payload, error) {
 	if in.WorkerID == "" {
 		return ops.Payload{}, fmt.Errorf("worker ID is required")
