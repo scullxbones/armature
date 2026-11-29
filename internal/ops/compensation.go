@@ -1,6 +1,5 @@
 package ops
 
-// worktreeAction is the tri-state worktree restore encoded onto Payload.
 // Dual wire flags (WorktreePath + ClearWorktreePath) are the JSONL encoding,
 // not the writer contract: empty WorktreePath means leave, not clear.
 type worktreeAction uint8
@@ -11,16 +10,13 @@ const (
 	WorktreeSet
 )
 
-// WorktreeRestore is the typed tri-state (clear | set | leave/unchanged).
 type WorktreeRestore struct {
 	Action worktreeAction
 	Path   string
 }
 
-// encodeWorktree maps the tri-state onto the historical payload flags.
-// Clear takes the clear_worktree_path bit. Set writes a non-empty path.
-// Unchanged writes neither. A Set with an empty path encodes as Clear
-// because an empty worktree_path is indistinguishable from omitempty leave.
+// A Set with an empty path encodes as Clear because an empty worktree_path
+// is indistinguishable from omitempty leave.
 func encodeWorktree(w WorktreeRestore) (worktreePath string, clear bool) {
 	switch w.Action {
 	case WorktreeClear:
@@ -35,8 +31,7 @@ func encodeWorktree(w WorktreeRestore) (worktreePath string, clear bool) {
 	}
 }
 
-// DecodeWorktreeRestore reads the wire flags. ClearWorktreePath wins when both
-// are set, matching applyTransition precedence.
+// DecodeWorktreeRestore lets ClearWorktreePath win when both wire flags are set.
 func DecodeWorktreeRestore(p Payload) WorktreeRestore {
 	if p.ClearWorktreePath {
 		return WorktreeRestore{Action: WorktreeClear}
@@ -47,7 +42,6 @@ func DecodeWorktreeRestore(p Payload) WorktreeRestore {
 	return WorktreeRestore{Action: WorktreeUnchanged}
 }
 
-// Apply returns the worktree path after this restore against current.
 func (w WorktreeRestore) Apply(current string) string {
 	switch w.Action {
 	case WorktreeClear:
@@ -59,8 +53,6 @@ func (w WorktreeRestore) Apply(current string) string {
 	}
 }
 
-// Compensation is the typed claim-compensation payload (Arena B graft).
-// Encode is the writer contract; callers do not set dual worktree flags.
 type Compensation struct {
 	To                                string
 	RestoreClaim                      bool
@@ -74,7 +66,6 @@ type Compensation struct {
 	Worktree                          WorktreeRestore
 }
 
-// Encode writes Compensation onto the append-only Payload schema.
 func (c Compensation) Encode() Payload {
 	path, clear := encodeWorktree(c.Worktree)
 	return Payload{

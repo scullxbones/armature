@@ -18,7 +18,6 @@ type LeaseFacts struct {
 	ClaimToken             string
 }
 
-// CompensationInput is the borrowed, read-only decision input for PlanCompensation.
 type CompensationInput struct {
 	Prior        LeaseFacts
 	WorkerID     string
