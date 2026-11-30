@@ -780,6 +780,8 @@ func TestErrSwallow_fixtures_REQ_ERRSWALLOW(t *testing.T) {
 		{"func_lit.go", "function literal discards an error parameter"},
 		{"assigned_lit.go", "func swallowClose only discards a Close error"},
 		{"alias_error.go", "func ignore discards an error parameter"},
+		{"bool_and_error.go", "func dropBoth only discards a call error"},
+		{"concrete_error.go", "func ignore only discards a call error"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {

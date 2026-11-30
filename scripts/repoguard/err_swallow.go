@@ -663,6 +663,12 @@ func (d *discardWalk) assign(s *ast.AssignStmt) bool {
 	if !ok || isExcludedCall(call) {
 		return false
 	}
+	known, yes := callResultIsError(call, d.facts)
+	if known && !yes && !isCloseCall(call) && !callContainsClose(call) && !swallowCallee(call, d.known) {
+		// A bool (or other non-error) result is not a swallow, and it must
+		// not hide a later blanked error in the same body.
+		return true
+	}
 	if !d.noteErrorCall(call) {
 		return false
 	}
@@ -1015,7 +1021,48 @@ func callResultIsError(call *ast.CallExpr, facts *errFacts) (known, yes bool) {
 	if !ok || tv.Type == nil || tv.Type == types.Typ[types.Invalid] {
 		return false, false
 	}
-	return true, typeIsError(tv.Type)
+	return discardedResultIsError(tv.Type)
+}
+
+// discardedResultIsError reports whether t is known and is error, an alias of
+// error, or a type that implements error. A tuple counts when any element does.
+// An invalid element makes the result unknown unless another element is an error.
+func discardedResultIsError(t types.Type) (known, yes bool) {
+	if t == nil || t == types.Typ[types.Invalid] {
+		return false, false
+	}
+	t = types.Unalias(t)
+	if t == nil || t == types.Typ[types.Invalid] {
+		return false, false
+	}
+	if tup, ok := t.(*types.Tuple); ok {
+		sawInvalid := false
+		for i := 0; i < tup.Len(); i++ {
+			k, y := discardedResultIsError(tup.At(i).Type())
+			if y {
+				return true, true
+			}
+			if !k {
+				sawInvalid = true
+			}
+		}
+		if sawInvalid {
+			return false, false
+		}
+		return true, false
+	}
+	if typeIsError(t) {
+		return true, true
+	}
+	errType := types.Universe.Lookup("error").Type()
+	if errType == nil {
+		return true, false
+	}
+	iface, ok := errType.Underlying().(*types.Interface)
+	if !ok {
+		return true, false
+	}
+	return true, types.Implements(t, iface)
 }
 
 func swallowCallName(call *ast.CallExpr, imports map[string]string, funcNames, methodNames, exported map[string]bool) (string, bool) {
