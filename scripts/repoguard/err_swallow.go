@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/importer"
 	"go/token"
+	"go/types"
 	"io"
 	"os"
 	"sort"
@@ -43,9 +45,10 @@ func checkErrSwallow(root string, stdout, stderr io.Writer) error {
 		}
 		groups[key] = append(groups[key], pf)
 	}
+	imp := importer.ForCompiler(fset, "source", nil)
 	var analyzed []swallowPkg
 	for _, key := range order {
-		analyzed = append(analyzed, analyzeSwallowPkg(groups[key], mod))
+		analyzed = append(analyzed, analyzeSwallowPkg(fset, groups[key], mod, imp))
 	}
 	exported := map[string]bool{}
 	for _, pkg := range analyzed {
@@ -101,6 +104,17 @@ type swallowShape struct {
 	body     *ast.BlockStmt
 	assigned bool
 	isLit    bool
+	facts    *errFacts
+}
+
+// errFacts is package-wide type information for the swallow check.
+// names includes predeclared error plus aliases and defined types whose
+// underlying type is error. info is nil when the package does not typecheck;
+// a discarded call is an error discard only when info says so, or when the
+// call is Close or a known swallow.
+type errFacts struct {
+	names map[string]bool
+	info  *types.Info
 }
 
 type swallowPkg struct {
@@ -113,7 +127,7 @@ type swallowPkg struct {
 	externalTest bool
 }
 
-func analyzeSwallowPkg(files []parsedFile, mod string) swallowPkg {
+func analyzeSwallowPkg(fset *token.FileSet, files []parsedFile, mod string, imp types.Importer) swallowPkg {
 	pkg := swallowPkg{
 		files:       files,
 		funcNames:   map[string]bool{},
@@ -126,6 +140,10 @@ func analyzeSwallowPkg(files []parsedFile, mod string) swallowPkg {
 	pkg.importPath = moduleImport(mod, files[0].rel)
 	for _, pf := range files {
 		pkg.shapes = append(pkg.shapes, collectShapes(pf)...)
+	}
+	facts := newErrFacts(fset, pkg.files, pkg.importPath, imp)
+	for i := range pkg.shapes {
+		pkg.shapes[i].facts = facts
 	}
 	pkg.kinds = classifyShapes(pkg.shapes)
 	for i, s := range pkg.shapes {
@@ -305,11 +323,11 @@ func kindOf(s swallowShape, known map[string]bool) string {
 	if s.fnType == nil || s.body == nil || hasResults(s.fnType) {
 		return ""
 	}
-	params := errorParamSet(s.fnType)
+	params := errorParamSet(s.fnType, s.facts)
 	if launderedErrorParam(s.body, params, known) {
 		return "error-param"
 	}
-	ok, closer, wrapper := discardOnly(s.body, params, known)
+	ok, closer, wrapper := discardOnly(s.body, params, known, s.facts)
 	if !ok {
 		return ""
 	}
@@ -329,13 +347,13 @@ func hasResults(t *ast.FuncType) bool {
 	return t.Results != nil && len(t.Results.List) > 0
 }
 
-func errorParamSet(t *ast.FuncType) map[string]bool {
+func errorParamSet(t *ast.FuncType, facts *errFacts) map[string]bool {
 	out := map[string]bool{}
 	if t == nil || t.Params == nil {
 		return out
 	}
 	for _, f := range t.Params.List {
-		if !isErrorType(f.Type) {
+		if !isErrorType(f.Type, facts) {
 			continue
 		}
 		if len(f.Names) == 0 {
@@ -351,16 +369,50 @@ func errorParamSet(t *ast.FuncType) map[string]bool {
 	return out
 }
 
-func isErrorType(e ast.Expr) bool {
+func isErrorType(e ast.Expr, facts *errFacts) bool {
 	switch t := e.(type) {
 	case *ast.Ident:
-		return t.Name == "error"
+		if t.Name == "error" {
+			return true
+		}
+		if facts != nil && facts.names[t.Name] {
+			return true
+		}
+		return namedTypeIsError(t, facts)
 	case *ast.Ellipsis:
-		return isErrorType(t.Elt)
+		return isErrorType(t.Elt, facts)
 	case *ast.StarExpr:
-		return isErrorType(t.X)
+		return isErrorType(t.X, facts)
+	case *ast.SelectorExpr:
+		return namedTypeIsError(t, facts)
 	default:
 		return false
+	}
+}
+
+func namedTypeIsError(e ast.Expr, facts *errFacts) bool {
+	if facts == nil || facts.info == nil {
+		return false
+	}
+	if id := identOf(e); id != nil {
+		if tn, ok := facts.info.Uses[id].(*types.TypeName); ok && typeIsError(tn.Type()) {
+			return true
+		}
+	}
+	if tv, ok := facts.info.Types[e]; ok && tv.IsType() {
+		return typeIsError(tv.Type)
+	}
+	return false
+}
+
+func identOf(e ast.Expr) *ast.Ident {
+	switch t := e.(type) {
+	case *ast.Ident:
+		return t
+	case *ast.SelectorExpr:
+		return t.Sel
+	default:
+		return nil
 	}
 }
 
@@ -474,17 +526,19 @@ func calleeName(call *ast.CallExpr) string {
 }
 
 type discardWalk struct {
-	params  map[string]bool
-	known   map[string]bool
-	closer  bool
-	wrapper bool
+	params       map[string]bool
+	known        map[string]bool
+	facts        *errFacts
+	closer       bool
+	wrapper      bool
+	sawErrorBind bool
 	// bound names are results of a call that must only be blanked afterwards.
 	// Using one of them (other than `_ = name`) means the function does real work.
 	bound map[string]bool
 }
 
-func discardOnly(body *ast.BlockStmt, params, known map[string]bool) (ok, closer, wrapper bool) {
-	d := &discardWalk{params: params, known: known, bound: map[string]bool{}}
+func discardOnly(body *ast.BlockStmt, params, known map[string]bool, facts *errFacts) (ok, closer, wrapper bool) {
+	d := &discardWalk{params: params, known: known, facts: facts, bound: map[string]bool{}}
 	if body == nil || !d.stmts(body.List) || !d.bindsOK(body) {
 		return false, false, false
 	}
@@ -609,14 +663,14 @@ func (d *discardWalk) assign(s *ast.AssignStmt) bool {
 	if !ok || isExcludedCall(call) {
 		return false
 	}
+	if !d.noteErrorCall(call) {
+		return false
+	}
 	for _, lhs := range s.Lhs {
 		id, ok := lhs.(*ast.Ident)
 		if ok && id.Name != "_" {
 			d.bound[id.Name] = true
 		}
-	}
-	if isCloseCall(call) || callContainsClose(call) {
-		d.closer = true
 	}
 	return true
 }
@@ -641,7 +695,9 @@ func (d *discardWalk) bindsOK(body *ast.BlockStmt) bool {
 	if !ok {
 		return false
 	}
-	d.wrapper = true
+	if d.sawErrorBind {
+		d.wrapper = true
+	}
 	return true
 }
 
@@ -713,19 +769,48 @@ func (d *discardWalk) noteDiscardedCall(call *ast.CallExpr) bool {
 	if isExcludedCall(call) {
 		return true
 	}
+	if !d.noteErrorCall(call) {
+		// A discarded non-error result is not errcheck laundering.
+		return true
+	}
+	return true
+}
+
+// noteErrorCall records a Close, swallow, or typechecked error result.
+// It returns false when the call is known not to return an error.
+func (d *discardWalk) noteErrorCall(call *ast.CallExpr) bool {
 	if isCloseCall(call) || callContainsClose(call) {
 		d.closer = true
+		d.sawErrorBind = true
+		return true
+	}
+	if swallowCallee(call, d.known) {
+		d.wrapper = true
+		d.sawErrorBind = true
+		if callContainsClose(call) {
+			d.closer = true
+		}
+		return true
+	}
+	known, yes := callResultIsError(call, d.facts)
+	if !known {
+		return false
+	}
+	if !yes {
+		return false
 	}
 	d.wrapper = true
+	d.sawErrorBind = true
 	return true
 }
 
 func (d *discardWalk) noteLit(lit *ast.FuncLit) bool {
-	if launderedErrorParam(lit.Body, errorParamSet(lit.Type), d.known) {
+	params := errorParamSet(lit.Type, d.facts)
+	if launderedErrorParam(lit.Body, params, d.known) {
 		d.wrapper = true
 		return true
 	}
-	ok, closer, wrapper := discardOnly(lit.Body, errorParamSet(lit.Type), d.known)
+	ok, closer, wrapper := discardOnly(lit.Body, params, d.known, d.facts)
 	if !ok {
 		return false
 	}
@@ -735,10 +820,10 @@ func (d *discardWalk) noteLit(lit *ast.FuncLit) bool {
 	if wrapper {
 		d.wrapper = true
 	}
-	if len(errorParamSet(lit.Type)) > 0 {
+	if len(params) > 0 {
 		d.wrapper = true
 	}
-	return closer || wrapper || len(errorParamSet(lit.Type)) > 0
+	return closer || wrapper || len(params) > 0
 }
 
 func callUsesErrParam(call *ast.CallExpr, params map[string]bool) bool {
@@ -821,6 +906,116 @@ func swallowCallHits(fset *token.FileSet, pf parsedFile, funcNames, methodNames,
 		return true
 	})
 	return hits
+}
+
+func newErrFacts(fset *token.FileSet, files []parsedFile, path string, imp types.Importer) *errFacts {
+	info := typecheckParsed(fset, files, path, imp)
+	return &errFacts{names: errorTypeNames(files, info), info: info}
+}
+
+func keepTypecheckErr(err error) {
+	kept := err
+	_ = kept
+}
+
+func typecheckParsed(fset *token.FileSet, files []parsedFile, path string, imp types.Importer) *types.Info {
+	if fset == nil || len(files) == 0 {
+		return nil
+	}
+	asts := make([]*ast.File, 0, len(files))
+	for _, pf := range files {
+		asts = append(asts, pf.file)
+	}
+	info := &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{},
+		Uses:  map[*ast.Ident]types.Object{},
+		Defs:  map[*ast.Ident]types.Object{},
+	}
+	conf := types.Config{
+		Importer: imp,
+		Error:    keepTypecheckErr,
+	}
+	if _, err := conf.Check(path, fset, asts, info); err != nil {
+		keepTypecheckErr(err)
+	}
+	return info
+}
+
+func errorTypeNames(files []parsedFile, info *types.Info) map[string]bool {
+	names := map[string]bool{"error": true}
+	type spec struct {
+		name string
+		rhs  ast.Expr
+	}
+	var specs []spec
+	for _, pf := range files {
+		for _, decl := range pf.file.Decls {
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok || gd.Tok != token.TYPE {
+				continue
+			}
+			for _, s := range gd.Specs {
+				ts, ok := s.(*ast.TypeSpec)
+				if !ok || ts.Name == nil {
+					continue
+				}
+				specs = append(specs, spec{ts.Name.Name, ts.Type})
+			}
+		}
+	}
+	facts := &errFacts{names: names}
+	for {
+		progress := false
+		for _, s := range specs {
+			if names[s.name] {
+				continue
+			}
+			if isErrorType(s.rhs, facts) {
+				names[s.name] = true
+				progress = true
+			}
+		}
+		if !progress {
+			break
+		}
+	}
+	if info != nil {
+		for id, obj := range info.Defs {
+			tn, ok := obj.(*types.TypeName)
+			if !ok || id == nil || !typeIsError(tn.Type()) {
+				continue
+			}
+			names[id.Name] = true
+		}
+	}
+	return names
+}
+
+func typeIsError(t types.Type) bool {
+	if t == nil || t == types.Typ[types.Invalid] {
+		return false
+	}
+	errType := types.Universe.Lookup("error").Type()
+	if tuple, ok := t.(*types.Tuple); ok {
+		for i := 0; i < tuple.Len(); i++ {
+			if typeIsError(tuple.At(i).Type()) {
+				return true
+			}
+		}
+		return false
+	}
+	return types.Identical(t.Underlying(), errType.Underlying())
+}
+
+func callResultIsError(call *ast.CallExpr, facts *errFacts) (known, yes bool) {
+	if facts == nil || facts.info == nil {
+		return false, false
+	}
+	tv, ok := facts.info.Types[call]
+	if !ok || tv.Type == nil || tv.Type == types.Typ[types.Invalid] {
+		return false, false
+	}
+	return true, typeIsError(tv.Type)
 }
 
 func swallowCallName(call *ast.CallExpr, imports map[string]string, funcNames, methodNames, exported map[string]bool) (string, bool) {

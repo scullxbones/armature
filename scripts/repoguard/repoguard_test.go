@@ -779,6 +779,7 @@ func TestErrSwallow_fixtures_REQ_ERRSWALLOW(t *testing.T) {
 		{"blank_param.go", "func drop discards an error parameter"},
 		{"func_lit.go", "function literal discards an error parameter"},
 		{"assigned_lit.go", "func swallowClose only discards a Close error"},
+		{"alias_error.go", "func ignore discards an error parameter"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
@@ -798,6 +799,18 @@ func TestErrSwallow_fixtures_REQ_ERRSWALLOW(t *testing.T) {
 				t.Fatalf("%s: fix must name nolint:errcheck, got %s", tc.file, errOut)
 			}
 		})
+	}
+}
+
+func TestErrSwallow_nonErrorResultPasses(t *testing.T) {
+	t.Parallel()
+	root := writeTree(t, map[string]string{
+		"go.mod":  "module fixture\n\ngo 1.22\n",
+		"p/ok.go": readErrSwallowFixture(t, "bool_result.go"),
+	})
+	out, errOut, code := runCheck(t, "err-swallow", root)
+	if code != 0 {
+		t.Fatalf("expected pass, stdout=%s stderr=%s", out, errOut)
 	}
 }
 
