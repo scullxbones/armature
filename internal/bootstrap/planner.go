@@ -25,8 +25,8 @@ const (
 	ActionUnsupported ActionKind = "unsupported"
 )
 
-// PlatformRow is one row in the plan matrix.
-type PlatformRow struct {
+// platformRow is one row in the plan matrix. Callers read it through Plan.Rows.
+type platformRow struct {
 	Platform          Platform
 	Skills            ActionKind
 	PluginMetadata    ActionKind
@@ -41,9 +41,9 @@ const (
 	TargetGlobal Target = "global"
 )
 
-// ParseTarget maps CLI/API target strings onto the closed set. Empty input
-// becomes TargetLocal. Unknown values are rejected.
-func ParseTarget(s string) (Target, error) {
+// parseTarget maps a target string onto the closed set. Empty input becomes
+// TargetLocal. Unknown values are rejected. BuildPlan is the caller.
+func parseTarget(s string) (Target, error) {
 	if s == "" {
 		return TargetLocal, nil
 	}
@@ -80,7 +80,7 @@ const (
 // Plan is the full declarative harness setup plan.
 type Plan struct {
 	Target Target
-	Rows   []PlatformRow
+	Rows   []platformRow
 }
 
 // HarnessArtifactResult captures the outcome of deploying a single artifact.
@@ -150,7 +150,7 @@ func DefaultPlatforms() []Platform {
 // Unknown platforms are rejected. An empty Platforms slice defaults to DefaultPlatforms();
 // an empty Target defaults to local. Unknown Target values are rejected.
 func BuildPlan(req PlanRequest) (Plan, error) {
-	target, err := ParseTarget(string(req.Target))
+	target, err := parseTarget(string(req.Target))
 	if err != nil {
 		return Plan{}, err
 	}
@@ -166,10 +166,10 @@ func BuildPlan(req PlanRequest) (Plan, error) {
 		}
 	}
 
-	var rows []PlatformRow
+	var rows []platformRow
 	for _, p := range platforms {
 		a := verifiedArtifacts()[p]
-		row := PlatformRow{
+		row := platformRow{
 			Platform:       p,
 			Skills:         installOrUnsupported(a.skills),
 			PluginMetadata: installOrUnsupported(a.pluginMetadata),
