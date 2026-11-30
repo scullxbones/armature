@@ -193,8 +193,8 @@ func installOriginFetchGate(t *testing.T) (wrapperDir string, gate *originFetchG
 	cont, err := os.OpenFile(continueFIFO, os.O_RDWR, 0)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		_ = entered.Close() //nolint:errcheck // test FIFO cleanup is best-effort
-		_ = cont.Close()    //nolint:errcheck // test FIFO cleanup is best-effort
+		_ = entered.Close() //nolint:errcheck
+		_ = cont.Close()    //nolint:errcheck
 	})
 
 	wrapperDir = t.TempDir()

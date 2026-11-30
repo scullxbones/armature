@@ -60,7 +60,7 @@ func createGitHubIssue(
 	if err != nil {
 		return CreatedIssue{}, err
 	}
-	defer resp.Body.Close() //nolint:errcheck // close after read is not actionable
+	defer resp.Body.Close() //nolint:errcheck
 	var decoded struct {
 		Number  int    `json:"number"`
 		HTMLURL string `json:"html_url"`

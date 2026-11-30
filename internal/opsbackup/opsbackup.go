@@ -13,7 +13,6 @@ import (
 )
 
 const (
-	// opsBranch is the unprotected orphan coordination branch.
 	opsBranch = "_armature"
 	// AdvertisedRef is the tip name written into the bundle header for restore.
 	AdvertisedRef = "refs/heads/_armature"
@@ -71,8 +70,6 @@ type snapshotResult struct {
 	Bundle string
 }
 
-// Only durable names: recovered SHA, input bundle path, optional aside publish
-// target. Per-run staging refs are never part of the plan output.
 type restorePlan struct {
 	Recovered   string
 	Bundle      string
@@ -136,19 +133,18 @@ func snapshotTempPath(finalPath string) (tmp string, cleanup func(), err error) 
 		return "", func() {}, err
 	}
 	tmp = f.Name()
-	_ = f.Close() //nolint:errcheck // content written by git bundle create
+	_ = f.Close() //nolint:errcheck
 	cleaned := false
 	cleanup = func() {
 		if cleaned {
 			return
 		}
 		cleaned = true
-		_ = os.Remove(tmp) //nolint:errcheck // best-effort removal of the snapshot temp file
+		_ = os.Remove(tmp) //nolint:errcheck
 	}
 	return tmp, cleanup, nil
 }
 
-// Age ceiling matches adapters.runLeaseMaxAgeSec (1h). Concurrent live temps are seconds old.
 func sweepAgedOutputTemps(dir string) {
 	matches, err := filepath.Glob(filepath.Join(dir, ".armature-ops-backup-*.bundle"))
 	if err != nil {
@@ -161,7 +157,7 @@ func sweepAgedOutputTemps(dir string) {
 			continue
 		}
 		if now-info.ModTime().Unix() > 3600 {
-			_ = os.Remove(p) //nolint:errcheck // best-effort removal of an aged snapshot temp
+			_ = os.Remove(p) //nolint:errcheck
 		}
 	}
 }

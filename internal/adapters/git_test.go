@@ -748,9 +748,6 @@ func walkSHAs(walk []adapters.CommitWalkEntry) []string {
 	return out
 }
 
-// TestCommitWalkReverse_Git234FlagAllowlist_REQ_OPORDER_LOCATE is the Git 2.34
-// walk-target axis: require --diff-merges=separate/--root/-z and the config
-// pins; reject legacy -m as the merge-diff selector.
 func TestCommitWalkReverse_Git234FlagAllowlist_REQ_OPORDER_LOCATE(t *testing.T) {
 	t.Parallel()
 	repo := initTestRepo(t)
@@ -840,8 +837,6 @@ func adversarialGitConfigs() []struct {
 	}
 }
 
-// hostileLogDiffMergesModes is the prove-don't-assume matrix for whether
-// `--diff-merges=separate` alone makes the log.diffMerges -c pin unnecessary.
 func hostileLogDiffMergesModes() []string {
 	return []string{
 		"combined", "dense-combined", "first-parent", "remerge", "off",
@@ -904,7 +899,7 @@ func seedCommitWalkFixture(t *testing.T) (repo string, baseline []adapters.Commi
 		}
 		parents := runGitOutput(t, repo, "rev-list", "--parents", "-n", "1", e.SHA)
 		fields := strings.Fields(parents)
-		if len(fields) > 3 { // sha + ≥3 parents = octopus
+		if len(fields) > 3 {
 			octopusParents = len(fields) - 1
 			assert.Equal(t, fields[1], e.FirstParent, "octopus first-parent for %s", e.SHA)
 		}
@@ -1105,7 +1100,7 @@ func TestPush_StalledRemoteTimesOut(t *testing.T) {
 	repo := initTestRepo(t)
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = ln.Close() }) //nolint:errcheck // best-effort listener cleanup
+	t.Cleanup(func() { _ = ln.Close() }) //nolint:errcheck
 	ctx := t.Context()
 	go func() {
 		for {
@@ -1114,7 +1109,7 @@ func TestPush_StalledRemoteTimesOut(t *testing.T) {
 				return
 			}
 			go func(c net.Conn) {
-				defer c.Close() //nolint:errcheck // best-effort
+				defer c.Close() //nolint:errcheck
 				<-ctx.Done()
 			}(conn)
 		}
@@ -2429,7 +2424,6 @@ func TestRestoreEvidence_MissingContainedUnreachable_REQ_TOPTIER_S12_T1G(t *test
 	assert.False(t, originAnc)
 	assert.False(t, recoveredAnc)
 
-	// Unreachable origin: fail-closed, never empty-as-missing.
 	gittest.Git(t, repo, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "no-such-origin.git"))
 	_, _, _, _, _, err = c.RestoreEvidence(olderBundle, "refs/heads/_armature", "_armature")
 	require.Error(t, err)
@@ -2455,7 +2449,6 @@ func TestRestoreEvidence_SuffixOnlyRemoteRefIsMissing_REQ_TOPTIER_S12_T1G(t *tes
 	bundle := filepath.Join(t.TempDir(), "old.bundle")
 	require.NoError(t, c.BundleCreateAdvertised(bundle, tip, "refs/heads/_armature"))
 
-	// Replace exact tip with a suffix-only peer that ls-remote still matches.
 	gittest.Git(t, fx.Origin, "update-ref", "refs/foo/refs/heads/_armature", tip)
 	gittest.Git(t, fx.Origin, "update-ref", "-d", "refs/heads/_armature")
 	out := runGitOutput(t, fx.Origin, "ls-remote", "--refs", fx.Origin, "refs/heads/_armature")
@@ -2550,7 +2543,6 @@ func TestNetworkCmd_GitHubTokenNotPersisted_REQ_481(t *testing.T) {
 	gittest.Git(t, fx.Dir, "commit", "--allow-empty", "-m", "init")
 	cleanURL := "https://github.com/scullxbones/armature-token-probe.git"
 	gittest.Git(t, fx.Dir, "remote", "set-url", "origin", cleanURL)
-	// Offline: rewrite https origin to the local bare path for the fetch itself.
 	gittest.Git(t, fx.Dir, "config", "--local", "url."+fx.Origin+"/.insteadOf", cleanURL)
 
 	beforeURL := runGitOutput(t, fx.Dir, "config", "--get", "remote.origin.url")
@@ -2621,8 +2613,6 @@ func TestRestoreEvidence_CloneLocalConfigNative_REQ_TOPTIER_S12_T1G(t *testing.T
 			name: "plain_http_extraheader",
 			setup: func(t *testing.T, repo, origin string) string {
 				t.Helper()
-				// Network ops run inside the clone: http.extraheader applies
-				// natively (no -c regex carry). insteadOf keeps this offline.
 				gittest.Git(t, repo, "remote", "set-url", "origin", "https://example.com/armature-ops-backup.git")
 				gittest.Git(t, repo, "config", "--local", "url."+origin+"/.insteadOf", "https://example.com/armature-ops-backup.git")
 				gittest.Git(t, repo, "config", "--local", "http.https://example.com/.extraheader", "AUTHORIZATION: bearer test-token")
@@ -2635,9 +2625,6 @@ func TestRestoreEvidence_CloneLocalConfigNative_REQ_TOPTIER_S12_T1G(t *testing.T
 				t.Helper()
 				helperLog := filepath.Join(t.TempDir(), "cred-helper.log")
 				sshLog := filepath.Join(t.TempDir(), "ssh-cmd.log")
-				// Helpers are clone-local; insteadOf rewrites before network so
-				// they need not run — presence in config proves the class fix
-				// (ops run in clone, not a throwaway bare that lost them).
 				gittest.Git(t, repo, "config", "--local", "credential.helper",
 					fmt.Sprintf("!echo ran >>%q", helperLog))
 				gittest.Git(t, repo, "config", "--local", "core.sshCommand",
@@ -2653,8 +2640,6 @@ func TestRestoreEvidence_CloneLocalConfigNative_REQ_TOPTIER_S12_T1G(t *testing.T
 				t.Helper()
 				wt := filepath.Join(t.TempDir(), "wt")
 				gittest.Git(t, repo, "worktree", "add", "--detach", wt, "HEAD")
-				// Worktree-local config + relative origin must resolve when
-				// Client points at the worktree path.
 				rel, err := filepath.Rel(wt, origin)
 				require.NoError(t, err)
 				gittest.Git(t, wt, "remote", "set-url", "origin", rel)
@@ -2686,7 +2671,6 @@ func TestRestoreEvidence_CloneLocalConfigNative_REQ_TOPTIER_S12_T1G(t *testing.T
 			assert.Equal(t, tip, originTip)
 			assert.Equal(t, tip, recovered)
 
-			// Temp staging cleaned up; never touch remotes tracking namespaces.
 			for _, ns := range []string{
 				"refs/armature-tmp",
 				"refs/remotes/origin/_armature-run",
@@ -2811,7 +2795,7 @@ func countingHTTPProxy(t *testing.T, mode proxyDial) (proxyURL string, hits *ato
 	ch := make(chan struct{}, 64)
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = ln.Close() }) //nolint:errcheck // best-effort listener cleanup
+	t.Cleanup(func() { _ = ln.Close() }) //nolint:errcheck
 	go func() {
 		for {
 			conn, acceptErr := ln.Accept()
@@ -2824,25 +2808,22 @@ func countingHTTPProxy(t *testing.T, mode proxyDial) (proxyURL string, hits *ato
 			default:
 			}
 			go func(c net.Conn) {
-				defer c.Close() //nolint:errcheck // proxy connection cleanup after the request is handled
+				defer c.Close() //nolint:errcheck
 				if mode == proxyBlackhole {
-					_, _ = io.Copy(io.Discard, c) //nolint:errcheck // blackhole proxy only needs the connection held open
+					_, _ = io.Copy(io.Discard, c) //nolint:errcheck
 					return
 				}
-				_ = c.SetReadDeadline(time.Now().Add(50 * time.Millisecond)) //nolint:errcheck // short deadline bounds the 503 proxy read
+				_ = c.SetReadDeadline(time.Now().Add(50 * time.Millisecond)) //nolint:errcheck
 				buf := make([]byte, 4096)
-				_, _ = c.Read(buf) //nolint:errcheck // 503 proxy ignores a failed request read
+				_, _ = c.Read(buf) //nolint:errcheck
 				const unavailable = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n"
-				_, _ = io.WriteString(c, unavailable) //nolint:errcheck // 503 proxy ignores a failed response write
+				_, _ = io.WriteString(c, unavailable) //nolint:errcheck
 			}(conn)
 		}
 	}()
 	return "http://" + ln.Addr().String(), hits, ch
 }
 
-// awaitProxyHitGrowth runs op and requires hits to rise above the pre-call baseline,
-// woken by accepted. Honor proofs use this instead of checking hits after a short
-// WithNetworkTimeout returns (cancel-before-dial under macOS CI load).
 func awaitProxyHitGrowth(t *testing.T, hits *atomic.Int64, accepted <-chan struct{}, op func() error) error {
 	t.Helper()
 	baseline := hits.Load()
@@ -2923,8 +2904,6 @@ func TestRestoreEvidence_RemoteOriginProxyByName_REQ_TOPTIER_S12_T1G(t *testing.
 	bundle := filepath.Join(t.TempDir(), "old.bundle")
 	require.NoError(t, c.BundleCreateAdvertised(bundle, tip, "refs/heads/_armature"))
 
-	// restore-plan network probes must dial the proxy (name path). URL path would
-	// DNS-fail proxied.invalid without touching the listener.
 	restoreErr := awaitProxyHitGrowth(t, hits, accepted, func() error {
 		_, _, _, _, _, err := c.RestoreEvidence(bundle, "refs/heads/_armature", "_armature")
 		return err
@@ -2951,7 +2930,6 @@ func TestRestoreEvidence_CrashSweepStaleTmpRefs_REQ_TOPTIER_S12_T1G(t *testing.T
 	bundle := filepath.Join(t.TempDir(), "old.bundle")
 	require.NoError(t, c.BundleCreateAdvertised(bundle, tip, "refs/heads/_armature"))
 
-	// Simulate kill -9 mid-run: leaseless staging refs remain.
 	gittest.Git(t, repo, "update-ref", "refs/armature-tmp/deadbeefcafebabe/bundle", tip)
 	gittest.Git(t, repo, "update-ref", "refs/armature-tmp/deadbeefcafebabe/origin", tip)
 
@@ -3033,7 +3011,6 @@ func TestBeginPerRunRef_SweepsMaxAgeLease_REQ_TOPTIER_S12_T1G(t *testing.T) {
 	gitDir := strings.TrimSpace(runGitOutput(t, repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
 	leasePath := filepath.Join(gitDir, "armature-run-leases", "origin-run", "agedbeefcafebabe")
 	require.NoError(t, os.MkdirAll(filepath.Dir(leasePath), 0o750))
-	// Live pid but ancient started → max-age reclaim.
 	body := fmt.Sprintf("pid=%d\nstarted=1\n", os.Getpid())
 	require.NoError(t, os.WriteFile(leasePath, []byte(body), 0o600))
 
@@ -3097,7 +3074,6 @@ func TestBeginPerRunRef_MalformedLeaseSwept_REQ_TOPTIER_S12_T1G(t *testing.T) {
 	leasePath := filepath.Join(gitDir, "armature-run-leases", "origin-run", "malformed00cafe")
 	require.NoError(t, os.MkdirAll(filepath.Dir(leasePath), 0o750))
 	require.NoError(t, os.WriteFile(leasePath, []byte("not-a-lease\n"), 0o600))
-	// Aged unparseable lease is reclaimable (age backstop).
 	aged := time.Now().Add(-2 * time.Hour)
 	require.NoError(t, os.Chtimes(leasePath, aged, aged))
 
@@ -3126,9 +3102,6 @@ func TestBundleCreate_WorkDirMkdirFail_REQ_TOPTIER_S12_T1G(t *testing.T) {
 	assert.Contains(t, err.Error(), "temp bare")
 }
 
-// TestBeginPerRunRef_LinkedWorktreeLeaseVisible_REQ_TOPTIER_S12_T1G: leases live
-// in the common git directory so a sweep from worktree B cannot delete
-// worktree A's live staging refs (for-each-ref sees shared refs).
 func TestBeginPerRunRef_LinkedWorktreeLeaseVisible_REQ_TOPTIER_S12_T1G(t *testing.T) {
 	t.Parallel()
 	fx := gittest.InitWithOrigin(t)
@@ -3216,7 +3189,6 @@ func TestBeginPerRunRef_LinkedWorktreeConcurrentFetch_REQ_TOPTIER_S12_T1G(t *tes
 		if got != tip {
 			errs[0] = fmt.Errorf("main tip %s want %s", got, tip)
 		}
-		// Hold briefly so peer sweep overlaps the live lease.
 		time.Sleep(50 * time.Millisecond)
 	}()
 	go func() {
@@ -3326,7 +3298,6 @@ func TestBeginPerRunRef_TruncatedFreshLeaseKept_REQ_TOPTIER_S12_T1G(t *testing.T
 	gitDir := strings.TrimSpace(runGitOutput(t, repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
 	leasePath := filepath.Join(gitDir, "armature-run-leases", "origin-run", nonce)
 	require.NoError(t, os.MkdirAll(filepath.Dir(leasePath), 0o750))
-	// Truncated / empty body with fresh mtime → alive (atomic-write class).
 	require.NoError(t, os.WriteFile(leasePath, []byte("pid="), 0o600))
 
 	ref, release, err := c.BeginPerRunRef("refs/remotes/origin/_armature-run")
@@ -3354,7 +3325,6 @@ func TestBeginPerRunRef_NoStartedAgeBackstop_REQ_TOPTIER_S12_T1G(t *testing.T) {
 	gitDir := strings.TrimSpace(runGitOutput(t, repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
 	leasePath := filepath.Join(gitDir, "armature-run-leases", "origin-run", nonce)
 	require.NoError(t, os.MkdirAll(filepath.Dir(leasePath), 0o750))
-	// Live pid, no started line — age backstop uses mtime.
 	require.NoError(t, os.WriteFile(leasePath, []byte(fmt.Sprintf("pid=%d\n", os.Getpid())), 0o600))
 	aged := time.Now().Add(-2 * time.Hour)
 	require.NoError(t, os.Chtimes(leasePath, aged, aged))
@@ -3420,10 +3390,6 @@ func snapshotRefsAndTags(t *testing.T, repo string) map[string]string {
 	return got
 }
 
-// TestBeginPerRunRef_SweepsAgedLeaseTempFiles_REQ_TOPTIER_S12_T1G: crash mid
-// atomic lease write leaves .<nonce>-*.tmp drafts that leaseNonceName skips;
-// aged temps must still be reclaimed. Foreign aged *.tmp (not CreateTemp
-// shape) must survive — leaseTempName is .<16hex>-*.tmp only (S12-T1H).
 func TestBeginPerRunRef_SweepsAgedLeaseTempFiles_REQ_TOPTIER_S12_T1G(t *testing.T) {
 	t.Parallel()
 	fx := gittest.InitWithOrigin(t)
@@ -3434,9 +3400,6 @@ func TestBeginPerRunRef_SweepsAgedLeaseTempFiles_REQ_TOPTIER_S12_T1G(t *testing.
 	gitDir := strings.TrimSpace(runGitOutput(t, repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
 	leaseRoot := filepath.Join(gitDir, "armature-run-leases", "origin-run")
 	require.NoError(t, os.MkdirAll(leaseRoot, 0o750))
-	// Keep/sweep .tmp names must be CreateTemp-shaped (.<16hex>-*.tmp) so
-	// age-window assertions exercise leaseTempName + the age continue, not
-	// an accidental non-match. Foreign .other.tmp is the intentional miss.
 	agedTmp := filepath.Join(leaseRoot, ".deadbeefcafebabe-123456.tmp")
 	freshTmp := filepath.Join(leaseRoot, ".0123456789abcdef-654321.tmp")
 	foreignAged := filepath.Join(leaseRoot, ".other.tmp")

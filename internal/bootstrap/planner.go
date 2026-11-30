@@ -25,7 +25,6 @@ const (
 	ActionUnsupported ActionKind = "unsupported"
 )
 
-// platformRow is one row in the plan matrix. Callers read it through Plan.Rows.
 type platformRow struct {
 	Platform          Platform
 	Skills            ActionKind
@@ -41,8 +40,6 @@ const (
 	TargetGlobal Target = "global"
 )
 
-// parseTarget maps a target string onto the closed set. Empty input becomes
-// TargetLocal. Unknown values are rejected. BuildPlan is the caller.
 func parseTarget(s string) (Target, error) {
 	if s == "" {
 		return TargetLocal, nil
