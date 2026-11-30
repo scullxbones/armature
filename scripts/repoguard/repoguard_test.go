@@ -979,6 +979,7 @@ var pat = "^[0-9a-f]{40}$|bogus("
 }
 
 func TestObjectID_FindStringPartialFails_REQ_419(t *testing.T) {
+	t.Parallel()
 	root := writeTree(t, map[string]string{
 		"go.mod": "module fixture\n\ngo 1.22\n",
 		"internal/fake/oid.go": `package fake
@@ -1197,6 +1198,7 @@ func TestObjectID_WaiverLineDoesNotCoverNewHit_REQ_419(t *testing.T) {
 }
 
 func TestObjectID_AppendGrepToWaivedFileFails_REQ_419(t *testing.T) {
+	t.Parallel()
 	body, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "test_check_jobs.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -1272,6 +1274,7 @@ func TestResidualTrls_CleanPasses_REQ_421(t *testing.T) {
 }
 
 func TestResidualTrls_WaiverLineDoesNotCoverNewHit_REQ_421(t *testing.T) {
+	t.Parallel()
 	root := writeTree(t, map[string]string{
 		"go.mod": "module fixture\n\ngo 1.22\n",
 		"internal/worker/residual_trls_test.go": strings.Repeat("\n", 16) +
