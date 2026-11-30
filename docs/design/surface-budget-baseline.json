@@ -225,7 +225,7 @@
       ]
     },
     "internal/bootstrap": {
-      "count": 44,
+      "count": 38,
       "names": [
         "ActionInstall",
         "ActionKind",
@@ -246,7 +246,6 @@
         "HarnessArtifactResult.Platform",
         "HarnessArtifactResult.Status",
         "ParsePlatform",
-        "ParseTarget",
         "Plan",
         "Plan.Rows",
         "Plan.Target",
@@ -259,11 +258,6 @@
         "PlatformClaude",
         "PlatformCodex",
         "PlatformDevin",
-        "PlatformRow",
-        "PlatformRow.HarnessHookConfig",
-        "PlatformRow.Platform",
-        "PlatformRow.PluginMetadata",
-        "PlatformRow.Skills",
         "StatusError",
         "StatusOK",
         "StatusSkipped",
