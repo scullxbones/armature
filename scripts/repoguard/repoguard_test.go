@@ -980,7 +980,6 @@ var pat = "^[0-9a-f]{40}$|bogus("
 
 func TestObjectID_FindStringPartialFails_REQ_419(t *testing.T) {
 	t.Parallel()
-	// Unanchored {40} matches a prefix of 64-hex via FindString.
 	root := writeTree(t, map[string]string{
 		"go.mod": "module fixture\n\ngo 1.22\n",
 		"internal/fake/oid.go": `package fake
@@ -1200,7 +1199,6 @@ func TestObjectID_WaiverLineDoesNotCoverNewHit_REQ_419(t *testing.T) {
 
 func TestObjectID_AppendGrepToWaivedFileFails_REQ_419(t *testing.T) {
 	t.Parallel()
-	// Per-site waiver at line 375 must not cover an appended plant.
 	body, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "test_check_jobs.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -1277,8 +1275,6 @@ func TestResidualTrls_CleanPasses_REQ_421(t *testing.T) {
 
 func TestResidualTrls_WaiverLineDoesNotCoverNewHit_REQ_421(t *testing.T) {
 	t.Parallel()
-	// Restores the parallel coverage lost when the worker-package grep guard
-	// moved into repoguard: a new trls on a non-waived line must FAIL.
 	root := writeTree(t, map[string]string{
 		"go.mod": "module fixture\n\ngo 1.22\n",
 		"internal/worker/residual_trls_test.go": strings.Repeat("\n", 16) +
@@ -1306,8 +1302,6 @@ func TestResidualTrls_RejectsLineZeroWaiver_REQ_421(t *testing.T) {
 		t.Fatal("line 17 + needle must waive")
 	}
 }
-
-// --- Fail-closed plants (#424): each plant fails rc!=0 against the real binary. ---
 
 func realRepoguard(t *testing.T) string {
 	t.Helper()
@@ -1448,7 +1442,6 @@ func TestPlant_YAMLPattern40_REQ_419(t *testing.T) {
 
 func TestPlant_TextSkipDirsExplicit_REQ_419(t *testing.T) {
 	t.Parallel()
-	// Explicit justified list: docs/, ops/, non-.github dot-dirs skipped; else scanned.
 	want := map[string]bool{"testdata": true, "vendor": true, ".git": true, "node_modules": true, "ops": true, "docs": true}
 	got := textSkipDirList()
 	if len(got) != len(want) {
@@ -1516,7 +1509,6 @@ func TestPlant_EmptyNeedleFails_REQ_419(t *testing.T) {
 	if !strings.Contains(err.Error(), "empty Needle") {
 		t.Fatalf("must name empty Needle, got %v", err)
 	}
-	// Empty needle must not waive any hit at file:line.
 	idx := newAllowIndex([]allowEntry{{
 		RelPath: "go.mod",
 		Check:   allowObjectID,
@@ -1532,7 +1524,6 @@ func TestPlant_EmptyNeedleFails_REQ_419(t *testing.T) {
 
 func TestPlant_UnusedNoHitFails_REQ_419(t *testing.T) {
 	t.Parallel()
-	// Needle text is on go.mod:1 ("module") but never waives an object-id hit.
 	entries := []allowEntry{{
 		RelPath: "go.mod",
 		Check:   allowObjectID,
@@ -1544,7 +1535,6 @@ func TestPlant_UnusedNoHitFails_REQ_419(t *testing.T) {
 		t.Fatalf("structural validate must pass: %v", err)
 	}
 	idx := newAllowIndex(entries)
-	// No idx.allowed calls → unused.
 	err := idx.unused(allowObjectID)
 	code := 0
 	if err != nil {
@@ -1588,8 +1578,6 @@ func TestPlant_MissingFileUnusedFails_REQ_419(t *testing.T) {
 
 func TestPlant_StaleNeedleUnusedFails_REQ_419(t *testing.T) {
 	t.Parallel()
-	// Needle absent from line → never matches a hit → unused FAIL
-	// (replaces validateAllowEntriesPresent ErrNotExist/stale skip).
 	entries := []allowEntry{{
 		RelPath: "waived.sh",
 		Check:   allowObjectID,
@@ -1785,19 +1773,12 @@ func repoRoot(t *testing.T) string {
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
 }
 
-// legacy365ExactJSONTag is the #365 rg pattern: it matches json:"name" and
-// misses json:"name,omitempty".
 func legacy365ExactJSONTag(src, name string) bool {
 	return strings.Contains(src, `json:"`+name+`"`)
 }
 
-// legacy368WriteFileMode is the #368 os.WriteFile/OpenFile pattern: a last
-// octal digit in {1,3,5,7} on the same line. It misses 0o700/0o744/0o750 and
-// named FileMode variables.
 var legacy368WriteFileMode = regexp.MustCompile(`os\.(WriteFile|OpenFile)\([^;\n]*,\s*0o?[0-7]*[1357]\s*\)`)
 
-// legacyIgnoreSubstring is the first typed-guard skip: any //go:build or
-// // +build line containing the letters "ignore".
 func legacyIgnoreSubstring(src string) bool {
 	for _, line := range strings.Split(src, "\n") {
 		trim := strings.TrimSpace(line)

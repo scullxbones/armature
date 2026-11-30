@@ -479,11 +479,11 @@ func dirExists(path string) bool {
 }
 
 func writeTempRepoFile(dir, name, body string) error {
-	return os.WriteFile(filepath.Join(dir, filepath.Base(name)), []byte(body), 0o644) //nolint:gosec,nolintlint // test temp repo
+	return os.WriteFile(filepath.Join(dir, filepath.Base(name)), []byte(body), 0o644) //nolint:gosec,nolintlint
 }
 
 func statTempPath(path string) (os.FileInfo, error) {
-	return os.Stat(filepath.Clean(path)) //nolint:gosec,nolintlint // test path
+	return os.Stat(filepath.Clean(path)) //nolint:gosec,nolintlint
 }
 
 func runTrls(t *testing.T, repo string, args ...string) (string, error) {
@@ -516,7 +516,7 @@ func dropOrigin(t *testing.T, repo string) {
 	run(t, repo, "git", "remote", "remove", "origin")
 }
 
-func run(t *testing.T, dir string, name string, args ...string) { //nolint:unparam // name is "git" in all current callers but helper is intentionally general
+func run(t *testing.T, dir string, name string, args ...string) { //nolint:unparam
 	t.Helper()
 	cmd := exec.CommandContext(context.Background(), name, args...)
 	cmd.Dir = dir
@@ -712,7 +712,7 @@ const testLayoutWorkerID = "test-worker-template"
 
 type clonedWorkerCounter struct{ seq atomic.Uint64 }
 
-var clonedWorkers = &clonedWorkerCounter{} //nolint:gochecknoglobals // unique worker IDs across parallel tests; never reassigned
+var clonedWorkers = &clonedWorkerCounter{} //nolint:gochecknoglobals
 
 func prepareRepoTemplates() error {
 	layout, err := gittest.NewFixture()
@@ -800,14 +800,14 @@ func uniquifyClonedWorker(repo string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(cfg, []byte(strings.ReplaceAll(string(data), oldID, newID)), 0o600); err != nil { //nolint:gosec // test clone git config
+	if err := os.WriteFile(cfg, []byte(strings.ReplaceAll(string(data), oldID, newID)), 0o600); err != nil { //nolint:gosec
 		return err
 	}
 	opsDir := filepath.Join(repo, ".armature", "ops")
 	oldLog := filepath.Join(opsDir, oldID+".log")
 	newLog := filepath.Join(opsDir, newID+".log")
 	if body, err := os.ReadFile(oldLog); err == nil {
-		if err := os.WriteFile(newLog, bytes.ReplaceAll(body, []byte(oldID), []byte(newID)), 0o600); err != nil { //nolint:gosec // test clone ops log
+		if err := os.WriteFile(newLog, bytes.ReplaceAll(body, []byte(oldID), []byte(newID)), 0o600); err != nil { //nolint:gosec
 			return err
 		}
 		if err := os.Remove(oldLog); err != nil {
@@ -1857,7 +1857,7 @@ func TestLogCommand_CorruptLineAfterBlankUsesPhysicalLine_REQ_NOCOMMENTS(t *test
 	require.Equal(t, byte('\n'), existing[len(existing)-1], "ops append writes a trailing newline")
 
 	existing = append(existing, []byte("\nthis is not json\n")...)
-	err = os.WriteFile(logPath, existing, 0o600) //nolint:gosec // test worker log
+	err = os.WriteFile(logPath, existing, 0o600) //nolint:gosec
 	require.NoError(t, err)
 
 	_, stderr, err := runTrlsWithStderr(t, repo, "log")
@@ -2682,7 +2682,7 @@ func TestLogSlot_Empty_UsesPlainLog(t *testing.T) {
 	require.NoError(t, err)
 	for _, e := range entries {
 		if !e.IsDir() {
-			_ = os.Remove(filepath.Join(opsDir, e.Name())) //nolint:errcheck // clear ops logs before the empty-slot worker-init proof
+			_ = os.Remove(filepath.Join(opsDir, e.Name())) //nolint:errcheck
 		}
 	}
 

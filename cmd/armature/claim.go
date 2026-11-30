@@ -111,7 +111,7 @@ func checkExistingWorktreeBinding(worktreePath, issueID, expectedBranch string) 
 	}
 
 	headFile := filepath.Join(actualGitDir, "HEAD")
-	headBytes, err := os.ReadFile(headFile) //nolint:gosec // path is under Git's resolved directory
+	headBytes, err := os.ReadFile(headFile) //nolint:gosec
 	if err != nil {
 		return nil
 	}
@@ -307,7 +307,7 @@ func writeClaimExclusionMarker(worktreePath, pattern string) error {
 		return fmt.Errorf("resolve worktree git dir: %w", err)
 	}
 	markerPath := filepath.Join(gitDir, claimExclusionMarkerName)
-	if data, readErr := os.ReadFile(markerPath); readErr == nil { //nolint:gosec // Git private directory
+	if data, readErr := os.ReadFile(markerPath); readErr == nil { //nolint:gosec
 		if strings.TrimSuffix(string(data), "\n") == pattern {
 			return nil
 		}
@@ -326,7 +326,7 @@ func readClaimExclusionMarker(worktreePath string) (string, bool, error) {
 	if err != nil {
 		return "", false, fmt.Errorf("resolve worktree git dir: %w", err)
 	}
-	data, err := os.ReadFile(filepath.Join(gitDir, claimExclusionMarkerName)) //nolint:gosec // Git private directory
+	data, err := os.ReadFile(filepath.Join(gitDir, claimExclusionMarkerName)) //nolint:gosec
 	if os.IsNotExist(err) {
 		return "", false, nil
 	}
@@ -916,8 +916,6 @@ it creates a new task worktree from the parent worktree's current branch and tip
 				return fmt.Errorf("cannot claim %s: node has confidence=inferred — wait for a human to confirm it", issueID)
 			}
 
-			// Product gate: refuse creating open/claimed work under a merged
-			// ancestor (--force does not skip; same invariant doctor reports).
 			graph, graphErr := promotionGraphFromStore(store, store.Index())
 			if graphErr != nil {
 				return fmt.Errorf("promotion graph: %w", graphErr)
@@ -1154,7 +1152,7 @@ it creates a new task worktree from the parent worktree's current branch and tip
 						WorkerID:  workerID,
 						Payload:   ops.Payload{To: ops.StatusInProgress},
 					}
-					_ = appendOp(ctx, logPath, advanceOp) //nolint:errcheck // advancing an open parent to in-progress is best-effort after the claim is recorded
+					_ = appendOp(ctx, logPath, advanceOp) //nolint:errcheck
 				}
 			}
 

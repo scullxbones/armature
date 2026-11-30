@@ -418,13 +418,13 @@ func persistReplayArtifacts(stateDir string, state *State, fullReplay bool, cp C
 		}
 	}
 	readyPath := filepath.Join(stateDir, "ready.json")
-	_ = adapters.WriteFile(readyPath, []byte("[]"), 0644) //nolint:errcheck // ready.json is derived; write failure is not actionable
+	_ = adapters.WriteFile(readyPath, []byte("[]"), 0644) //nolint:errcheck
 	if err := writeCheckpoint(filepath.Join(stateDir, "checkpoint.json"), cp); err != nil {
 		return fmt.Errorf("write checkpoint: %w", err)
 	}
 	cov := traceability.Compute(coverageRefs(state.Issues))
 	tracePath := filepath.Join(stateDir, "traceability.json")
-	_ = traceability.Write(tracePath, cov) //nolint:errcheck // traceability.json is derived; write failure is not actionable
+	_ = traceability.Write(tracePath, cov) //nolint:errcheck
 	return nil
 }
 
@@ -474,12 +474,6 @@ func unhandledPresentOnHeadDisk(unhandled, headDisk []ops.Op) []ops.Op {
 	return out
 }
 
-// shouldRebuildFromCommittedHistory reports that cached snapshots mixed pending
-// ops into LastCommitSHA state, and later work arrived — newly committed ops,
-// or more pending that cold replay would place by file after the commit walk.
-// Per-file byte offsets do not carry cross-worker order, so they cannot prove
-// the cache is an ordered prefix of committed history. Rebuild from the full
-// commit walk whenever pending-derived state meets new committed events.
 func shouldRebuildFromCommittedHistory(worktree string, cp Checkpoint, located []oporder.LocatedOp) (bool, error) {
 	if worktree == "" || cp.LastCommitSHA == "" {
 		return false, nil
@@ -555,7 +549,7 @@ func skipCountFromCommitted(committed []byte, applied int64, filename string, lo
 	if applied >= int64(len(committed)) {
 		return locatedN
 	}
-	parsed, _ := parseOwnedLogOps(committed[applied:], filename) //nolint:errcheck // a truncated tail is counted as unapplied ops
+	parsed, _ := parseOwnedLogOps(committed[applied:], filename) //nolint:errcheck
 	n := locatedN - len(parsed)
 	if n < 0 {
 		return 0

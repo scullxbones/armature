@@ -31,7 +31,7 @@ type packageFixtures struct {
 	taskFixture   gittest.Fixture
 }
 
-var fixtures = &packageFixtures{} //nolint:gochecknoglobals // TestMain-prepared shared fixtures; tests never reassign the pointer
+var fixtures = &packageFixtures{} //nolint:gochecknoglobals
 
 func TestMain(m *testing.M) {
 	if err := gittest.IsolateGit(); err != nil {
@@ -94,9 +94,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// packageCwdStateDirNames are materialize outputs that land in the package
-// directory when a test calls snapshot.Store.Load with an empty StateDir
-// (relative paths resolve to cwd under `go test ./cmd/armature/`).
 func packageCwdStateDirNames() []string {
 	return []string{
 		"checkpoint.json", "index.json", "ready.json", "traceability.json", "issues",
@@ -113,8 +110,6 @@ func packageCwdStateDirLeak() string {
 	return strings.Join(found, ", ")
 }
 
-// stateDirPorcelainDirty returns git porcelain lines for package-cwd state-dir
-// leaks. Scoped so unrelated WIP edits do not trip the guard.
 func stateDirPorcelainDirty() string {
 	args := append([]string{"status", "--porcelain", "--"}, packageCwdStateDirNames()...)
 	out, err := exec.CommandContext(context.Background(), "git", args...).Output()
@@ -1611,7 +1606,7 @@ func TestBootstrapEmitsPartialJSONOnHarnessSetupError(t *testing.T) {
 	require.NoError(t, os.RemoveAll(claudePath), "remove .claude dir")
 	require.NoError(t, os.WriteFile(claudePath, []byte("blocking file"), 0o600), "create file at .claude path")
 	t.Cleanup(func() {
-		_ = os.RemoveAll(claudePath) //nolint:errcheck // remove the planted .claude blocker
+		_ = os.RemoveAll(claudePath) //nolint:errcheck
 	})
 
 	buf2 := new(strings.Builder)
@@ -3046,7 +3041,7 @@ func TestRunRepoSetupCustomCollapsedWorktreeCorruptConfigDoesNotCorruptState_REQ
 
 	cmd := testRootCmd(t)
 	cmd.SetOut(new(strings.Builder))
-	_, _ = runRepoSetup(cmd, repo) //nolint:errcheck // this case asserts the worktree was not rewound, not setup success
+	_, _ = runRepoSetup(cmd, repo) //nolint:errcheck
 
 	gitDir := strings.TrimSpace(runOutput(t, customWorktreePath, "rev-parse", "--git-dir"))
 	assert.Contains(t, gitDir, filepath.Join(".git", "worktrees"),

@@ -28,10 +28,6 @@ const (
 	// `fatal: bad object refs/armature-tmp/…/bundle` (issue #435).
 	stagingLockFile = "staging.lock"
 
-	// armatureWorkDir is under the common git directory. Throwaway bare
-	// repos for bundle create/verify live here (not os.TempDir / not a
-	// worktree-private git dir) so crash leftovers are colocated with
-	// leases and swept on the next run from any linked worktree.
 	armatureWorkDir = "armature-tmp-work"
 
 	leaseKindArmatureTmp = "armature-tmp"
@@ -60,14 +56,14 @@ func (c *Client) acquireStagingLock() (unlock func(), err error) {
 		return nil, fmt.Errorf("staging lock: open: %w", err)
 	}
 	if err := filelock.Lock(f); err != nil {
-		_ = f.Close() //nolint:errcheck // close the staging lock file when flock fails
+		_ = f.Close() //nolint:errcheck
 		return nil, fmt.Errorf("staging lock: flock: %w", err)
 	}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			_ = filelock.Unlock(f) //nolint:errcheck // unlock the staging lock on release
-			_ = f.Close()          //nolint:errcheck // close the staging lock file on release
+			_ = filelock.Unlock(f) //nolint:errcheck
+			_ = f.Close()          //nolint:errcheck
 		})
 	}, nil
 }
@@ -94,17 +90,15 @@ func (c *Client) BeginPerRunRef(ns string) (ref string, release func(), err erro
 			return
 		}
 		released = true
-		_ = c.withStagingLock(func() error { //nolint:errcheck // a lock failure while releasing the per-run ref must not resurrect it
-			_ = c.DeleteRef(ref) //nolint:errcheck // deleting the per-run ref on release is best-effort
+		_ = c.withStagingLock(func() error { //nolint:errcheck
+			_ = c.DeleteRef(ref) //nolint:errcheck
 			return nil
 		})
-		_ = c.removeRunLease(leaseKindForRefNS(ns), nonce) //nolint:errcheck // dropping the per-run lease file is best-effort
+		c.removeRunLease(leaseKindForRefNS(ns), nonce)
 	}
 	return ref, release, nil
 }
 
-// beginArmatureTmpNS allocates refs/armature-tmp/<nonce> with a live lease after
-// sweeping crash leftovers.
 func (c *Client) beginArmatureTmpNS() (prefix string, release func(), err error) {
 	c.sweepStaleRefNS(armatureTmpNS, leaseKindArmatureTmp)
 	nonce, err := randomNonce()
@@ -121,12 +115,12 @@ func (c *Client) beginArmatureTmpNS() (prefix string, release func(), err error)
 			return
 		}
 		released = true
-		_ = c.withStagingLock(func() error { //nolint:errcheck // a lock failure while releasing armature-tmp refs must not resurrect them
-			_ = c.DeleteRef(prefix + "/bundle") //nolint:errcheck // deleting the per-run bundle ref on release is best-effort
-			_ = c.DeleteRef(prefix + "/origin") //nolint:errcheck // deleting the per-run origin ref on release is best-effort
+		_ = c.withStagingLock(func() error { //nolint:errcheck
+			_ = c.DeleteRef(prefix + "/bundle") //nolint:errcheck
+			_ = c.DeleteRef(prefix + "/origin") //nolint:errcheck
 			return nil
 		})
-		_ = c.removeRunLease(leaseKindArmatureTmp, nonce) //nolint:errcheck // best-effort
+		c.removeRunLease(leaseKindArmatureTmp, nonce)
 	}
 	return prefix, release, nil
 }
@@ -159,7 +153,7 @@ func (c *Client) beginArmatureWorkDir() (dir string, release func(), err error) 
 	}
 	dir = filepath.Join(common, armatureWorkDir, nonce)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
-		_ = c.removeRunLease(leaseKindWork, nonce) //nolint:errcheck // best-effort
+		c.removeRunLease(leaseKindWork, nonce)
 		return "", nil, fmt.Errorf("armature work dir: %w", err)
 	}
 	released := false
@@ -168,8 +162,8 @@ func (c *Client) beginArmatureWorkDir() (dir string, release func(), err error) 
 			return
 		}
 		released = true
-		_ = os.RemoveAll(dir)                      //nolint:errcheck // best-effort
-		_ = c.removeRunLease(leaseKindWork, nonce) //nolint:errcheck // best-effort
+		_ = os.RemoveAll(dir) //nolint:errcheck
+		c.removeRunLease(leaseKindWork, nonce)
 	}
 	return dir, release, nil
 }
@@ -191,8 +185,6 @@ func (c *Client) leasePath(kind, nonce string) (string, error) {
 	return filepath.Join(common, runLeaseDir, kind, nonce), nil
 }
 
-// writeRunLease atomically publishes a lease via temp file + rename so a
-// concurrent reader never observes a truncated body from a live writer.
 func (c *Client) writeRunLease(kind, nonce string) error {
 	path, err := c.leasePath(kind, nonce)
 	if err != nil {
@@ -211,19 +203,19 @@ func (c *Client) writeRunLease(kind, nonce string) error {
 	cleanup := true
 	defer func() {
 		if cleanup {
-			_ = os.Remove(tmpName) //nolint:errcheck // best-effort
+			_ = os.Remove(tmpName) //nolint:errcheck
 		}
 	}()
 	if _, err := tmp.Write([]byte(body)); err != nil {
-		_ = tmp.Close() //nolint:errcheck // best-effort
+		_ = tmp.Close() //nolint:errcheck
 		return err
 	}
 	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close() //nolint:errcheck // best-effort
+		_ = tmp.Close() //nolint:errcheck
 		return err
 	}
 	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close() //nolint:errcheck // best-effort
+		_ = tmp.Close() //nolint:errcheck
 		return err
 	}
 	if err := tmp.Close(); err != nil {
@@ -236,13 +228,12 @@ func (c *Client) writeRunLease(kind, nonce string) error {
 	return nil
 }
 
-func (c *Client) removeRunLease(kind, nonce string) error {
+func (c *Client) removeRunLease(kind, nonce string) {
 	path, err := c.leasePath(kind, nonce)
 	if err != nil {
-		return err
+		return
 	}
-	_ = os.Remove(path) //nolint:errcheck // best-effort
-	return nil
+	_ = os.Remove(path) //nolint:errcheck
 }
 
 func (c *Client) leaseIsLive(kind, nonce string) bool {
@@ -254,15 +245,13 @@ func (c *Client) leaseIsLive(kind, nonce string) bool {
 	if err != nil {
 		return false
 	}
-	raw, err := os.ReadFile(path) //nolint:gosec // G304: path under common git dir from our nonce
+	raw, err := os.ReadFile(path) //nolint:gosec
 	if err != nil {
 		return false
 	}
 	now := clock.System()
 	pid, started, ok := parseRunLease(string(raw))
 
-	// Age backstop on every platform: prefer started= when present; otherwise
-	// file mtime (covers missing started line and Windows always-alive pids).
 	ageStart := info.ModTime().Unix()
 	if started > 0 {
 		ageStart = started
@@ -271,8 +260,6 @@ func (c *Client) leaseIsLive(kind, nonce string) bool {
 		return false
 	}
 
-	// Unparseable/empty but within the age window → treat as live so a
-	// truncated mid-write (or crash before rename cleanup) is never swept.
 	if !ok {
 		return true
 	}
@@ -300,9 +287,6 @@ func parseRunLease(body string) (pid int, started int64, ok bool) {
 	return pid, started, pid > 0
 }
 
-// leaseNonceName reports whether name looks like a published lease nonce
-// (16 hex chars). Skips CreateTemp leftovers (.<nonce>-*.tmp) under the
-// lease directory.
 func leaseNonceName(name string) bool {
 	if len(name) != 16 {
 		return false
@@ -322,8 +306,6 @@ func (c *Client) sweepStaleRefNS(ns, kind string) {
 		out = nil
 	}
 	nonces := map[string]struct{}{}
-	// refsUnderPrefix rejects trailing-path pattern peers (same class as
-	// exactRefFromPatternOutput for existence probes).
 	listed, listErr := refsUnderPrefix(string(out), ns)
 	if listErr == nil {
 		for _, ref := range listed {
@@ -335,7 +317,6 @@ func (c *Client) sweepStaleRefNS(ns, kind string) {
 			nonces[nonce] = struct{}{}
 		}
 	}
-	// Also consider lease files with no remaining refs (common git dir).
 	if common, gerr := c.CommonGitDir(); gerr == nil {
 		leaseRoot := filepath.Join(common, runLeaseDir, kind)
 		c.sweepAgedLeaseTempFiles(leaseRoot)
@@ -354,7 +335,7 @@ func (c *Client) sweepStaleRefNS(ns, kind string) {
 			continue
 		}
 		prefix := ns + "/" + nonce
-		_ = c.withStagingLock(func() error { //nolint:errcheck // a lock failure while sweeping a stale ref must not keep the lease
+		_ = c.withStagingLock(func() error { //nolint:errcheck
 			if c.leaseIsLive(kind, nonce) {
 				return nil
 			}
@@ -363,14 +344,14 @@ func (c *Client) sweepStaleRefNS(ns, kind string) {
 				under, underErr := refsUnderPrefix(string(out2), prefix)
 				if underErr == nil {
 					for _, ref := range under {
-						_ = c.DeleteRef(ref) //nolint:errcheck // deleting a stale per-run ref is best-effort
+						_ = c.DeleteRef(ref) //nolint:errcheck
 					}
 				}
 			}
-			_ = c.DeleteRef(prefix) //nolint:errcheck // deleting the stale per-run prefix is best-effort
+			_ = c.DeleteRef(prefix) //nolint:errcheck
 			return nil
 		})
-		_ = c.removeRunLease(kind, nonce) //nolint:errcheck // best-effort
+		c.removeRunLease(kind, nonce)
 	}
 }
 
@@ -395,10 +376,9 @@ func (c *Client) sweepStaleWorkDirs() {
 		if c.leaseIsLive(leaseKindWork, nonce) {
 			continue
 		}
-		_ = os.RemoveAll(filepath.Join(root, nonce)) //nolint:errcheck // best-effort
-		_ = c.removeRunLease(leaseKindWork, nonce)   //nolint:errcheck // best-effort
+		_ = os.RemoveAll(filepath.Join(root, nonce)) //nolint:errcheck
+		c.removeRunLease(leaseKindWork, nonce)
 	}
-	// Orphan leases with no dir (+ aged CreateTemp leftovers).
 	leaseRoot := filepath.Join(common, runLeaseDir, leaseKindWork)
 	c.sweepAgedLeaseTempFiles(leaseRoot)
 	leaseEntries, readErr := os.ReadDir(leaseRoot)
@@ -413,15 +393,11 @@ func (c *Client) sweepStaleWorkDirs() {
 		if c.leaseIsLive(leaseKindWork, nonce) {
 			continue
 		}
-		_ = c.removeRunLease(leaseKindWork, nonce) //nolint:errcheck // best-effort
+		c.removeRunLease(leaseKindWork, nonce)
 	}
 }
 
-// leaseTempName reports CreateTemp leftovers under a lease dir from
-// writeRunLease's pattern ("."<nonce>"-*.tmp" → .<16hex>-<rand>.tmp).
-// Broader ".*\.tmp" would delete foreign aged files (e.g. .other.tmp).
 func leaseTempName(name string) bool {
-	// "." + 16 hex + "-" + ≥1 rand rune + ".tmp"
 	const minLen = 1 + 16 + 1 + 1 + 4
 	if len(name) < minLen || name[0] != '.' || !strings.HasSuffix(name, ".tmp") {
 		return false
@@ -432,8 +408,6 @@ func leaseTempName(name string) bool {
 	return true
 }
 
-// sweepAgedLeaseTempFiles removes orphan .<nonce>-*.tmp lease drafts whose
-// mtime is past runLeaseMaxAgeSec. Fresh temps (live atomic write) are kept.
 func (c *Client) sweepAgedLeaseTempFiles(leaseRoot string) {
 	entries, err := os.ReadDir(leaseRoot)
 	if err != nil {
@@ -451,7 +425,7 @@ func (c *Client) sweepAgedLeaseTempFiles(leaseRoot string) {
 		if now-info.ModTime().Unix() <= runLeaseMaxAgeSec {
 			continue
 		}
-		_ = os.Remove(filepath.Join(leaseRoot, e.Name())) //nolint:errcheck // best-effort
+		_ = os.Remove(filepath.Join(leaseRoot, e.Name())) //nolint:errcheck
 	}
 }
 

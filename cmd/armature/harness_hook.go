@@ -39,7 +39,7 @@ func logStalePassThroughScopeViolation(appCtx *config.Context, resolvedBinding h
 		return
 	}
 	normalizedPaths := harnesshook.AbsolutizePaths(event.Paths, event.Cwd, resolvedBinding.Root)
-	_, _ = harnesshook.LogPassThroughScopeViolation( //nolint:errcheck // stale-binding scope log is best-effort
+	_, _ = harnesshook.LogPassThroughScopeViolation( //nolint:errcheck
 		logGitDir, policy.Scope, resolvedBinding.Root, normalizedPaths, "stale binding")
 }
 
@@ -101,7 +101,7 @@ func resolvePathForComparison(path string) string {
 
 func failOpenPassThrough(w io.Writer, gitDir, userMsg, logReason string) error {
 	fmt.Fprintf(w, "error: %s\n", userMsg)
-	_ = harnesshook.LogPassThrough(gitDir, logReason) //nolint:errcheck // fail-open hook log is best-effort
+	_ = harnesshook.LogPassThrough(gitDir, logReason) //nolint:errcheck
 	return nil
 }
 
@@ -113,7 +113,7 @@ func shouldCaptureShellPostToolUseEvidence(event harnesshook.Event, caps harness
 }
 
 func writeHarnessHookRunResult(out io.Writer, result harnesshook.RunResult) error {
-	_, _ = out.Write(result.Output) //nolint:errcheck // hook stdout write errors are not actionable after the decision is made
+	_, _ = out.Write(result.Output) //nolint:errcheck
 	if result.ExitCode != 0 {
 		return adapterExitError{code: result.ExitCode}
 	}
@@ -129,7 +129,7 @@ func readHeartbeatRateLimitStateAt(tempDir, workerID, issueID string) time.Time 
 	if err != nil {
 		return time.Time{}
 	}
-	defer root.Close() //nolint:errcheck // closing the heartbeat state root is not actionable
+	defer root.Close() //nolint:errcheck
 	data, err := root.ReadFile(rateLimitStateFileName(workerID, issueID))
 	if err != nil {
 		return time.Time{}
@@ -153,7 +153,7 @@ func writeHeartbeatRateLimitStateAt(tempDir, workerID, issueID string, heartbeat
 	if err != nil {
 		return fmt.Errorf("failed to write heartbeat state file: %w", err)
 	}
-	defer root.Close() //nolint:errcheck // closing the heartbeat state root is not actionable
+	defer root.Close() //nolint:errcheck
 	if err := root.WriteFile(rateLimitStateFileName(workerID, issueID), data, 0o600); err != nil {
 		return fmt.Errorf("failed to write heartbeat state file: %w", err)
 	}
@@ -264,7 +264,7 @@ func newHarnessHookCmd() *cobra.Command {
 				if !isKnownWorktreeGitDir(rawRepo, logGitDir) {
 					fmt.Fprintf(cmd.ErrOrStderr(), "error: path-resolved git dir %q is not a known worktree of %q; falling back to session binding\n", logGitDir, rawRepo)
 					msg := fmt.Sprintf("path-resolved git dir %q rejected as untrusted", logGitDir)
-					_ = harnesshook.LogViolation(gitDir, msg) //nolint:errcheck // untrusted-path violation log is best-effort
+					_ = harnesshook.LogViolation(gitDir, msg) //nolint:errcheck
 					resolvedBinding = harnesshook.ResolvedBinding{
 						IssueID:        sessionBinding,
 						GitDir:         gitDir,
@@ -276,9 +276,9 @@ func newHarnessHookCmd() *cobra.Command {
 
 			if resolvedBinding.IssueID == "" {
 				if isFileWriteEvent(event.Kind, filePath) {
-					_ = harnesshook.LogViolation(logGitDir, "file write with no resolved binding") //nolint:errcheck // unbound file-write violation log is best-effort
+					_ = harnesshook.LogViolation(logGitDir, "file write with no resolved binding") //nolint:errcheck
 				} else {
-					_ = harnesshook.LogPassThrough(logGitDir, "no issue binding found") //nolint:errcheck // unbound pass-through log is best-effort
+					_ = harnesshook.LogPassThrough(logGitDir, "no issue binding found") //nolint:errcheck
 				}
 				return nil
 			}
@@ -293,7 +293,7 @@ func newHarnessHookCmd() *cobra.Command {
 
 			if hasNoLiveClaim(snap, resolvedBinding.IssueID, time.Now().Unix()) {
 				logStalePassThroughScopeViolation(appCtx, resolvedBinding, event, logGitDir)
-				_ = harnesshook.LogPassThrough(logGitDir, "stale issue binding") //nolint:errcheck // stale-binding pass-through log is best-effort
+				_ = harnesshook.LogPassThrough(logGitDir, "stale issue binding") //nolint:errcheck
 				return nil
 			}
 
@@ -318,12 +318,12 @@ func newHarnessHookCmd() *cobra.Command {
 			}
 
 			blockReason := result.Decision.Message
-			_ = harnesshook.LogDecision( //nolint:errcheck // hook decision log is best-effort
+			_ = harnesshook.LogDecision( //nolint:errcheck
 				logGitDir, resolvedBinding.IssueID, resolvedBinding.ResolutionStep,
 				string(event.Kind), event.Tool, string(result.Decision.Action), blockReason)
 
 			if shouldCaptureShellPostToolUseEvidence(event, adapter.Capabilities(), resolvedBinding.IssueID) {
-				_ = harnesshook.AppendActivity( //nolint:errcheck // shell activity log is best-effort
+				_ = harnesshook.AppendActivity( //nolint:errcheck
 					logGitDir, event.Command, event.ExitCode, event.ExitCodeKnown, event.Output)
 			}
 

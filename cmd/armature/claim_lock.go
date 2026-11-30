@@ -31,13 +31,13 @@ func tryAcquirePessimisticCloneClaimFlock(repoPath, issueID string) (gitDirFlock
 	locked, lockErr := filelock.TryLock(f)
 	if lockErr != nil {
 		if f != nil {
-			_ = f.Close() //nolint:errcheck // close the claim lock file when flock fails
+			_ = f.Close() //nolint:errcheck
 		}
 		return gitDirFlock{}, fmt.Errorf("acquire claim lock: %w", lockErr)
 	}
 	if !locked {
 		if f != nil {
-			_ = f.Close() //nolint:errcheck // close the claim lock file when another claim holds it
+			_ = f.Close() //nolint:errcheck
 		}
 		return gitDirFlock{}, fmt.Errorf("another claim for %s is in progress in this clone", issueID)
 	}
@@ -52,7 +52,7 @@ func acquireBlockingGitExcludeFlock(repoPath string) (gitDirFlock, error) {
 	}
 	if err := filelock.Lock(f); err != nil {
 		if f != nil {
-			_ = f.Close() //nolint:errcheck // close the git exclude lock file when flock fails
+			_ = f.Close() //nolint:errcheck
 		}
 		return gitDirFlock{}, fmt.Errorf("acquire git exclude lock: %w", err)
 	}
@@ -65,7 +65,7 @@ func openGitDirLock(repoPath, lockName, resolveMsg, openMsg string) (*os.File, e
 		return nil, fmt.Errorf("%s: %w", resolveMsg, err)
 	}
 	lockPath := filepath.Join(gitDir, lockName)
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // lock path is under this clone's git dir
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", openMsg, err)
 	}
@@ -74,9 +74,9 @@ func openGitDirLock(repoPath, lockName, resolveMsg, openMsg string) (*os.File, e
 
 func holdGitDirFlock(f *os.File) gitDirFlock {
 	return gitDirFlock{release: func() {
-		_ = filelock.Unlock(f) //nolint:errcheck // releasing the claim flock is best-effort
+		_ = filelock.Unlock(f) //nolint:errcheck
 		if f != nil {
-			_ = f.Close() //nolint:errcheck // closing the claim lock file on release is best-effort
+			_ = f.Close() //nolint:errcheck
 		}
 	}}
 }
@@ -85,7 +85,7 @@ func resolveCommonGitDir(repoPath string) (string, error) {
 	if info, err := os.Stat(filepath.Join(repoPath, ".git")); err == nil && info.IsDir() {
 		return canonicalizeExistingPath(filepath.Join(repoPath, ".git"))
 	}
-	// #nosec G204 - git binary and arguments are controlled by Armature.
+	// #nosec G204
 	cmd := exec.CommandContext(context.Background(), "git", "-C", repoPath, "rev-parse", "--git-common-dir")
 	out, err := cmd.Output()
 	if err != nil {

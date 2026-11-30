@@ -55,11 +55,11 @@ func contextWithPublishedOps(ctx *config.Context, gc *adapters.Client) (*config.
 	}
 	tmpOps := filepath.Join(tmp, "ops")
 	if err := os.MkdirAll(tmpOps, 0o750); err != nil {
-		_ = os.RemoveAll(tmp) //nolint:errcheck // drop the publish-validate temp dir when setup fails
+		_ = os.RemoveAll(tmp) //nolint:errcheck
 		return nil, nil, err
 	}
 	if err := copyDirFiles(localOps, tmpOps); err != nil {
-		_ = os.RemoveAll(tmp) //nolint:errcheck // drop the publish-validate temp dir when setup fails
+		_ = os.RemoveAll(tmp) //nolint:errcheck
 		return nil, nil, err
 	}
 	fetchedRemote := false
@@ -67,7 +67,7 @@ func contextWithPublishedOps(ctx *config.Context, gc *adapters.Client) (*config.
 		if fetchErr := gc.FetchTrackingRefWithoutMovingHEAD("_armature"); fetchErr == nil {
 			fetchedRemote = true
 			if overlayErr := overlayRemoteOpsLogs(gc, tmpOps); overlayErr != nil {
-				_ = os.RemoveAll(tmp) //nolint:errcheck // drop the publish-validate temp dir when setup fails
+				_ = os.RemoveAll(tmp) //nolint:errcheck
 				return nil, nil, overlayErr
 			}
 		}
@@ -75,17 +75,17 @@ func contextWithPublishedOps(ctx *config.Context, gc *adapters.Client) (*config.
 	if src := filepath.Join(ctx.IssuesDir, "sources"); repoPathReachable(src) {
 		tmpSrc := filepath.Join(tmp, "sources")
 		if err := os.MkdirAll(tmpSrc, 0o750); err != nil {
-			_ = os.RemoveAll(tmp) //nolint:errcheck // drop the publish-validate temp dir when setup fails
+			_ = os.RemoveAll(tmp) //nolint:errcheck
 			return nil, nil, err
 		}
 		if err := copyDirFiles(src, tmpSrc); err != nil {
-			_ = os.RemoveAll(tmp) //nolint:errcheck // drop the publish-validate temp dir when setup fails
+			_ = os.RemoveAll(tmp) //nolint:errcheck
 			return nil, nil, err
 		}
 	}
 	if fetchedRemote {
 		if overlayErr := overlayRemoteSources(gc, filepath.Join(tmp, "sources")); overlayErr != nil {
-			_ = os.RemoveAll(tmp) //nolint:errcheck // drop the publish-validate temp dir when setup fails
+			_ = os.RemoveAll(tmp) //nolint:errcheck
 			return nil, nil, overlayErr
 		}
 	}
@@ -93,11 +93,11 @@ func contextWithPublishedOps(ctx *config.Context, gc *adapters.Client) (*config.
 	cloned.IssuesDir = tmp
 	cloned.StateDir = filepath.Join(tmp, "state")
 	if err := os.MkdirAll(cloned.StateDir, 0o750); err != nil {
-		_ = os.RemoveAll(tmp) //nolint:errcheck // drop the publish-validate temp dir when setup fails
+		_ = os.RemoveAll(tmp) //nolint:errcheck
 		return nil, nil, err
 	}
 	return &cloned, func() {
-		_ = os.RemoveAll(tmp) //nolint:errcheck // drop the publish-validate temp dir after the graph check
+		_ = os.RemoveAll(tmp) //nolint:errcheck
 	}, nil
 }
 
@@ -216,8 +216,6 @@ func remoteOpsRefMissing(err error) bool {
 	if err == nil {
 		return false
 	}
-	// Class: reachable origin without the advertised ops tip, plus legacy
-	// resolve failures that mean the same for publish-validate.
 	if adapters.IsRemoteRefMissing(err) {
 		return true
 	}
@@ -241,7 +239,7 @@ func copyDirFiles(src, dest string) error {
 		if e.IsDir() {
 			continue
 		}
-		in, err := os.ReadFile(filepath.Join(src, e.Name())) //nolint:gosec // names from ReadDir of local ops/sources
+		in, err := os.ReadFile(filepath.Join(src, e.Name())) //nolint:gosec
 		if err != nil {
 			return err
 		}

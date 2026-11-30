@@ -744,7 +744,7 @@ func TestAmendCmd_PatchesAcceptance(t *testing.T) {
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	validateOut, _ := runTrls(t, repo, "validate") //nolint:errcheck // the assertion is the validate text, not the exit status
+	validateOut, _ := runTrls(t, repo, "validate") //nolint:errcheck
 	assert.NotContains(t, validateOut, "missing required field: acceptance on task task-01")
 }
 

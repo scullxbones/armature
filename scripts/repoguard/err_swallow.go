@@ -107,11 +107,6 @@ type swallowShape struct {
 	facts    *errFacts
 }
 
-// errFacts is package-wide type information for the swallow check.
-// names includes predeclared error plus aliases and defined types whose
-// underlying type is error. info is nil when the package does not typecheck;
-// a discarded call is an error discard only when info says so, or when the
-// call is Close or a known swallow.
 type errFacts struct {
 	names map[string]bool
 	info  *types.Info
@@ -480,8 +475,6 @@ func launderedErrorParam(body *ast.BlockStmt, fnType *ast.FuncType, facts *errFa
 	return false
 }
 
-// signatureDropsError is an error parameter that cannot be named: `func(error)`
-// or `func(_ error)`. The received value has no object a caller can observe.
 func signatureDropsError(fnType *ast.FuncType, facts *errFacts) bool {
 	if fnType == nil || fnType.Params == nil {
 		return false
@@ -538,8 +531,6 @@ type valueBind struct {
 	src types.Object
 }
 
-// singleValueBindings is every `dst := src`, `dst = src`, and `var dst [T] = src`
-// whose right-hand side is one identifier. Multi-value bindings are not included.
 func singleValueBindings(body *ast.BlockStmt, info *types.Info) []valueBind {
 	var out []valueBind
 	if body == nil || info == nil {
@@ -1020,15 +1011,10 @@ func (d *discardWalk) noteDiscardedCall(call *ast.CallExpr) bool {
 	if isExcludedCall(call) {
 		return true
 	}
-	if !d.noteErrorCall(call) {
-		// A discarded non-error result is not errcheck laundering.
-		return true
-	}
+	d.noteErrorCall(call)
 	return true
 }
 
-// noteErrorCall records a Close, swallow, or typechecked error result.
-// It returns false when the call is known not to return an error.
 func (d *discardWalk) noteErrorCall(call *ast.CallExpr) bool {
 	if isCloseCall(call) || callContainsClose(call) {
 		d.closer = true
@@ -1178,6 +1164,8 @@ func typecheckParsed(fset *token.FileSet, files []parsedFile, path string, imp t
 		Uses:  map[*ast.Ident]types.Object{},
 		Defs:  map[*ast.Ident]types.Object{},
 	}
+	// go/types stops at the first error when Error is nil, so later calls
+	// never receive Info.Types entries.
 	var typeErrs []error
 	conf := types.Config{
 		Importer: imp,
@@ -1185,9 +1173,6 @@ func typecheckParsed(fset *token.FileSet, files []parsedFile, path string, imp t
 			typeErrs = append(typeErrs, err)
 		},
 	}
-	// Type errors are expected: module imports are not loaded. Partial Info
-	// still classifies stdlib results and aliases. The slice is read below,
-	// so the callback uses the error instead of discarding it.
 	_, _ = conf.Check(path, fset, asts, info) //nolint:errcheck // type errors are expected; partial Info still classifies results
 	for _, diag := range typeErrs {
 		_ = diag.Error()

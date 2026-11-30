@@ -46,7 +46,7 @@ func gitHubDo(ctx context.Context, verb, method, apiURL, token string, body io.R
 	}
 	if resp.StatusCode != okStatus {
 		_, drainErr := io.Copy(io.Discard, io.LimitReader(resp.Body, maxGitHubIssueJSONBytes))
-		_ = resp.Body.Close() //nolint:errcheck // close after drain is not actionable
+		_ = resp.Body.Close() //nolint:errcheck
 		if drainErr != nil {
 			return nil, fmt.Errorf("GitHub issue %s: HTTP %d: %w", verb, resp.StatusCode, drainErr)
 		}

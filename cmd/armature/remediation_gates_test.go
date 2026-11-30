@@ -18,10 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Owner/lease gates the printed remediation path uses (real code — no injected
-// Decide). Product tests below exercise the print path; TestDisableMutationsFailNamedTests
-// proves a source disable-mutation fails a focused package-local test (cheaper
-// than re-running ./cmd/armature thrice).
 func remediationPrintGates() []struct {
 	Name     string
 	Source   string
@@ -60,10 +56,6 @@ func remediationPrintGates() []struct {
 	}
 }
 
-// TestPrintedRemediation_RequireOwnerBlocksForeignCancel_REQ_TOPTIER_S18_T4
-// drives REAL print path: planOptsForRemediation → remediationDecide →
-// requirePublishedOwner → oporder.RequireOwner. No injected Decide.
-// Disable-mutation `if false && (workerID…)` at RequireOwner must FAIL this test.
 func TestPrintedRemediation_RequireOwnerBlocksForeignCancel_REQ_TOPTIER_S18_T4(t *testing.T) {
 	t.Parallel()
 	repo, workerID := setupOwnedForeignMergedFixture(t)
@@ -83,9 +75,6 @@ func TestPrintedRemediation_RequireOwnerBlocksForeignCancel_REQ_TOPTIER_S18_T4(t
 	assert.True(t, containsSubstring(plan.Guidance, "live claimed lease on OS"))
 }
 
-// TestPrintedRemediation_ForeignLiveLeaseBlocksClaim_REQ_TOPTIER_S18_T4
-// drives REAL remediationDecide → claim.ForeignLiveLeaseBlocks. Disable-mutation
-// ForeignLiveLeaseBlocks→false must FAIL this test.
 func TestPrintedRemediation_ForeignLiveLeaseBlocksClaim_REQ_TOPTIER_S18_T4(t *testing.T) {
 	t.Parallel()
 	now := time.Now().Unix()
@@ -108,10 +97,6 @@ func TestPrintedRemediation_ForeignLiveLeaseBlocksClaim_REQ_TOPTIER_S18_T4(t *te
 	}
 }
 
-// TestPrintedRemediation_TreeConsistencyBlocksClaimUnderMerged_REQ_TOPTIER_S18_T4
-// drives REAL Decide → WouldViolateTreeConsistency on a viewer-owned claim under
-// merged (ForeignLiveLeaseBlocks does not apply). Disable-mutation of the tree
-// gate must FAIL this test (Decide would return nil).
 func TestPrintedRemediation_TreeConsistencyBlocksClaimUnderMerged_REQ_TOPTIER_S18_T4(t *testing.T) {
 	t.Parallel()
 	repo, workerID := setupOwnedForeignMergedFixture(t)
@@ -143,8 +128,6 @@ func TestPrintedRemediation_TreeConsistencyBlocksClaimUnderMerged_REQ_TOPTIER_S1
 	}
 }
 
-// TestDisableMutationsFailNamedTests_REQ_TOPTIER_S18_T4 applies each gate
-// disable-mutation via go -overlay and requires the named product test to FAIL.
 func TestDisableMutationsFailNamedTests_REQ_TOPTIER_S18_T4(t *testing.T) {
 	if testing.Short() {
 		t.Skip("disable-mutation subprocess proof")
@@ -166,7 +149,7 @@ func TestDisableMutationsFailNamedTests_REQ_TOPTIER_S18_T4(t *testing.T) {
 			mutated := disableGateMutation(gate.Name, string(body))
 			root, rootErr := os.OpenRoot(mutDir)
 			require.NoError(t, rootErr)
-			t.Cleanup(func() { _ = root.Close() }) //nolint:errcheck // close the mutation root after the gate proof
+			t.Cleanup(func() { _ = root.Close() }) //nolint:errcheck
 			require.NoError(t, root.WriteFile("mutated.go", []byte(mutated), 0o644))
 			mutFile := filepath.Join(mutDir, "mutated.go")
 			require.True(t, gateDisabled(gate.Name, mutated),
@@ -199,7 +182,6 @@ func TestDisableMutationsFailNamedTests_REQ_TOPTIER_S18_T4(t *testing.T) {
 func disableGateMutation(name, src string) string {
 	switch name {
 	case "RequireOwner":
-		// PJ concrete: if false && (…) disables requirePublishedOwner/RequireOwner.
 		old := `if workerID == "" || lease.Holder != workerID || lease.Token == "" {
 		return claim.ErrNotClaimOwner
 	}`

@@ -61,7 +61,7 @@ mode (agents) to auto-approve all pending draft items.`,
 			}
 
 			tracePath := store.StatePath("traceability.json")
-			cov, _ := traceability.Read(tracePath) //nolint:errcheck // missing traceability is treated as an empty coverage set
+			cov, _ := traceability.Read(tracePath) //nolint:errcheck
 
 			uncitedSet := uncitedLookup(cov)
 
