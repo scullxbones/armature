@@ -132,7 +132,7 @@ func TestOverrideReleaseConfirmationPrintsCoverage_REQ_LNGHZN_S10_T12(t *testing
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		if tty != nil {
-			_ = tty.Close() //nolint:errcheck // test TTY cleanup is best-effort
+			_ = tty.Close() //nolint:errcheck
 		}
 	})
 	require.NoError(t, output.RenderValidation(tty, validationView(report), false))

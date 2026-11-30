@@ -93,9 +93,6 @@ not name this flag.`,
 	return cmd
 }
 
-// landProofPublishRef returns the throwaway ref for a workflow_dispatch proof
-// run. Unset means publish origin/_armature. Any other shape is refused so
-// the variable cannot retarget main or _armature.
 func landProofPublishRef(env Env) (string, error) {
 	ref := strings.TrimSpace(envLookup(env, "ARM_LAND_PROOF_REF"))
 	if ref == "" {
@@ -138,7 +135,7 @@ func recordPublishValidateOverride(cmd *cobra.Command, state *executionState, re
 	}
 	defer func() {
 		if tty != nil {
-			_ = tty.Close() //nolint:errcheck // closing the publish-validate confirmation terminal is not actionable
+			_ = tty.Close() //nolint:errcheck
 		}
 	}()
 

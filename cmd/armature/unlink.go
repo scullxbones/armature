@@ -197,7 +197,7 @@ func confirmGraphEditOverride(cmd *cobra.Command) error {
 	}
 	defer func() {
 		if tty != nil {
-			_ = tty.Close() //nolint:errcheck // closing the graph-edit confirmation terminal is not actionable
+			_ = tty.Close() //nolint:errcheck
 		}
 	}()
 

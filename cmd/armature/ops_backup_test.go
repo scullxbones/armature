@@ -165,8 +165,6 @@ func TestOpsBackup_StructuredStdoutExactlyOneJSON_REQ_TOPTIER_S12_T1(t *testing.
 	okBundle := filepath.Join(dir, "ok.bundle")
 	divergeBundle := filepath.Join(dir, "diverge.bundle")
 
-	// Seed an ok tip bundle, then rewrite origin to an unrelated tip so
-	// restore-plan --from divergeBundle yields diverge→_armature-recovered.
 	{
 		stdout := new(bytes.Buffer)
 		code := executeThenHandleRootError(t, stdout, new(bytes.Buffer),
@@ -180,7 +178,7 @@ func TestOpsBackup_StructuredStdoutExactlyOneJSON_REQ_TOPTIER_S12_T1(t *testing.
 
 	type want struct {
 		exit       int
-		payloadKey string // empty → expect error envelope
+		payloadKey string
 		substr     string
 	}
 	cases := []struct {
@@ -278,23 +276,20 @@ func TestOpsBackup_StructuredStdoutExactlyOneJSON_REQ_TOPTIER_S12_T1(t *testing.
 	}
 }
 
-// TCP accept-never-reply stalls git-remote-http. networkCmd must kill the
-// process group so snapshot / restore-plan return a fail-closed error envelope
-// within timeout+WaitDelay slack (not hang the CLI).
+// TCP accept-never-reply stalls git-remote-http.
 func TestOpsBackup_StalledHTTPRemote_FailClosedEnvelope_REQ_TOPTIER_S12_T1G(t *testing.T) {
 	t.Parallel()
 
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	defer ln.Close() //nolint:errcheck // close the stalled-remote listener
+	defer ln.Close() //nolint:errcheck
 	go func() {
 		for {
 			conn, accErr := ln.Accept()
 			if accErr != nil {
 				return
 			}
-			go func(c net.Conn) {
-				defer c.Close() //nolint:errcheck // close the accepted stall connection
+			go func(net.Conn) {
 				select {}
 			}(conn)
 		}

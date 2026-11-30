@@ -21,7 +21,7 @@ import (
 
 func hookLogContainsEntry(gitDir, kind string) (bool, error) {
 	logPath := filepath.Join(gitDir, "armature-hook.log")
-	data, err := os.ReadFile(logPath) //nolint:gosec // log path is derived from trusted git directory
+	data, err := os.ReadFile(logPath) //nolint:gosec
 	if err != nil {
 		if os.IsNotExist(err) {
 			return false, nil
@@ -231,7 +231,7 @@ func removeWorktreeAtPathTracked(repoPath string, issue materialize.Issue, selec
 		return worktreeSkipped, fmt.Errorf("remove worktree for %s: %w", issue.ID, err)
 	}
 	parentKey := deliverygate.ParentBranchConfigKey(branchName)
-	_ = gitClient.UnsetGitConfig(parentKey) //nolint:errcheck // parent-branch config cleanup after worktree removal is best-effort
+	_ = gitClient.UnsetGitConfig(parentKey) //nolint:errcheck
 	if hasClaimExclusion {
 		if err := removeClaimExclusionAfterWorktreeRemovalLocked(repoPath, selected.Path, claimExclusionPattern); err != nil {
 			excludeFlock.Release()

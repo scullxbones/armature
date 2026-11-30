@@ -71,12 +71,18 @@ func emitSnapWarnings(w io.Writer, warnings []string) {
 }
 
 func mustMarshal(v any) []byte {
-	b, _ := json.Marshal(v) //nolint:errcheck // command output still renders when payload encoding fails
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
 	return b
 }
 
 func mustMarshalIndent(v any) []byte {
-	b, _ := json.MarshalIndent(v, "", "  ") //nolint:errcheck // command output still renders when payload encoding fails
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return nil
+	}
 	return b
 }
 
@@ -95,8 +101,8 @@ func slottedWorkerIDBestEffortEnv(repoPath string, env Env) string {
 }
 
 func slottedWorkerIDFromInvoking(invoking invokingWorktreePath, env Env) string {
-	id, _ := worker.GetWorkerID(invoking.String()) //nolint:errcheck // a missing worker identity falls through as an empty id
-	if id == "" {
+	ok, id := worker.CheckWorkerID(invoking.String())
+	if !ok || id == "" {
 		return ""
 	}
 	return slottedWorkerIDEnv(id, env)
@@ -755,14 +761,14 @@ func pushOpsBranchAfter(ctx *config.Context, gc *adapters.Client, tracker ops.Pe
 		}
 	}
 	if tracker != nil {
-		_ = tracker.Reset() //nolint:errcheck // pending-push tracker reset is best-effort after the ops branch publish
+		_ = tracker.Reset() //nolint:errcheck
 	}
 	return nil
 }
 
 func pushOpsBranchAlwaysResetTracker(ctx *config.Context, gc *adapters.Client, tracker ops.PendingPushTracker) {
 	if err := pushOpsBranchAfter(ctx, gc, tracker, skipAfterIntegrate(), true); err != nil && tracker != nil {
-		_ = tracker.Reset() //nolint:errcheck // reset the pending-push tracker when the ops publish fails
+		_ = tracker.Reset() //nolint:errcheck
 	}
 }
 

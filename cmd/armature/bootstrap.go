@@ -373,7 +373,7 @@ func installHooks(repoPath string, issuesDir string) ([]string, error) {
 		templatePath := filepath.Join(hooksDir, hook+".sh.template")
 		hookPath := filepath.Join(gitHooksDir, hook)
 
-		content, err := os.ReadFile(templatePath) //nolint:gosec // G304: path constructed from internal hooks dir
+		content, err := os.ReadFile(templatePath) //nolint:gosec
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
@@ -381,7 +381,7 @@ func installHooks(repoPath string, issuesDir string) ([]string, error) {
 			return skipped, fmt.Errorf("read hook template %s: %w", hook, err)
 		}
 
-		if existing, readErr := os.ReadFile(hookPath); readErr == nil { //nolint:gosec // G304: internal hooks path
+		if existing, readErr := os.ReadFile(hookPath); readErr == nil { //nolint:gosec
 			if !isArmatureManagedHook(string(existing)) {
 				skipped = append(skipped, hook)
 				continue
@@ -420,7 +420,7 @@ func removeObsoleteHooks(gitHooksDir, hooksDir string) error {
 		}
 
 		hookPath := filepath.Join(gitHooksDir, hook)
-		existing, err := os.ReadFile(hookPath) //nolint:gosec // G304: internal hooks path
+		existing, err := os.ReadFile(hookPath) //nolint:gosec
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
@@ -540,7 +540,7 @@ func isLocalOnlyUntrackPath(path, prefix string) bool {
 }
 
 func writeScaffoldingMonotonic(path, label string, content []byte, warn io.Writer) error {
-	existing, err := os.ReadFile(path) //nolint:gosec // G304: path is derived from controlled repo paths
+	existing, err := os.ReadFile(path) //nolint:gosec
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("read %s: %w", label, err)
 	}
@@ -624,7 +624,7 @@ func migrateLegacySingleBranchOps(env Env, repoPath string) (bool, string, strin
 	}
 
 	if isTracked {
-		_ = gitClient.RemoveFromIndex(config.StateDirName) //nolint:errcheck // unstaging legacy state before the directory rename is best-effort
+		_ = gitClient.RemoveFromIndex(config.StateDirName) //nolint:errcheck
 	}
 
 	if err := os.Rename(legacyArmatureDir, backupDir); err != nil {
@@ -880,7 +880,7 @@ func migrateDualBranchToCollapsed(env Env, repoPath string) (bool, string, error
 		return false, "", rollback(fmt.Errorf("set git config: %w", err))
 	}
 
-	_ = gitClient.UnsetGitConfig("armature.mode") //nolint:errcheck // clearing the retired armature.mode key is best-effort after collapse
+	_ = gitClient.UnsetGitConfig("armature.mode") //nolint:errcheck
 
 	return true, backupDir, nil
 }
@@ -947,11 +947,11 @@ func listMigrationBackups(repoPath string) []string {
 }
 
 func mergeAppendOnlyLog(srcPath, dstPath string) (int, error) {
-	srcContent, err := os.ReadFile(srcPath) //nolint:gosec // G304: srcPath is derived from controlled legacy repo paths
+	srcContent, err := os.ReadFile(srcPath) //nolint:gosec
 	if err != nil {
 		return 0, fmt.Errorf("read source log: %w", err)
 	}
-	dstContent, err := os.ReadFile(dstPath) //nolint:gosec // G304: dstPath is derived from controlled repo paths
+	dstContent, err := os.ReadFile(dstPath) //nolint:gosec
 	if err != nil {
 		return 0, fmt.Errorf("read destination log: %w", err)
 	}
@@ -1076,7 +1076,7 @@ func updateGitExcludeTrackedLocked(repoPath, addPattern, removePattern string) (
 	}
 
 	var currentContent string
-	if data, err := os.ReadFile(excludePath); err == nil { //nolint:gosec // G304: path is constructed from repo/.git/info/exclude
+	if data, err := os.ReadFile(excludePath); err == nil { //nolint:gosec
 		currentContent = string(data)
 	} else if !os.IsNotExist(err) {
 		return false, fmt.Errorf("read .git/info/exclude: %w", err)

@@ -129,17 +129,17 @@ func copyFile(src fs.FS, srcPath, destPath string) error {
 	}
 	defer func() {
 		if in != nil {
-			_ = in.Close() //nolint:errcheck // skill source is already read; close errors are not actionable
+			_ = in.Close() //nolint:errcheck
 		}
 	}()
 
-	out, err := os.Create(destPath) //nolint:gosec // G304: destPath is constructed from internal skills dir
+	out, err := os.Create(destPath) //nolint:gosec
 	if err != nil {
 		return fmt.Errorf("create dest %s: %w", destPath, err)
 	}
 	defer func() {
 		if out != nil {
-			_ = out.Close() //nolint:errcheck // skill dest is already written; close errors are not actionable
+			_ = out.Close() //nolint:errcheck
 		}
 	}()
 

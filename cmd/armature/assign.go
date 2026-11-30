@@ -71,7 +71,7 @@ This allows the issue to be claimed again by another worker.`,
 			}
 
 			store := newSnapshotStore(ctx)
-			index, _ := store.ReadIndex() //nolint:errcheck // a missing index is treated as empty below
+			index, _ := store.ReadIndex() //nolint:errcheck
 			if index == nil {
 				index = make(materialize.Index)
 			}
@@ -99,7 +99,7 @@ This allows the issue to be claimed again by another worker.`,
 					WorkerID:  workerID,
 					Payload:   ops.Payload{To: ops.StatusOpen},
 				}
-				_ = appendOp(ctx, logPath, transitionOp) //nolint:errcheck // unassign is already recorded; restoring open is best-effort
+				_ = appendOp(ctx, logPath, transitionOp) //nolint:errcheck
 			}
 
 			writeCommandResult(cmd, map[string]string{"issue": issueID, "assigned_to": ""},

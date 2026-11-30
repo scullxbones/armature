@@ -77,7 +77,7 @@ recorded reason. Agent verbs do not accept a skip flag.`,
 			}
 			defer func() {
 				if tty != nil {
-					_ = tty.Close() //nolint:errcheck // closing the release-override confirmation terminal is not actionable
+					_ = tty.Close() //nolint:errcheck
 				}
 			}()
 
