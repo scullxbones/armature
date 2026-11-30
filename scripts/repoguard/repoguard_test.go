@@ -782,6 +782,8 @@ func TestErrSwallow_fixtures_REQ_ERRSWALLOW(t *testing.T) {
 		{"alias_error.go", "func ignore discards an error parameter"},
 		{"bool_and_error.go", "func dropBoth only discards a call error"},
 		{"concrete_error.go", "func ignore only discards a call error"},
+		{"copy_once.go", "func ignore discards an error parameter"},
+		{"copy_chain.go", "func ignore discards an error parameter"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
@@ -801,6 +803,21 @@ func TestErrSwallow_fixtures_REQ_ERRSWALLOW(t *testing.T) {
 				t.Fatalf("%s: fix must name nolint:errcheck, got %s", tc.file, errOut)
 			}
 		})
+	}
+}
+
+func TestErrSwallow_copiedErrorUsedPasses(t *testing.T) {
+	t.Parallel()
+	root := writeTree(t, map[string]string{
+		"go.mod":  "module fixture\n\ngo 1.22\n",
+		"p/ok.go": readErrSwallowFixture(t, "copy_used.go"),
+	})
+	out, errOut, code := runCheck(t, "err-swallow", root)
+	if code != 0 {
+		t.Fatalf("a copied error that is logged must pass, stdout=%s stderr=%s", out, errOut)
+	}
+	if !strings.Contains(out, "OK: no swallow helper discards errors off the errcheck path") {
+		t.Fatalf("missing OK line: %s", out)
 	}
 }
 
