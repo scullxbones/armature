@@ -1622,7 +1622,7 @@ func TestCheckExistingWorktreeBindingFailsClosedOnPermissionError(t *testing.T) 
 	require.NoError(t, os.WriteFile(issueIDFile, []byte("task-01"), 0o600)) //nolint:gosec // test path is internal
 	require.NoError(t, os.Chmod(issueIDFile, 0o000))                        //nolint:gosec // test path is internal
 	t.Cleanup(func() {
-		swallowErr(os.Chmod(issueIDFile, 0o600)) //nolint:gosec // G302: test path is internal
+		_ = os.Chmod(issueIDFile, 0o600) //nolint:errcheck,gosec // G302: restore the mode so cleanup can unlink the binding file
 	})
 
 	err = checkExistingWorktreeBinding(worktreePath, "task-01", "task/task-01")
@@ -2722,7 +2722,7 @@ func TestWriteClaimExclusionMarkerFailsClosedOnUnreadableMarker_REQ_LNGHZN_S9_T1
 	require.NoError(t, os.WriteFile(markerPath, []byte("/custom-a/\n"), 0o600))
 	require.NoError(t, os.Chmod(markerPath, 0o000))
 	t.Cleanup(func() {
-		swallowErr(os.Chmod(markerPath, 0o600))
+		_ = os.Chmod(markerPath, 0o600) //nolint:errcheck // restore the mode so cleanup can unlink the marker
 	})
 
 	writeErr := writeClaimExclusionMarker(worktreePath, "/custom-a/")
@@ -2937,7 +2937,7 @@ func TestClaimNoteWriteFailureDoesNotClaim_REQ_ARCHIMP_S20_T2(t *testing.T) {
 	require.NoError(t, resolveErr)
 	require.NoError(t, os.Chmod(logPath, 0o444))
 	t.Cleanup(func() {
-		swallowErr(os.Chmod(logPath, 0o644))
+		_ = os.Chmod(logPath, 0o644) //nolint:errcheck // restore the log mode after the unreadable-log proof
 	})
 
 	_, stderr, claimErr := runTrlsWithStderr(t, repo, "claim", "--issue", "task-02", "--worktree")

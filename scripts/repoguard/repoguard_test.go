@@ -611,7 +611,7 @@ func TestRealRepoPassesGuards(t *testing.T) {
 	root := repoRoot(t)
 	checks := []string{
 		"source-manifest", "test-executables", "git-hermetic", "gochecknoglobals-probe",
-		"golangci-in-tests", "object-id", "residual-trls", "git-network",
+		"golangci-in-tests", "object-id", "residual-trls", "git-network", "err-swallow",
 	}
 	for _, check := range checks {
 		out, errOut, code := runCheck(t, check, root)
@@ -628,6 +628,9 @@ func TestRealRepoPassesGuards(t *testing.T) {
 		}
 		if check == "residual-trls" && !strings.Contains(out, "OK: residual trls") {
 			t.Fatalf("missing residual-trls OK line: %s", out)
+		}
+		if check == "err-swallow" && !strings.Contains(out, "OK: no swallow helper discards errors off the errcheck path") {
+			t.Fatalf("missing err-swallow OK line: %s", out)
 		}
 		if check == "git-network" {
 			if !strings.Contains(out, "OK: remote-network git calls go through networkCmd") {
@@ -759,6 +762,123 @@ func bad(c *Client) {
 	if !strings.Contains(errOut, "outside networkCmd") {
 		t.Fatalf("got %s", errOut)
 	}
+}
+
+func TestErrSwallow_fixtures_REQ_ERRSWALLOW(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		file string
+		want string
+	}{
+		{"swallow_err.go", "func swallowErr discards an error parameter"},
+		{"renamed_helper.go", "func ignore discards an error parameter"},
+		{"closer_wrapper.go", "func swallowClose only discards a Close error"},
+		{"method_form.go", "func (sink).swallowErr discards an error parameter"},
+		{"nil_closer.go", "func bestEffortClose only discards a Close error"},
+		{"two_step.go", "func dropRemove only discards a call error"},
+		{"blank_param.go", "func drop discards an error parameter"},
+		{"func_lit.go", "function literal discards an error parameter"},
+		{"assigned_lit.go", "func swallowClose only discards a Close error"},
+		{"alias_error.go", "func ignore discards an error parameter"},
+		{"bool_and_error.go", "func dropBoth only discards a call error"},
+		{"concrete_error.go", "func ignore only discards a call error"},
+		{"copy_once.go", "func ignore discards an error parameter"},
+		{"copy_chain.go", "func ignore discards an error parameter"},
+		{"empty_callback.go", "function literal discards an error parameter"},
+		{"var_spec.go", "func ignore discards an error parameter"},
+		{"var_typed.go", "func ignore discards an error parameter"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.file, func(t *testing.T) {
+			t.Parallel()
+			root := writeTree(t, map[string]string{
+				"go.mod":       "module fixture\n\ngo 1.22\n",
+				"p/" + tc.file: readErrSwallowFixture(t, tc.file),
+			})
+			_, errOut, code := runCheck(t, "err-swallow", root)
+			if code == 0 {
+				t.Fatalf("%s: expected fail", tc.file)
+			}
+			if !strings.Contains(errOut, "swallow helper") || !strings.Contains(errOut, tc.want) {
+				t.Fatalf("%s: stderr missing %q\n%s", tc.file, tc.want, errOut)
+			}
+			if !strings.Contains(errOut, "nolint:errcheck") {
+				t.Fatalf("%s: fix must name nolint:errcheck, got %s", tc.file, errOut)
+			}
+		})
+	}
+}
+
+func TestErrSwallow_copiedErrorUsedPasses(t *testing.T) {
+	t.Parallel()
+	root := writeTree(t, map[string]string{
+		"go.mod":  "module fixture\n\ngo 1.22\n",
+		"p/ok.go": readErrSwallowFixture(t, "copy_used.go"),
+	})
+	out, errOut, code := runCheck(t, "err-swallow", root)
+	if code != 0 {
+		t.Fatalf("a copied error that is logged must pass, stdout=%s stderr=%s", out, errOut)
+	}
+	if !strings.Contains(out, "OK: no swallow helper discards errors off the errcheck path") {
+		t.Fatalf("missing OK line: %s", out)
+	}
+}
+
+func TestErrSwallow_nonErrorResultPasses(t *testing.T) {
+	t.Parallel()
+	root := writeTree(t, map[string]string{
+		"go.mod":  "module fixture\n\ngo 1.22\n",
+		"p/ok.go": readErrSwallowFixture(t, "bool_result.go"),
+	})
+	out, errOut, code := runCheck(t, "err-swallow", root)
+	if code != 0 {
+		t.Fatalf("expected pass, stdout=%s stderr=%s", out, errOut)
+	}
+}
+
+func TestErrSwallow_sanctionedFormPasses(t *testing.T) {
+	t.Parallel()
+	root := writeTree(t, map[string]string{
+		"go.mod":  "module fixture\n\ngo 1.22\n",
+		"p/ok.go": readErrSwallowFixture(t, "sanctioned.go"),
+	})
+	out, errOut, code := runCheck(t, "err-swallow", root)
+	if code != 0 {
+		t.Fatalf("expected pass, stdout=%s stderr=%s", out, errOut)
+	}
+	if !strings.Contains(out, "OK: no swallow helper discards errors off the errcheck path") {
+		t.Fatalf("missing OK line: %s", out)
+	}
+}
+
+func TestErrSwallow_callSiteInOtherFile(t *testing.T) {
+	t.Parallel()
+	root := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"p/def.go": `package p
+func swallowErr(err error) { _ = err }
+`,
+		"p/use.go": `package p
+func use() { swallowErr(os.Remove("x")) }
+`,
+	})
+	_, errOut, code := runCheck(t, "err-swallow", root)
+	if code == 0 {
+		t.Fatal("expected fail")
+	}
+	if !strings.Contains(errOut, "p/use.go") || !strings.Contains(errOut, "call to swallowErr") {
+		t.Fatalf("call site must be reported, got %s", errOut)
+	}
+}
+
+func readErrSwallowFixture(t *testing.T, name string) string {
+	t.Helper()
+	path := filepath.Join(repoRoot(t), "scripts", "repoguard", "testdata", "errswallow", name)
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
 }
 
 func readGitNetFixture(t *testing.T, name string) string {

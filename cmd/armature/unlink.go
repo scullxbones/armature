@@ -195,7 +195,11 @@ func confirmGraphEditOverride(cmd *cobra.Command) error {
 	if err != nil {
 		return fmt.Errorf("graph edit override requires a controlling terminal")
 	}
-	defer bestEffortClose(tty)
+	defer func() {
+		if tty != nil {
+			_ = tty.Close() //nolint:errcheck // closing the graph-edit confirmation terminal is not actionable
+		}
+	}()
 
 	_, _ = fmt.Fprintf(tty, "WARNING: --override-validate writes a graph edit that introduces Graph Findings. This is never green.\n")
 	_, _ = fmt.Fprintf(tty, "Type OVERRIDE-VALIDATE to confirm: ")

@@ -75,7 +75,11 @@ recorded reason. Agent verbs do not accept a skip flag.`,
 			if err != nil {
 				return fmt.Errorf("release override requires a controlling terminal")
 			}
-			defer bestEffortClose(tty)
+			defer func() {
+				if tty != nil {
+					_ = tty.Close() //nolint:errcheck // closing the release-override confirmation terminal is not actionable
+				}
+			}()
 
 			if renderErr := output.RenderValidation(tty, validationView(report), false); renderErr != nil {
 				return fmt.Errorf("render findings: %w", renderErr)

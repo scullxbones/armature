@@ -161,7 +161,11 @@ func TestUnlinkOverrideDoesNotClaimGreen_REQ_AGTFND(t *testing.T) {
 	require.NoError(t, tty.Close())
 	tty, err = os.Open(tty.Name())
 	require.NoError(t, err)
-	t.Cleanup(func() { bestEffortClose(tty) })
+	t.Cleanup(func() {
+		if tty != nil {
+			_ = tty.Close() //nolint:errcheck // test TTY cleanup is best-effort
+		}
+	})
 
 	root := testRootCmdWith(t, Invocation{
 		OpenControllingTTY: func() (*os.File, error) { return tty, nil },

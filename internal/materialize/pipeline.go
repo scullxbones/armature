@@ -19,8 +19,6 @@ import (
 	"github.com/scullxbones/armature/internal/traceability"
 )
 
-func swallowErr(err error) { _ = err }
-
 type Options struct {
 	WriteStateFiles bool
 	ExcludeWorkerID string
@@ -419,12 +417,14 @@ func persistReplayArtifacts(stateDir string, state *State, fullReplay bool, cp C
 			return err
 		}
 	}
-	swallowErr(adapters.WriteFile(filepath.Join(stateDir, "ready.json"), []byte("[]"), 0644))
+	readyPath := filepath.Join(stateDir, "ready.json")
+	_ = adapters.WriteFile(readyPath, []byte("[]"), 0644) //nolint:errcheck // ready.json is derived; write failure is not actionable
 	if err := writeCheckpoint(filepath.Join(stateDir, "checkpoint.json"), cp); err != nil {
 		return fmt.Errorf("write checkpoint: %w", err)
 	}
 	cov := traceability.Compute(coverageRefs(state.Issues))
-	swallowErr(traceability.Write(filepath.Join(stateDir, "traceability.json"), cov))
+	tracePath := filepath.Join(stateDir, "traceability.json")
+	_ = traceability.Write(tracePath, cov) //nolint:errcheck // traceability.json is derived; write failure is not actionable
 	return nil
 }
 
@@ -555,8 +555,7 @@ func skipCountFromCommitted(committed []byte, applied int64, filename string, lo
 	if applied >= int64(len(committed)) {
 		return locatedN
 	}
-	parsed, scanErr := parseOwnedLogOps(committed[applied:], filename)
-	swallowErr(scanErr)
+	parsed, _ := parseOwnedLogOps(committed[applied:], filename) //nolint:errcheck // a truncated tail is counted as unapplied ops
 	n := locatedN - len(parsed)
 	if n < 0 {
 		return 0

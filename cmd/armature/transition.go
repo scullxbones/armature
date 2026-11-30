@@ -90,8 +90,7 @@ outcome) appends as an amendment at exit 0.`,
 			cfg := appCtx.Config
 
 			store := newSnapshotStore(state.ctx)
-			index, err := store.ReadIndex()
-			swallowErr(err)
+			index, _ := store.ReadIndex() //nolint:errcheck // a missing index is treated as empty below
 			if index == nil {
 				index = make(materialize.Index)
 			}

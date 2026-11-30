@@ -2824,18 +2824,16 @@ func countingHTTPProxy(t *testing.T, mode proxyDial) (proxyURL string, hits *ato
 			default:
 			}
 			go func(c net.Conn) {
-				defer swallowClose(c)
+				defer c.Close() //nolint:errcheck // proxy connection cleanup after the request is handled
 				if mode == proxyBlackhole {
-					_, copyErr := io.Copy(io.Discard, c)
-					swallowErr(copyErr)
+					_, _ = io.Copy(io.Discard, c) //nolint:errcheck // blackhole proxy only needs the connection held open
 					return
 				}
-				swallowErr(c.SetReadDeadline(time.Now().Add(50 * time.Millisecond)))
+				_ = c.SetReadDeadline(time.Now().Add(50 * time.Millisecond)) //nolint:errcheck // short deadline bounds the 503 proxy read
 				buf := make([]byte, 4096)
-				_, readErr := c.Read(buf)
-				swallowErr(readErr)
-				_, writeErr := io.WriteString(c, "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n")
-				swallowErr(writeErr)
+				_, _ = c.Read(buf) //nolint:errcheck // 503 proxy ignores a failed request read
+				const unavailable = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n"
+				_, _ = io.WriteString(c, unavailable) //nolint:errcheck // 503 proxy ignores a failed response write
 			}(conn)
 		}
 	}()

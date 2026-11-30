@@ -166,7 +166,7 @@ func TestDisableMutationsFailNamedTests_REQ_TOPTIER_S18_T4(t *testing.T) {
 			mutated := disableGateMutation(gate.Name, string(body))
 			root, rootErr := os.OpenRoot(mutDir)
 			require.NoError(t, rootErr)
-			t.Cleanup(func() { swallowErr(root.Close()) })
+			t.Cleanup(func() { _ = root.Close() }) //nolint:errcheck // close the mutation root after the gate proof
 			require.NoError(t, root.WriteFile("mutated.go", []byte(mutated), 0o644))
 			mutFile := filepath.Join(mutDir, "mutated.go")
 			require.True(t, gateDisabled(gate.Name, mutated),

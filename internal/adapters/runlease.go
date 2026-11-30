@@ -60,14 +60,14 @@ func (c *Client) acquireStagingLock() (unlock func(), err error) {
 		return nil, fmt.Errorf("staging lock: open: %w", err)
 	}
 	if err := filelock.Lock(f); err != nil {
-		swallowErr(f.Close())
+		_ = f.Close() //nolint:errcheck // close the staging lock file when flock fails
 		return nil, fmt.Errorf("staging lock: flock: %w", err)
 	}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			swallowErr(filelock.Unlock(f))
-			swallowErr(f.Close())
+			_ = filelock.Unlock(f) //nolint:errcheck // unlock the staging lock on release
+			_ = f.Close()          //nolint:errcheck // close the staging lock file on release
 		})
 	}, nil
 }
@@ -94,11 +94,11 @@ func (c *Client) BeginPerRunRef(ns string) (ref string, release func(), err erro
 			return
 		}
 		released = true
-		swallowErr(c.withStagingLock(func() error {
-			swallowErr(c.DeleteRef(ref))
+		_ = c.withStagingLock(func() error { //nolint:errcheck // a lock failure while releasing the per-run ref must not resurrect it
+			_ = c.DeleteRef(ref) //nolint:errcheck // deleting the per-run ref on release is best-effort
 			return nil
-		}))
-		swallowErr(c.removeRunLease(leaseKindForRefNS(ns), nonce))
+		})
+		_ = c.removeRunLease(leaseKindForRefNS(ns), nonce) //nolint:errcheck // dropping the per-run lease file is best-effort
 	}
 	return ref, release, nil
 }
@@ -121,11 +121,11 @@ func (c *Client) beginArmatureTmpNS() (prefix string, release func(), err error)
 			return
 		}
 		released = true
-		swallowErr(c.withStagingLock(func() error {
-			swallowErr(c.DeleteRef(prefix + "/bundle"))
-			swallowErr(c.DeleteRef(prefix + "/origin"))
+		_ = c.withStagingLock(func() error { //nolint:errcheck // a lock failure while releasing armature-tmp refs must not resurrect them
+			_ = c.DeleteRef(prefix + "/bundle") //nolint:errcheck // deleting the per-run bundle ref on release is best-effort
+			_ = c.DeleteRef(prefix + "/origin") //nolint:errcheck // deleting the per-run origin ref on release is best-effort
 			return nil
-		}))
+		})
 		_ = c.removeRunLease(leaseKindArmatureTmp, nonce) //nolint:errcheck // best-effort
 	}
 	return prefix, release, nil
@@ -354,7 +354,7 @@ func (c *Client) sweepStaleRefNS(ns, kind string) {
 			continue
 		}
 		prefix := ns + "/" + nonce
-		swallowErr(c.withStagingLock(func() error {
+		_ = c.withStagingLock(func() error { //nolint:errcheck // a lock failure while sweeping a stale ref must not keep the lease
 			if c.leaseIsLive(kind, nonce) {
 				return nil
 			}
@@ -363,13 +363,13 @@ func (c *Client) sweepStaleRefNS(ns, kind string) {
 				under, underErr := refsUnderPrefix(string(out2), prefix)
 				if underErr == nil {
 					for _, ref := range under {
-						swallowErr(c.DeleteRef(ref))
+						_ = c.DeleteRef(ref) //nolint:errcheck // deleting a stale per-run ref is best-effort
 					}
 				}
 			}
-			swallowErr(c.DeleteRef(prefix))
+			_ = c.DeleteRef(prefix) //nolint:errcheck // deleting the stale per-run prefix is best-effort
 			return nil
-		}))
+		})
 		_ = c.removeRunLease(kind, nonce) //nolint:errcheck // best-effort
 	}
 }
@@ -454,8 +454,6 @@ func (c *Client) sweepAgedLeaseTempFiles(leaseRoot string) {
 		_ = os.Remove(filepath.Join(leaseRoot, e.Name())) //nolint:errcheck // best-effort
 	}
 }
-
-func swallowErr(err error) { _ = err }
 
 func randomNonce() (string, error) {
 	var nonce [8]byte

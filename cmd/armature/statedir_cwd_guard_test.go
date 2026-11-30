@@ -18,7 +18,7 @@ func TestStateDirPorcelainGuard_FailsOnCwdWrite(t *testing.T) {
 
 	require.NoError(t, os.WriteFile("checkpoint.json", []byte(`{"state_version":1}`), 0o600))
 	t.Cleanup(func() {
-		swallowErr(os.Remove("checkpoint.json"))
+		_ = os.Remove("checkpoint.json") //nolint:errcheck // remove the planted cwd state file
 	})
 
 	assert.Contains(t, packageCwdStateDirLeak(), "checkpoint.json")

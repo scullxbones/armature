@@ -64,30 +64,19 @@ func skipCommandFailure(err error) error {
 	return protocolExitError{err: err, code: 1}
 }
 
-func swallowErr(err error) { _ = err }
-
 func emitSnapWarnings(w io.Writer, warnings []string) {
 	for _, msg := range warnings {
 		_, _ = fmt.Fprintf(w, "warning: %s\n", msg)
 	}
 }
 
-func bestEffortClose(c io.Closer) {
-	if c == nil {
-		return
-	}
-	swallowErr(c.Close())
-}
-
 func mustMarshal(v any) []byte {
-	b, err := json.Marshal(v)
-	swallowErr(err)
+	b, _ := json.Marshal(v) //nolint:errcheck // command output still renders when payload encoding fails
 	return b
 }
 
 func mustMarshalIndent(v any) []byte {
-	b, err := json.MarshalIndent(v, "", "  ")
-	swallowErr(err)
+	b, _ := json.MarshalIndent(v, "", "  ") //nolint:errcheck // command output still renders when payload encoding fails
 	return b
 }
 
@@ -106,8 +95,7 @@ func slottedWorkerIDBestEffortEnv(repoPath string, env Env) string {
 }
 
 func slottedWorkerIDFromInvoking(invoking invokingWorktreePath, env Env) string {
-	id, err := worker.GetWorkerID(invoking.String())
-	swallowErr(err)
+	id, _ := worker.GetWorkerID(invoking.String()) //nolint:errcheck // a missing worker identity falls through as an empty id
 	if id == "" {
 		return ""
 	}
@@ -767,14 +755,14 @@ func pushOpsBranchAfter(ctx *config.Context, gc *adapters.Client, tracker ops.Pe
 		}
 	}
 	if tracker != nil {
-		swallowErr(tracker.Reset())
+		_ = tracker.Reset() //nolint:errcheck // pending-push tracker reset is best-effort after the ops branch publish
 	}
 	return nil
 }
 
 func pushOpsBranchAlwaysResetTracker(ctx *config.Context, gc *adapters.Client, tracker ops.PendingPushTracker) {
 	if err := pushOpsBranchAfter(ctx, gc, tracker, skipAfterIntegrate(), true); err != nil && tracker != nil {
-		swallowErr(tracker.Reset())
+		_ = tracker.Reset() //nolint:errcheck // reset the pending-push tracker when the ops publish fails
 	}
 }
 

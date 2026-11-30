@@ -34,7 +34,7 @@ func fetchGitHubIssue(ctx context.Context, issue GitHubIssue, token string, rt h
 	if err != nil {
 		return PlanText{}, err
 	}
-	defer closeGitHubBody(resp)
+	defer resp.Body.Close() //nolint:errcheck // close after read is not actionable
 	var payload struct {
 		Title string  `json:"title"`
 		Body  *string `json:"body"`

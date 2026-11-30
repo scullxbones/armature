@@ -136,14 +136,14 @@ func snapshotTempPath(finalPath string) (tmp string, cleanup func(), err error) 
 		return "", func() {}, err
 	}
 	tmp = f.Name()
-	swallowErr(f.Close())
+	_ = f.Close() //nolint:errcheck // content written by git bundle create
 	cleaned := false
 	cleanup = func() {
 		if cleaned {
 			return
 		}
 		cleaned = true
-		swallowErr(os.Remove(tmp))
+		_ = os.Remove(tmp) //nolint:errcheck // best-effort removal of the snapshot temp file
 	}
 	return tmp, cleanup, nil
 }
@@ -161,7 +161,7 @@ func sweepAgedOutputTemps(dir string) {
 			continue
 		}
 		if now-info.ModTime().Unix() > 3600 {
-			swallowErr(os.Remove(p))
+			_ = os.Remove(p) //nolint:errcheck // best-effort removal of an aged snapshot temp
 		}
 	}
 }
@@ -222,5 +222,3 @@ func PlanRestore(g git, bundlePath string) (restorePlan, error) {
 	}
 	return plan, nil
 }
-
-func swallowErr(err error) { _ = err }
