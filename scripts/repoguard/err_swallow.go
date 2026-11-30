@@ -104,7 +104,6 @@ type swallowShape struct {
 	body     *ast.BlockStmt
 	assigned bool
 	isLit    bool
-	invoked  bool
 	facts    *errFacts
 }
 
@@ -183,12 +182,6 @@ func (pkg swallowPkg) defHits(fset *token.FileSet) []string {
 }
 
 func reportShape(s swallowShape, kind string) bool {
-	// types.Config.Error is an empty, uncalled function literal. It receives
-	// type-checker diagnostics, not a call this package hid from errcheck.
-	// A declared function or a literal that is called still counts.
-	if s.isLit && !s.assigned && !s.invoked && bodyEmpty(s.body) {
-		return false
-	}
 	if !s.isLit {
 		return true
 	}
@@ -196,10 +189,6 @@ func reportShape(s swallowShape, kind string) bool {
 		return true
 	}
 	return s.assigned
-}
-
-func bodyEmpty(body *ast.BlockStmt) bool {
-	return body == nil || len(body.List) == 0
 }
 
 func shapeMessage(s swallowShape, kind string) string {
@@ -256,7 +245,6 @@ func collectShapes(pf parsedFile) []swallowShape {
 			body:     lit.Body,
 			assigned: assigned,
 			isLit:    true,
-			invoked:  litInvoked(pf.file, lit),
 		})
 		return true
 	})
@@ -289,19 +277,6 @@ func litName(file *ast.File, lit *ast.FuncLit) (string, bool) {
 		return true
 	})
 	return name, assigned
-}
-
-func litInvoked(file *ast.File, lit *ast.FuncLit) bool {
-	found := false
-	ast.Inspect(file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if ok && call.Fun == lit {
-			found = true
-			return false
-		}
-		return !found
-	})
-	return found
 }
 
 func recvTypeName(fl *ast.FieldList) string {
@@ -348,10 +323,10 @@ func kindOf(s swallowShape, known map[string]bool) string {
 	if s.fnType == nil || s.body == nil || hasResults(s.fnType) {
 		return ""
 	}
-	params := errorParamSet(s.fnType, s.facts)
-	if launderedErrorParam(s.body, params, known) {
+	if launderedErrorParam(s.body, s.fnType, s.facts, known) {
 		return "error-param"
 	}
+	params := errorParamSet(s.fnType, s.facts)
 	ok, closer, wrapper := discardOnly(s.body, params, known, s.facts)
 	if !ok {
 		return ""
@@ -362,10 +337,20 @@ func kindOf(s swallowShape, known map[string]bool) string {
 	if wrapper {
 		return "discard-wrapper"
 	}
-	if len(params) > 0 {
+	// Object flow already decided a resolved error parameter is used.
+	// This only covers a discard-shaped body whose parameter objects
+	// were not recorded.
+	if len(params) > 0 && len(errorParamObjects(s.fnType, s.facts, factsInfo(s.facts))) == 0 {
 		return "error-param"
 	}
 	return ""
+}
+
+func factsInfo(facts *errFacts) *types.Info {
+	if facts == nil {
+		return nil
+	}
+	return facts.info
 }
 
 func hasResults(t *ast.FuncType) bool {
@@ -441,27 +426,28 @@ func identOf(e ast.Expr) *ast.Ident {
 	}
 }
 
-func launderedErrorParam(body *ast.BlockStmt, params, known map[string]bool) bool {
+func launderedErrorParam(body *ast.BlockStmt, fnType *ast.FuncType, facts *errFacts, known map[string]bool) bool {
+	if signatureDropsError(fnType, facts) {
+		return true
+	}
+	info := (*types.Info)(nil)
+	if facts != nil {
+		info = facts.info
+	}
+	params := errorParamObjects(fnType, facts, info)
 	if len(params) == 0 || body == nil {
 		return false
 	}
-	for name := range params {
-		if name == "" || name == "_" {
-			return true
-		}
-	}
-	edges := plainCopies(body)
-	carries := map[string]bool{}
-	for name := range params {
-		if name != "" && name != "_" {
-			carries[name] = true
-		}
+	bindings := singleValueBindings(body, info)
+	carriers := map[types.Object]bool{}
+	for _, obj := range params {
+		carriers[obj] = true
 	}
 	for {
 		progress := false
-		for _, e := range edges {
-			if carries[e.src] && !carries[e.dst] {
-				carries[e.dst] = true
+		for _, b := range bindings {
+			if carriers[b.src] && b.dst != nil && !carriers[b.dst] {
+				carriers[b.dst] = true
 				progress = true
 			}
 		}
@@ -470,65 +456,141 @@ func launderedErrorParam(body *ast.BlockStmt, params, known map[string]bool) boo
 		}
 	}
 	parents := nodeParents(body)
-	real := map[string]bool{}
+	real := map[types.Object]bool{}
 	ast.Inspect(body, func(n ast.Node) bool {
 		id, ok := n.(*ast.Ident)
-		if !ok || id == nil || !carries[id.Name] {
+		if !ok || id == nil {
 			return true
 		}
-		if copyOrDiscard(id, parents, known) {
+		obj := objectOf(info, id)
+		if obj == nil || !carriers[obj] {
 			return true
 		}
-		real[id.Name] = true
+		if flowSink(id, parents, info, known, carriers) {
+			return true
+		}
+		real[obj] = true
 		return true
 	})
-	for name := range params {
-		if name == "" || name == "_" {
-			continue
-		}
-		if !errorFlowUsed(name, edges, carries, real) {
+	for _, obj := range params {
+		if !flowReachesRealUse(obj, bindings, carriers, real) {
 			return true
 		}
 	}
 	return false
 }
 
-type plainCopy struct {
-	dst string
-	src string
+// signatureDropsError is an error parameter that cannot be named: `func(error)`
+// or `func(_ error)`. The received value has no object a caller can observe.
+func signatureDropsError(fnType *ast.FuncType, facts *errFacts) bool {
+	if fnType == nil || fnType.Params == nil {
+		return false
+	}
+	for _, f := range fnType.Params.List {
+		if !isErrorType(f.Type, facts) {
+			continue
+		}
+		if len(f.Names) == 0 {
+			return true
+		}
+		for _, n := range f.Names {
+			if n == nil || n.Name == "" || n.Name == "_" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
-func plainCopies(body *ast.BlockStmt) []plainCopy {
-	var edges []plainCopy
+func errorParamObjects(fnType *ast.FuncType, facts *errFacts, info *types.Info) []types.Object {
+	var out []types.Object
+	if fnType == nil || fnType.Params == nil {
+		return out
+	}
+	for _, f := range fnType.Params.List {
+		if !isErrorType(f.Type, facts) {
+			continue
+		}
+		for _, n := range f.Names {
+			if n == nil || n.Name == "" || n.Name == "_" {
+				continue
+			}
+			if obj := objectOf(info, n); obj != nil {
+				out = append(out, obj)
+			}
+		}
+	}
+	return out
+}
+
+func objectOf(info *types.Info, id *ast.Ident) types.Object {
+	if info == nil || id == nil {
+		return nil
+	}
+	if obj := info.Defs[id]; obj != nil {
+		return obj
+	}
+	return info.Uses[id]
+}
+
+type valueBind struct {
+	dst types.Object
+	src types.Object
+}
+
+// singleValueBindings is every `dst := src`, `dst = src`, and `var dst [T] = src`
+// whose right-hand side is one identifier. Multi-value bindings are not included.
+func singleValueBindings(body *ast.BlockStmt, info *types.Info) []valueBind {
+	var out []valueBind
+	if body == nil || info == nil {
+		return out
+	}
 	ast.Inspect(body, func(n ast.Node) bool {
-		as, ok := n.(*ast.AssignStmt)
-		if !ok || (as.Tok != token.ASSIGN && as.Tok != token.DEFINE) {
-			return true
+		switch x := n.(type) {
+		case *ast.AssignStmt:
+			if x.Tok != token.ASSIGN && x.Tok != token.DEFINE {
+				return true
+			}
+			if len(x.Lhs) != 1 || len(x.Rhs) != 1 {
+				return true
+			}
+			dstID, okDst := x.Lhs[0].(*ast.Ident)
+			srcID, okSrc := x.Rhs[0].(*ast.Ident)
+			if !okDst || !okSrc || dstID == nil || srcID == nil || dstID.Name == "" || dstID.Name == "_" {
+				return true
+			}
+			dst := objectOf(info, dstID)
+			src := objectOf(info, srcID)
+			if dst != nil && src != nil {
+				out = append(out, valueBind{dst: dst, src: src})
+			}
+		case *ast.ValueSpec:
+			if len(x.Names) != 1 || len(x.Values) != 1 {
+				return true
+			}
+			dstID := x.Names[0]
+			srcID, ok := x.Values[0].(*ast.Ident)
+			if !ok || dstID == nil || srcID == nil || dstID.Name == "" || dstID.Name == "_" {
+				return true
+			}
+			dst := objectOf(info, dstID)
+			src := objectOf(info, srcID)
+			if dst != nil && src != nil {
+				out = append(out, valueBind{dst: dst, src: src})
+			}
 		}
-		if len(as.Lhs) != 1 || len(as.Rhs) != 1 {
-			return true
-		}
-		dst, ok := as.Lhs[0].(*ast.Ident)
-		if !ok || dst == nil || dst.Name == "" || dst.Name == "_" {
-			return true
-		}
-		src, ok := as.Rhs[0].(*ast.Ident)
-		if !ok || src == nil || src.Name == "" || src.Name == "_" {
-			return true
-		}
-		edges = append(edges, plainCopy{dst: dst.Name, src: src.Name})
 		return true
 	})
-	return edges
+	return out
 }
 
-func errorFlowUsed(param string, edges []plainCopy, carries, real map[string]bool) bool {
-	reach := map[string]bool{param: true}
+func flowReachesRealUse(param types.Object, bindings []valueBind, carriers, real map[types.Object]bool) bool {
+	reach := map[types.Object]bool{param: true}
 	for {
 		progress := false
-		for _, e := range edges {
-			if reach[e.src] && carries[e.dst] && !reach[e.dst] {
-				reach[e.dst] = true
+		for _, b := range bindings {
+			if reach[b.src] && carriers[b.dst] && !reach[b.dst] {
+				reach[b.dst] = true
 				progress = true
 			}
 		}
@@ -536,12 +598,68 @@ func errorFlowUsed(param string, edges []plainCopy, carries, real map[string]boo
 			break
 		}
 	}
-	for name := range reach {
-		if real[name] {
+	for obj := range reach {
+		if real[obj] {
 			return true
 		}
 	}
 	return false
+}
+
+// flowSink is a use that does not observe the error: the target or source of a
+// single-value binding into another carrier, a blank assignment, or an argument
+// of an already-known swallow.
+func flowSink(id *ast.Ident, parents map[ast.Node]ast.Node, info *types.Info, known map[string]bool, carriers map[types.Object]bool) bool {
+	switch p := parents[id].(type) {
+	case *ast.AssignStmt:
+		if p.Tok != token.ASSIGN && p.Tok != token.DEFINE {
+			return false
+		}
+		if len(p.Lhs) == 1 && len(p.Rhs) == 1 {
+			if lhs, ok := p.Lhs[0].(*ast.Ident); ok && lhs == id && lhs.Name != "_" {
+				return true
+			}
+			if rhs, ok := p.Rhs[0].(*ast.Ident); ok && rhs == id {
+				lhs, ok := p.Lhs[0].(*ast.Ident)
+				if !ok || lhs == nil {
+					return false
+				}
+				if lhs.Name == "_" {
+					return true
+				}
+				dst := objectOf(info, lhs)
+				return dst != nil && carriers[dst]
+			}
+		}
+		if !identOnRHS(id, p) {
+			return false
+		}
+		for _, lhs := range p.Lhs {
+			l, ok := lhs.(*ast.Ident)
+			if !ok || l.Name != "_" {
+				return false
+			}
+		}
+		return len(p.Lhs) > 0
+	case *ast.ValueSpec:
+		for _, n := range p.Names {
+			if n == id {
+				return true
+			}
+		}
+		if len(p.Names) == 1 && len(p.Values) == 1 && p.Values[0] == id && p.Names[0] != nil && p.Names[0].Name != "_" {
+			dst := objectOf(info, p.Names[0])
+			return dst != nil && carriers[dst]
+		}
+		return false
+	case *ast.CallExpr:
+		if !identIsArg(id, p) {
+			return false
+		}
+		return swallowCallee(p, known)
+	default:
+		return false
+	}
 }
 
 func nodeParents(root ast.Node) map[ast.Node]ast.Node {
@@ -561,48 +679,6 @@ func nodeParents(root ast.Node) map[ast.Node]ast.Node {
 		return true
 	})
 	return parents
-}
-
-// copyOrDiscard reports a use that does not read the error: the definition of
-// a plain copy, the source of a plain copy, a blank assignment, or an argument
-// to an already-known swallow helper.
-func copyOrDiscard(id *ast.Ident, parents map[ast.Node]ast.Node, known map[string]bool) bool {
-	switch p := parents[id].(type) {
-	case *ast.AssignStmt:
-		if p.Tok != token.ASSIGN && p.Tok != token.DEFINE {
-			return false
-		}
-		for _, lhs := range p.Lhs {
-			if lhs == id {
-				return true
-			}
-		}
-		if !identOnRHS(id, p) {
-			return false
-		}
-		if len(p.Lhs) == 1 && len(p.Rhs) == 1 {
-			dst, ok := p.Lhs[0].(*ast.Ident)
-			if ok && dst != nil && dst.Name != "" && dst.Name != "_" {
-				if src, ok := p.Rhs[0].(*ast.Ident); ok && src == id {
-					return true
-				}
-			}
-		}
-		for _, lhs := range p.Lhs {
-			l, ok := lhs.(*ast.Ident)
-			if !ok || l.Name != "_" {
-				return false
-			}
-		}
-		return true
-	case *ast.CallExpr:
-		if !identIsArg(id, p) {
-			return false
-		}
-		return swallowCallee(p, known)
-	default:
-		return false
-	}
 }
 
 func identOnRHS(id *ast.Ident, as *ast.AssignStmt) bool {
@@ -710,6 +786,8 @@ func (d *discardWalk) stmt(stmt ast.Stmt) bool {
 		return d.invoked(s.Call)
 	case *ast.AssignStmt:
 		return d.assign(s)
+	case *ast.DeclStmt:
+		return d.varCopy(s)
 	default:
 		return false
 	}
@@ -807,6 +885,28 @@ func (d *discardWalk) assign(s *ast.AssignStmt) bool {
 	return true
 }
 
+func (d *discardWalk) varCopy(s *ast.DeclStmt) bool {
+	gd, ok := s.Decl.(*ast.GenDecl)
+	if !ok || gd.Tok != token.VAR || len(gd.Specs) != 1 {
+		return false
+	}
+	vs, ok := gd.Specs[0].(*ast.ValueSpec)
+	if !ok || len(vs.Names) != 1 || len(vs.Values) != 1 {
+		return false
+	}
+	dst := vs.Names[0]
+	src, ok := vs.Values[0].(*ast.Ident)
+	if !ok || dst == nil || src == nil || dst.Name == "" || dst.Name == "_" {
+		return false
+	}
+	if !d.bound[src.Name] && !d.params[src.Name] {
+		return false
+	}
+	d.bound[dst.Name] = true
+	d.sawErrorBind = true
+	return true
+}
+
 func (d *discardWalk) bindsOK(body *ast.BlockStmt) bool {
 	if len(d.bound) == 0 {
 		return true
@@ -834,6 +934,17 @@ func (d *discardWalk) bindsOK(body *ast.BlockStmt) bool {
 }
 
 func blankedOrDefined(id *ast.Ident, parents map[ast.Node]ast.Node, bound map[string]bool) bool {
+	if vs, ok := parents[id].(*ast.ValueSpec); ok {
+		for _, n := range vs.Names {
+			if n == id {
+				return true
+			}
+		}
+		if len(vs.Names) == 1 && len(vs.Values) == 1 && vs.Values[0] == id && vs.Names[0] != nil {
+			return vs.Names[0].Name != "_" && bound[vs.Names[0].Name]
+		}
+		return false
+	}
 	as, ok := parents[id].(*ast.AssignStmt)
 	if !ok {
 		return false
@@ -946,7 +1057,7 @@ func (d *discardWalk) noteErrorCall(call *ast.CallExpr) bool {
 
 func (d *discardWalk) noteLit(lit *ast.FuncLit) bool {
 	params := errorParamSet(lit.Type, d.facts)
-	if launderedErrorParam(lit.Body, params, d.known) {
+	if launderedErrorParam(lit.Body, lit.Type, d.facts, d.known) {
 		d.wrapper = true
 		return true
 	}
@@ -960,10 +1071,11 @@ func (d *discardWalk) noteLit(lit *ast.FuncLit) bool {
 	if wrapper {
 		d.wrapper = true
 	}
-	if len(params) > 0 {
+	unresolved := len(params) > 0 && len(errorParamObjects(lit.Type, d.facts, factsInfo(d.facts))) == 0
+	if unresolved {
 		d.wrapper = true
 	}
-	return closer || wrapper || len(params) > 0
+	return closer || wrapper || unresolved
 }
 
 func callUsesErrParam(call *ast.CallExpr, params map[string]bool) bool {
@@ -1066,13 +1178,20 @@ func typecheckParsed(fset *token.FileSet, files []parsedFile, path string, imp t
 		Uses:  map[*ast.Ident]types.Object{},
 		Defs:  map[*ast.Ident]types.Object{},
 	}
+	var typeErrs []error
 	conf := types.Config{
 		Importer: imp,
-		Error:    func(error) {},
+		Error: func(err error) {
+			typeErrs = append(typeErrs, err)
+		},
 	}
 	// Type errors are expected: module imports are not loaded. Partial Info
-	// still classifies stdlib results and aliases.
+	// still classifies stdlib results and aliases. The slice is read below,
+	// so the callback uses the error instead of discarding it.
 	_, _ = conf.Check(path, fset, asts, info) //nolint:errcheck // type errors are expected; partial Info still classifies results
+	for _, diag := range typeErrs {
+		_ = diag.Error()
+	}
 	return info
 }
 
