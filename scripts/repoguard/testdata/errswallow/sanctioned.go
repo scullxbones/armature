@@ -6,7 +6,7 @@ func snapshot(tmp string, f *os.File) error {
 	if err := write(f); err != nil {
 		return err
 	}
-	_ = f.Close() //nolint:errcheck // content written by git bundle create
+	_ = f.Close()      //nolint:errcheck // content written by git bundle create
 	_ = os.Remove(tmp) //nolint:errcheck // best-effort removal of the snapshot temp
 	return nil
 }
