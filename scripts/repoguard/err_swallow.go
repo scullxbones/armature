@@ -1164,8 +1164,19 @@ func typecheckParsed(fset *token.FileSet, files []parsedFile, path string, imp t
 		Uses:  map[*ast.Ident]types.Object{},
 		Defs:  map[*ast.Ident]types.Object{},
 	}
-	conf := types.Config{Importer: imp}
+	// go/types stops at the first error when Error is nil, so later calls
+	// never receive Info.Types entries.
+	var typeErrs []error
+	conf := types.Config{
+		Importer: imp,
+		Error: func(err error) {
+			typeErrs = append(typeErrs, err)
+		},
+	}
 	_, _ = conf.Check(path, fset, asts, info) //nolint:errcheck // type errors are expected; partial Info still classifies results
+	for _, diag := range typeErrs {
+		_ = diag.Error()
+	}
 	return info
 }
 
