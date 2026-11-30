@@ -1154,7 +1154,7 @@ it creates a new task worktree from the parent worktree's current branch and tip
 						WorkerID:  workerID,
 						Payload:   ops.Payload{To: ops.StatusInProgress},
 					}
-					swallowErr(appendOp(ctx, logPath, advanceOp))
+					_ = appendOp(ctx, logPath, advanceOp) //nolint:errcheck // advancing an open parent to in-progress is best-effort after the claim is recorded
 				}
 			}
 

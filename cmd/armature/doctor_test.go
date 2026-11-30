@@ -33,11 +33,11 @@ func TestDoctorModernRepoDoesNotLeakStateDirToCWD(t *testing.T) {
 
 	stray := []string{"checkpoint.json", "index.json", "ready.json", "traceability.json", "issues"}
 	for _, name := range stray {
-		swallowErr(os.Remove(filepath.Join(cwd, name)))
+		_ = os.Remove(filepath.Join(cwd, name)) //nolint:errcheck // remove a state file the doctor test may have leaked into cwd
 	}
 	t.Cleanup(func() {
 		for _, name := range stray {
-			swallowErr(os.RemoveAll(filepath.Join(cwd, name)))
+			_ = os.RemoveAll(filepath.Join(cwd, name)) //nolint:errcheck // remove a state path the doctor test may have leaked into cwd
 		}
 	})
 
@@ -45,7 +45,7 @@ func TestDoctorModernRepoDoesNotLeakStateDirToCWD(t *testing.T) {
 	doctorCmd := testRootCmd(t)
 	doctorCmd.SetOut(doctorBuf)
 	doctorCmd.SetArgs([]string{"doctor", "--repo", repo})
-	swallowErr(doctorCmd.Execute())
+	_ = doctorCmd.Execute() //nolint:errcheck // the assertion is that doctor writes no state files, not its exit status
 
 	for _, name := range stray {
 		assert.NoFileExists(t, filepath.Join(cwd, name), "doctor must not write %s into the test process cwd", name)
@@ -60,8 +60,7 @@ func TestDoctorLegacyRepoEmitsDiagnostic(t *testing.T) {
 	legacyOps := filepath.Join(repo, ".armature", "ops")
 	require.NoError(t, os.MkdirAll(legacyOps, 0o755))
 
-	_, errOut, err := runTrlsWithStderr(t, repo, "doctor")
-	swallowErr(err)
+	_, errOut, _ := runTrlsWithStderr(t, repo, "doctor") //nolint:errcheck // the assertion is the legacy diagnostic text, not the exit status
 
 	assert.Contains(t, errOut, "legacy single-branch layout detected")
 	assert.Contains(t, errOut, "arm bootstrap")

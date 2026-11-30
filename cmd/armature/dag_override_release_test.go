@@ -130,7 +130,11 @@ func TestOverrideReleaseConfirmationPrintsCoverage_REQ_LNGHZN_S10_T12(t *testing
 
 	tty, err := os.CreateTemp(t.TempDir(), "tty")
 	require.NoError(t, err)
-	t.Cleanup(func() { bestEffortClose(tty) })
+	t.Cleanup(func() {
+		if tty != nil {
+			_ = tty.Close() //nolint:errcheck // test TTY cleanup is best-effort
+		}
+	})
 	require.NoError(t, output.RenderValidation(tty, validationView(report), false))
 	_, err = tty.Seek(0, io.SeekStart)
 	require.NoError(t, err)

@@ -230,7 +230,8 @@ func removeWorktreeAtPathTracked(repoPath string, issue materialize.Issue, selec
 		excludeFlock.Release()
 		return worktreeSkipped, fmt.Errorf("remove worktree for %s: %w", issue.ID, err)
 	}
-	swallowErr(gitClient.UnsetGitConfig(deliverygate.ParentBranchConfigKey(branchName)))
+	parentKey := deliverygate.ParentBranchConfigKey(branchName)
+	_ = gitClient.UnsetGitConfig(parentKey) //nolint:errcheck // parent-branch config cleanup after worktree removal is best-effort
 	if hasClaimExclusion {
 		if err := removeClaimExclusionAfterWorktreeRemovalLocked(repoPath, selected.Path, claimExclusionPattern); err != nil {
 			excludeFlock.Release()

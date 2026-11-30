@@ -611,7 +611,7 @@ func TestRealRepoPassesGuards(t *testing.T) {
 	root := repoRoot(t)
 	checks := []string{
 		"source-manifest", "test-executables", "git-hermetic", "gochecknoglobals-probe",
-		"golangci-in-tests", "object-id", "residual-trls", "git-network",
+		"golangci-in-tests", "object-id", "residual-trls", "git-network", "err-swallow",
 	}
 	for _, check := range checks {
 		out, errOut, code := runCheck(t, check, root)
@@ -628,6 +628,9 @@ func TestRealRepoPassesGuards(t *testing.T) {
 		}
 		if check == "residual-trls" && !strings.Contains(out, "OK: residual trls") {
 			t.Fatalf("missing residual-trls OK line: %s", out)
+		}
+		if check == "err-swallow" && !strings.Contains(out, "OK: no swallow helper discards errors off the errcheck path") {
+			t.Fatalf("missing err-swallow OK line: %s", out)
 		}
 		if check == "git-network" {
 			if !strings.Contains(out, "OK: remote-network git calls go through networkCmd") {

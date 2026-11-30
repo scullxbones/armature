@@ -1611,7 +1611,7 @@ func TestBootstrapEmitsPartialJSONOnHarnessSetupError(t *testing.T) {
 	require.NoError(t, os.RemoveAll(claudePath), "remove .claude dir")
 	require.NoError(t, os.WriteFile(claudePath, []byte("blocking file"), 0o600), "create file at .claude path")
 	t.Cleanup(func() {
-		swallowErr(os.RemoveAll(claudePath))
+		_ = os.RemoveAll(claudePath) //nolint:errcheck // remove the planted .claude blocker
 	})
 
 	buf2 := new(strings.Builder)
@@ -3046,8 +3046,7 @@ func TestRunRepoSetupCustomCollapsedWorktreeCorruptConfigDoesNotCorruptState_REQ
 
 	cmd := testRootCmd(t)
 	cmd.SetOut(new(strings.Builder))
-	_, err := runRepoSetup(cmd, repo)
-	swallowErr(err)
+	_, _ = runRepoSetup(cmd, repo) //nolint:errcheck // this case asserts the worktree was not rewound, not setup success
 
 	gitDir := strings.TrimSpace(runOutput(t, customWorktreePath, "rev-parse", "--git-dir"))
 	assert.Contains(t, gitDir, filepath.Join(".git", "worktrees"),

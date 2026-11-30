@@ -30,11 +30,15 @@ func tryAcquirePessimisticCloneClaimFlock(repoPath, issueID string) (gitDirFlock
 
 	locked, lockErr := filelock.TryLock(f)
 	if lockErr != nil {
-		bestEffortClose(f)
+		if f != nil {
+			_ = f.Close() //nolint:errcheck // close the claim lock file when flock fails
+		}
 		return gitDirFlock{}, fmt.Errorf("acquire claim lock: %w", lockErr)
 	}
 	if !locked {
-		bestEffortClose(f)
+		if f != nil {
+			_ = f.Close() //nolint:errcheck // close the claim lock file when another claim holds it
+		}
 		return gitDirFlock{}, fmt.Errorf("another claim for %s is in progress in this clone", issueID)
 	}
 	return holdGitDirFlock(f), nil
@@ -47,7 +51,9 @@ func acquireBlockingGitExcludeFlock(repoPath string) (gitDirFlock, error) {
 		return gitDirFlock{}, err
 	}
 	if err := filelock.Lock(f); err != nil {
-		bestEffortClose(f)
+		if f != nil {
+			_ = f.Close() //nolint:errcheck // close the git exclude lock file when flock fails
+		}
 		return gitDirFlock{}, fmt.Errorf("acquire git exclude lock: %w", err)
 	}
 	return holdGitDirFlock(f), nil
@@ -68,8 +74,10 @@ func openGitDirLock(repoPath, lockName, resolveMsg, openMsg string) (*os.File, e
 
 func holdGitDirFlock(f *os.File) gitDirFlock {
 	return gitDirFlock{release: func() {
-		swallowErr(filelock.Unlock(f))
-		bestEffortClose(f)
+		_ = filelock.Unlock(f) //nolint:errcheck // releasing the claim flock is best-effort
+		if f != nil {
+			_ = f.Close() //nolint:errcheck // closing the claim lock file on release is best-effort
+		}
 	}}
 }
 

@@ -624,7 +624,7 @@ func migrateLegacySingleBranchOps(env Env, repoPath string) (bool, string, strin
 	}
 
 	if isTracked {
-		swallowErr(gitClient.RemoveFromIndex(config.StateDirName))
+		_ = gitClient.RemoveFromIndex(config.StateDirName) //nolint:errcheck // unstaging legacy state before the directory rename is best-effort
 	}
 
 	if err := os.Rename(legacyArmatureDir, backupDir); err != nil {
@@ -880,7 +880,7 @@ func migrateDualBranchToCollapsed(env Env, repoPath string) (bool, string, error
 		return false, "", rollback(fmt.Errorf("set git config: %w", err))
 	}
 
-	swallowErr(gitClient.UnsetGitConfig("armature.mode"))
+	_ = gitClient.UnsetGitConfig("armature.mode") //nolint:errcheck // clearing the retired armature.mode key is best-effort after collapse
 
 	return true, backupDir, nil
 }

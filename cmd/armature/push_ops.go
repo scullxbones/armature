@@ -136,7 +136,11 @@ func recordPublishValidateOverride(cmd *cobra.Command, state *executionState, re
 	if err != nil {
 		return fmt.Errorf("publish validate override requires a controlling terminal")
 	}
-	defer bestEffortClose(tty)
+	defer func() {
+		if tty != nil {
+			_ = tty.Close() //nolint:errcheck // closing the publish-validate confirmation terminal is not actionable
+		}
+	}()
 
 	_, _ = fmt.Fprintf(tty, "WARNING: --override-validate publishes a graph that arm validate --ci / make validate-graph would reject. This is never green.\n")
 	_, _ = fmt.Fprintf(tty, "Type OVERRIDE-VALIDATE to confirm: ")

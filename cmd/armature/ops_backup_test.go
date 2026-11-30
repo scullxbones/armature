@@ -286,7 +286,7 @@ func TestOpsBackup_StalledHTTPRemote_FailClosedEnvelope_REQ_TOPTIER_S12_T1G(t *t
 
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	defer swallowErr(ln.Close())
+	defer ln.Close() //nolint:errcheck // close the stalled-remote listener
 	go func() {
 		for {
 			conn, accErr := ln.Accept()
@@ -294,7 +294,7 @@ func TestOpsBackup_StalledHTTPRemote_FailClosedEnvelope_REQ_TOPTIER_S12_T1G(t *t
 				return
 			}
 			go func(c net.Conn) {
-				defer swallowErr(c.Close())
+				defer c.Close() //nolint:errcheck // close the accepted stall connection
 				select {}
 			}(conn)
 		}
