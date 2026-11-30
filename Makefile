@@ -316,6 +316,7 @@ lint: adr-principles
 	@$(GO) run ./scripts/repoguard -check object-id .
 	@$(GO) run ./scripts/repoguard -check residual-trls .
 	@$(GO) run ./scripts/repoguard -check git-network .
+	@$(GO) run ./scripts/repoguard -check err-swallow .
 
 adr-principles:
 	@$(PYTHON) scripts/check_adr_principles.py docs/adr

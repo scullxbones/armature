@@ -21,14 +21,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		case "-check":
 			if len(args) < 2 {
 				fmt.Fprintf(stderr, "FAIL: -check requires source-manifest|test-executables|git-hermetic|"+
-					"gochecknoglobals-probe|golangci-in-tests|object-id|residual-trls|git-network|all\n")
+					"gochecknoglobals-probe|golangci-in-tests|object-id|residual-trls|git-network|err-swallow|all\n")
 				return 2
 			}
 			check = args[1]
 			args = args[2:]
 		case "-h", "-help", "--help":
 			fmt.Fprintf(stderr, "usage: repoguard [-check source-manifest|test-executables|"+
-				"git-hermetic|gochecknoglobals-probe|golangci-in-tests|object-id|residual-trls|git-network|all] [repo-root]\n")
+				"git-hermetic|gochecknoglobals-probe|golangci-in-tests|object-id|residual-trls|git-network|err-swallow|all] [repo-root]\n")
 			return 0
 		default:
 			if strings.HasPrefix(args[0], "-") {
@@ -70,6 +70,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return checkResidualTrls(root, allows, stdout, stderr)
 	})
 	runOne("git-network", checkGitNetwork)
+	runOne("err-swallow", checkErrSwallow)
 	known := check == "all" ||
 		check == "source-manifest" ||
 		check == "test-executables" ||
@@ -78,7 +79,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		check == "golangci-in-tests" ||
 		check == "object-id" ||
 		check == "residual-trls" ||
-		check == "git-network"
+		check == "git-network" ||
+		check == "err-swallow"
 	if !known {
 		fmt.Fprintf(stderr, "FAIL: unknown check %s\n", check)
 		return 2
