@@ -5,7 +5,7 @@
 ## Sub-features
 
 - `--check`: print `Worker ID: <uuid>` or fail if unset
-- Unflagged run: generate a new UUID and write git config
+- Unflagged run: generate a new UUID and write git config. `--id <value>` writes that id instead (still overwrites). `--reuse` allows an `--id` that already has `ops/<id>.log`; it does not preserve the current id.
 - Bootstrap already inits the id when missing, so a fresh bootstrapped clone usually already has one
 - `ARM_LOG_SLOT` suffixes the **log filename** (`<uuid>~<slot>.log`) without changing the configured UUID
 

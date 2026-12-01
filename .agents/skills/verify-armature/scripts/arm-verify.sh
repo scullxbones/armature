@@ -913,6 +913,18 @@ drive_doctor() {
     --dod "Doctor reports an uncited-issue warning" \
     --acceptance '[{"type":"test_passes"}]'
   assert_exit_0 drive/00-create-uncited
+  # No origin at all is a D11 error (fetch cannot read remote.origin.url), so
+  # plain doctor exits 1 and --strict cannot be shown promoting only the D6
+  # warning. A local bare origin whose _armature matches this worktree makes
+  # D11 healthy and D12 not-behind. Push after the create so the new ops
+  # commit is on the remote tip.
+  local origin="$TARGET_REPO/origin.git"
+  capture drive/00b-init-origin git init -q --bare "$origin"
+  assert_exit_0 drive/00b-init-origin
+  capture drive/00c-remote git -C "$TARGET_REPO" remote add origin "$origin"
+  assert_exit_0 drive/00c-remote
+  capture drive/00d-push git -C "$TARGET_REPO" push origin _armature
+  assert_exit_0 drive/00d-push
   capture drive/01-doctor arm doctor
   assert_exit_0 drive/01-doctor
   capture drive/02-doctor-strict arm doctor --strict || true
@@ -1161,7 +1173,7 @@ drive_ops_backup() {
     "restore-plan did not report fast-forward of the origin tip" \
     -- --arg bundle "$bundle" --arg tip "$origin_tip" \
     '.count == 1 and .plans[0].disposition == "fast-forward" and .plans[0].recovered == $tip and .plans[0].bundle == $bundle and (.plans[0] | has("aside_ref") | not)'
-  capture drive/07-leftover-refs git -C "$TARGET_REPO" for-each-ref refs/remotes/origin/_armature-run refs/remotes/backup/_armature-run
+  capture drive/07-leftover-refs git -C "$TARGET_REPO" for-each-ref refs/remotes/origin/_armature-run refs/armature-tmp
   assert_exit_0 drive/07-leftover-refs
   leftover=$(tr -d '\r\n' <"$EVIDENCE_DIR/drive/07-leftover-refs/stdout.txt")
   [ -z "$leftover" ] || die "ops-backup left per-run refs: $leftover"

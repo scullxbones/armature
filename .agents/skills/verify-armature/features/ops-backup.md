@@ -6,7 +6,7 @@
 
 - `snapshot --output <bundle>` (required): fetch `origin` `refs/heads/_armature` into a per-run ref `refs/remotes/origin/_armature-run/<nonce>` (never `refs/remotes/origin/_armature`), fail closed with `OPS-BACKUP-1` and no bundle if refresh fails, never rewind local `refs/heads/_armature`, write a bundle that advertises `refs/heads/_armature`. The per-run ref is removed before the command returns.
 - `verify <bundle>`: confirm the advertisement and that the pack fetches into a throwaway bare. No Armature layout required. Success envelope payload key is `verifications`; `advertises` is `refs/heads/_armature`.
-- `restore-plan --from <bundle>` (required): re-verify, load the bundle into `refs/remotes/backup/_armature-run/<nonce>`, print `missing`, `fast-forward`, or `diverge→_armature-recovered`. It does not apply a publish (`--apply` is not a flag). `diverge→_armature-recovered` exits 1 with the plan envelope only. Other failures are `OPS-BACKUP-1`.
+- `restore-plan --from <bundle>` (required): re-verify, then compare the bundle to `origin` `refs/heads/_armature` through per-call refs `refs/armature-tmp/<nonce>/bundle` and `refs/armature-tmp/<nonce>/origin` (both removed before return; never `refs/remotes/backup/_armature-run`). Dispositions are `missing`, `fast-forward`, `already-contained` (recovered tip is a strict ancestor of the current origin tip; exit 0, no `aside_ref`), or `diverge→_armature-recovered`. It does not apply a publish (`--apply` is not a flag). `diverge→_armature-recovered` exits 1 with the plan envelope only. Other failures are `OPS-BACKUP-1`.
 - Structured stdout for all three is one envelope `{count, <payload>, help}`. Human mode is one or two status lines.
 
 ## How to get to it (user POV)
@@ -39,7 +39,7 @@ Proof:
 2. local `refs/heads/_armature` is the same SHA after snapshot as before
 3. `verify` exit 0, `verifications[0].advertises` is `refs/heads/_armature`
 4. `restore-plan` exit 0, `plans[0].disposition` is `fast-forward`, `recovered` is that same SHA
-5. `git -C "$TARGET" for-each-ref` shows no leftover `refs/remotes/origin/_armature-run` or `refs/remotes/backup/_armature-run`
+5. `git -C "$TARGET" for-each-ref` shows no leftover `refs/remotes/origin/_armature-run` or `refs/armature-tmp`
 
 Evidence: `evidence/<run-id>/drive/04-snapshot/` through `07-leftover-refs/`.
 
