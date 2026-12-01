@@ -71,7 +71,7 @@ func newAcceptCitationCmd() *cobra.Command {
 					"rationale":                  rationale,
 					"confirmed_noninteractively": skipPrompt,
 				}
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(mustMarshal(result)))
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(marshalOrNil(result)))
 			}
 			return nil
 		},

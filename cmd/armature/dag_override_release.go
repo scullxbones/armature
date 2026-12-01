@@ -109,7 +109,7 @@ recorded reason. Agent verbs do not accept a skip flag.`,
 			}
 
 			out := map[string]string{"issue": issueID, "promoted_to": "verified", "override": "recorded"}
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(mustMarshal(out)))
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(marshalOrNil(out)))
 			return nil
 		},
 	}

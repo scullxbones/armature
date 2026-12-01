@@ -1826,9 +1826,6 @@ func TestClaimRebindSeedsWorktreeIdentity_REQ_GIT234_MIN(t *testing.T) {
 	repo := setupRepoWithTask(t)
 	worktreePath := filepath.Join(repo, ".worktrees", "task-01")
 	run(t, repo, "git", "worktree", "add", "-b", "task/task-01", worktreePath)
-	// Fixture stores the main id in local config (worktreeConfig may be off).
-	// Simulate a Git 2.43+ copy: enable the extension and plant main's id on dest
-	// so rebind seed must replace it with --worker-id.
 	mainID := strings.TrimSpace(runOutput(t, repo, "config", "--get", "armature.worker-id"))
 	require.NotEmpty(t, mainID, "fixture main must have a worker id")
 	run(t, repo, "git", "config", "extensions.worktreeConfig", "true")

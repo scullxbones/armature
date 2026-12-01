@@ -17,9 +17,6 @@ import (
 	"github.com/scullxbones/armature/internal/ops"
 )
 
-// errFromCommitMissing is returned when LocateInput.FromCommit is set but is
-// not an ancestor of HEAD. Callers use IsFromCommitMissing and cold-replay
-// rather than treating the walk as incremental on cached snapshots.
 var errFromCommitMissing = errors.New("from-commit is not in HEAD history")
 
 type fromCommitMissingError struct {
@@ -45,8 +42,6 @@ const (
 	epochCommitThenLine        = 1
 )
 
-// seq is the sort key for one located op. Epoch selects the cutover rule;
-// the other fields order ops inside that rule.
 type seq struct {
 	Epoch     int
 	CommitN   int64

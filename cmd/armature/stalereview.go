@@ -116,7 +116,7 @@ func newStaleReviewCmd() *cobra.Command {
 						CitedIssues:   ids,
 					})
 				}
-				data := mustMarshalIndent(map[string]interface{}{
+				data := marshalIndentOrNil(map[string]interface{}{
 					"stale_sources": staleSources,
 					"count":         len(staleSources),
 				})

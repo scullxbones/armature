@@ -60,7 +60,7 @@ func newImportCmd() *cobra.Command {
 					for i, item := range items {
 						ids[i] = item.ID
 					}
-					out := mustMarshal(map[string]any{
+					out := marshalOrNil(map[string]any{
 						"created":   len(items),
 						"issue_ids": ids,
 						"dry_run":   true,
@@ -115,7 +115,7 @@ func newImportCmd() *cobra.Command {
 
 			format, _ := cmd.Root().PersistentFlags().GetString("format")
 			if format == "json" {
-				out := mustMarshal(map[string]any{
+				out := marshalOrNil(map[string]any{
 					"created":   len(createdIDs),
 					"issue_ids": createdIDs,
 				})
