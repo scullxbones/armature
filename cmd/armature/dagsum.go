@@ -81,7 +81,7 @@ mode (agents) to auto-approve all pending draft items.`,
 
 			if len(draftIssues) == 0 {
 				if isStructuredFormat(format) || nonInteractive {
-					data := mustMarshalIndent(map[string]interface{}{
+					data := marshalIndentOrNil(map[string]interface{}{
 						"pending_dag_confirmation": []interface{}{},
 						"count":                    0,
 						"approve_all":              approveAll,
@@ -115,7 +115,7 @@ mode (agents) to auto-approve all pending draft items.`,
 						Status:  issue.Status,
 					})
 				}
-				data := mustMarshalIndent(map[string]interface{}{
+				data := marshalIndentOrNil(map[string]interface{}{
 					"pending_dag_confirmation": pending,
 					"count":                    len(pending),
 					"approve_all":              approveAll,

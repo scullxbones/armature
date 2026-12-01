@@ -276,7 +276,6 @@ func TestOpsBackup_StructuredStdoutExactlyOneJSON_REQ_TOPTIER_S12_T1(t *testing.
 	}
 }
 
-// TCP accept-never-reply stalls git-remote-http.
 func TestOpsBackup_StalledHTTPRemote_FailClosedEnvelope_REQ_TOPTIER_S12_T1G(t *testing.T) {
 	t.Parallel()
 

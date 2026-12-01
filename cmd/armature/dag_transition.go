@@ -63,7 +63,7 @@ planner cannot release a dirty plan. Demotion to draft is not gated.`,
 			}
 
 			result := map[string]string{"issue": issueID, "promoted_to": targetConfidence}
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(mustMarshal(result)))
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(marshalOrNil(result)))
 			return nil
 		},
 	}

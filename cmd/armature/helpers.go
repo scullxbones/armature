@@ -70,7 +70,7 @@ func emitSnapWarnings(w io.Writer, warnings []string) {
 	}
 }
 
-func mustMarshal(v any) []byte {
+func marshalOrNil(v any) []byte {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return nil
@@ -78,7 +78,7 @@ func mustMarshal(v any) []byte {
 	return b
 }
 
-func mustMarshalIndent(v any) []byte {
+func marshalIndentOrNil(v any) []byte {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return nil
@@ -120,7 +120,7 @@ func renderCommandFailure(w io.Writer, format string, cf *armerrors.CommandFailu
 		b, err := json.Marshal(commandFailureEnvelope{Error: cf})
 		if err != nil {
 			fallback := armerrors.Wrap(armerrors.CodeIO, err.Error(), nil, err)
-			b = mustMarshal(commandFailureEnvelope{Error: fallback})
+			b = marshalOrNil(commandFailureEnvelope{Error: fallback})
 		}
 		fmt.Fprintln(w, string(b))
 		return
@@ -425,7 +425,7 @@ func resolveIssueID(flag string, args []string) (string, error) {
 
 func writeCommandResult(cmd *cobra.Command, jsonValue any, humanFormat string, humanArgs ...any) {
 	if structuredFormat(cmd) {
-		fmt.Fprintln(cmd.OutOrStdout(), string(mustMarshal(jsonValue)))
+		fmt.Fprintln(cmd.OutOrStdout(), string(marshalOrNil(jsonValue)))
 		return
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), humanFormat, humanArgs...)

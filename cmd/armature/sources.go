@@ -242,7 +242,7 @@ func newSourcesLinkCmd() *cobra.Command {
 				}
 
 				result := map[string]string{"issue": issueID, "source_id": sourceID, "source_url": entry.URL}
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(mustMarshal(result)))
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(marshalOrNil(result)))
 			}
 			return nil
 		},

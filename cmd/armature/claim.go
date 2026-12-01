@@ -1088,7 +1088,7 @@ it creates a new task worktree from the parent worktree's current branch and tip
 						"reason":                    "lost_claim_race",
 						"superseded_by_same_worker": supersededBySameWorker,
 					}
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(mustMarshal(result)))
+					_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(marshalOrNil(result)))
 				case supersededBySameWorker:
 					_, _ = fmt.Fprintf(cmd.OutOrStdout(),
 						"Claim lost for %s (superseded by a different claim from this same worker ID, %s)\n",
