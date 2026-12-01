@@ -267,7 +267,7 @@ func TestLocateOps_AdversarialGitConfigMatrix_REQ_OPORDER_LOCATE(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, located, "root ops must survive log.showRoot=false")
 		assert.Equal(t, "task-root", located[0].Op.TargetID)
-		assert.Equal(t, "ópś.log", located[0].Seq.Filename)
+		assert.Equal(t, "ópś.log", located[0].LogFile())
 	}
 }
 

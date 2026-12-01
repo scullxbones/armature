@@ -1021,11 +1021,10 @@
       ]
     },
     "internal/oporder": {
-      "count": 29,
+      "count": 22,
       "names": [
         "CutoverConfigKey",
         "DefaultPublishedRef",
-        "ErrFromCommitMissing",
         "IsFromCommitMissing",
         "LocateInput",
         "LocateInput.Cutover",
@@ -1038,19 +1037,13 @@
         "LocatedOp",
         "LocatedOp.CommitSHA",
         "LocatedOp.CommitterUnix",
+        "LocatedOp.LogFile",
         "LocatedOp.Op",
         "LocatedOp.Published",
-        "LocatedOp.Seq",
         "Ops",
         "OwnerOf",
         "Published",
         "RequireOwner",
-        "Seq",
-        "Seq.CommitN",
-        "Seq.Epoch",
-        "Seq.Filename",
-        "Seq.Line",
-        "Seq.Timestamp",
         "SortLocated"
       ]
     },
