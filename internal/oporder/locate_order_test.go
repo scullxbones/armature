@@ -153,7 +153,7 @@ func TestUnspecifiedCutoverKeepsTimestampOwner_REQ_CLAIMORD_W12(t *testing.T) { 
 	located, err := LocateOps(LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD"})
 	require.NoError(t, err)
 	for _, loc := range located {
-		assert.Equal(t, 0, loc.Seq.Epoch, "unspecified cutover stays epoch 0")
+		assert.Equal(t, 0, loc.seq.Epoch, "unspecified cutover stays epoch 0")
 	}
 	lease := OwnerOf(Published(located), "task-01")
 	assert.Equal(t, "worker-a", lease.Holder, "historical timestamp Owner must not flip to first-published")

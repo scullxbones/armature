@@ -17,10 +17,10 @@ import (
 	"github.com/scullxbones/armature/internal/ops"
 )
 
-// ErrFromCommitMissing is returned when LocateInput.FromCommit is set but is
-// not an ancestor of HEAD. Callers must cold-replay rather than treating the
-// whole walk as incremental on cached snapshots.
-var ErrFromCommitMissing = errors.New("from-commit is not in HEAD history")
+// errFromCommitMissing is returned when LocateInput.FromCommit is set but is
+// not an ancestor of HEAD. Callers use IsFromCommitMissing and cold-replay
+// rather than treating the walk as incremental on cached snapshots.
+var errFromCommitMissing = errors.New("from-commit is not in HEAD history")
 
 type fromCommitMissingError struct {
 	SHA string
@@ -30,10 +30,12 @@ func (e *fromCommitMissingError) Error() string {
 	return fmt.Sprintf("from-commit %s is not in HEAD history", e.SHA)
 }
 
-func (e *fromCommitMissingError) Unwrap() error { return ErrFromCommitMissing }
+func (e *fromCommitMissingError) Unwrap() error { return errFromCommitMissing }
 
+// IsFromCommitMissing reports a FromCommit that is not an ancestor of HEAD.
+// Callers cold-replay instead of treating the walk as incremental.
 func IsFromCommitMissing(err error) bool {
-	return errors.Is(err, ErrFromCommitMissing)
+	return errors.Is(err, errFromCommitMissing)
 }
 
 const DefaultPublishedRef = "origin/_armature"
@@ -43,7 +45,9 @@ const (
 	epochCommitThenLine        = 1
 )
 
-type Seq struct {
+// seq is the sort key for one located op. Epoch selects the cutover rule;
+// the other fields order ops inside that rule.
+type seq struct {
 	Epoch     int
 	CommitN   int64
 	Line      int
@@ -53,11 +57,14 @@ type Seq struct {
 
 type LocatedOp struct {
 	Op            ops.Op
-	Seq           Seq
+	seq           seq
 	CommitSHA     string
 	CommitterUnix int64
 	Published     bool
 }
+
+// LogFile is the worker log basename this op was read from.
+func (l LocatedOp) LogFile() string { return l.seq.Filename }
 
 type LocateInput struct {
 	OpsWorktree       string
@@ -235,8 +242,8 @@ func streamLocateFromWalk(
 				loc.CommitSHA = e.SHA
 				loc.CommitterUnix = e.CommitterUnix
 				loc.Published = published
-				loc.Seq.Epoch = epoch
-				loc.Seq.CommitN = commitN
+				loc.seq.Epoch = epoch
+				loc.seq.CommitN = commitN
 				located = append(located, loc)
 			}
 		}
@@ -342,7 +349,7 @@ func parseLogBytesFromLine(content []byte, filename string, skipNonEmpty int) ([
 		}
 		located = append(located, LocatedOp{
 			Op: op,
-			Seq: Seq{
+			seq: seq{
 				Line:      line,
 				Timestamp: op.Timestamp,
 				Filename:  filename,
@@ -416,27 +423,27 @@ func loadOpsFromWorktreeFiles(root string, opsPrefixes []string) ([]LocatedOp, e
 
 func SortLocated(located []LocatedOp) {
 	slices.SortStableFunc(located, func(a, b LocatedOp) int {
-		if n := cmp.Compare(a.Seq.Epoch, b.Seq.Epoch); n != 0 {
+		if n := cmp.Compare(a.seq.Epoch, b.seq.Epoch); n != 0 {
 			return n
 		}
-		if a.Seq.Epoch == epochCommitThenLine {
-			if n := cmp.Compare(a.Seq.CommitN, b.Seq.CommitN); n != 0 {
+		if a.seq.Epoch == epochCommitThenLine {
+			if n := cmp.Compare(a.seq.CommitN, b.seq.CommitN); n != 0 {
 				return n
 			}
-			return cmp.Compare(a.Seq.Line, b.Seq.Line)
+			return cmp.Compare(a.seq.Line, b.seq.Line)
 		}
-		if n := cmp.Compare(a.Seq.Timestamp, b.Seq.Timestamp); n != 0 {
+		if n := cmp.Compare(a.seq.Timestamp, b.seq.Timestamp); n != 0 {
 			return n
 		}
-		if n := cmp.Compare(a.Seq.Filename, b.Seq.Filename); n != 0 {
+		if n := cmp.Compare(a.seq.Filename, b.seq.Filename); n != 0 {
 			return n
 		}
-		return cmp.Compare(a.Seq.Line, b.Seq.Line)
+		return cmp.Compare(a.seq.Line, b.seq.Line)
 	})
 }
 
 func stealAt(loc LocatedOp) int64 {
-	if loc.Seq.Epoch == epochCommitThenLine && loc.CommitterUnix > 0 {
+	if loc.seq.Epoch == epochCommitThenLine && loc.CommitterUnix > 0 {
 		return loc.CommitterUnix
 	}
 	return loc.Op.Timestamp

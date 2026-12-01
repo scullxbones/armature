@@ -512,8 +512,8 @@ func skipLocatedCoveredByOffsets(worktree string, located []oporder.LocatedOp, o
 	}
 	out := make([]oporder.LocatedOp, 0, len(located))
 	for _, loc := range located {
-		if skipLeft[loc.Seq.Filename] > 0 {
-			skipLeft[loc.Seq.Filename]--
+		if skipLeft[loc.LogFile()] > 0 {
+			skipLeft[loc.LogFile()]--
 			continue
 		}
 		out = append(out, loc)
@@ -532,7 +532,7 @@ func skipLeftFromOffsets(worktree string, located []oporder.LocatedOp, offsets m
 	}
 	locatedN := map[string]int{}
 	for _, loc := range located {
-		locatedN[loc.Seq.Filename]++
+		locatedN[loc.LogFile()]++
 	}
 	skipLeft := map[string]int{}
 	for name, n := range locatedN {
