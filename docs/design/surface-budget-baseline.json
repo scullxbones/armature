@@ -1294,7 +1294,7 @@
       ]
     },
     "internal/output": {
-      "count": 174,
+      "count": 167,
       "names": [
         "ArtifactCitationKey",
         "ArtifactMode",
@@ -1423,11 +1423,6 @@
         "NoteFact",
         "NoteFact.Deleted",
         "NoteFact.Msg",
-        "ReadyClaimHelp",
-        "ReadyEmptyExpiredHelp",
-        "ReadyEmptyHelp",
-        "ReadyExpiredHelp",
-        "ReadyHelp",
         "ReadyIssue",
         "ReadyIssue.AssignedWorker",
         "ReadyIssue.EstComplexity",
@@ -1439,8 +1434,6 @@
         "ReadyIssue.Status",
         "ReadyIssue.Title",
         "ReadyIssue.Type",
-        "ReadyShowHelp",
-        "ReadyWavesHelp",
         "RenderExpiredClaims",
         "RenderIssue",
         "RenderList",

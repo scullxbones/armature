@@ -10,7 +10,6 @@ import (
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
-	"github.com/scullxbones/armature/internal/output"
 	"github.com/scullxbones/armature/internal/ready"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -111,7 +110,7 @@ func TestReadyEmitsEnvelopeOnStdout_REQ_AOC_S2_T1(t *testing.T) {
 	var help []string
 	require.NoError(t, json.Unmarshal(decoded["help"], &help))
 	require.NotEmpty(t, help)
-	assert.Equal(t, readyClaimHelp, help[0])
+	assert.Equal(t, "arm claim --issue <id> --worktree", help[0])
 	foundShow := false
 	for _, h := range help {
 		if strings.Contains(h, "arm show") {
@@ -146,7 +145,7 @@ func TestReadyEmitsEnvelopeOnStdout_REQ_AOC_S2_T1(t *testing.T) {
 	var waveHelp []string
 	require.NoError(t, json.Unmarshal(wavesDecoded["help"], &waveHelp))
 	require.NotEmpty(t, waveHelp)
-	assert.Equal(t, readyWavesHelp, waveHelp[0])
+	assert.Equal(t, "dispatch one wave at a time", waveHelp[0])
 }
 
 func TestReadyExpiredClaimsInEnvelopeNotStderr_REQ_AOC_S2_T1(t *testing.T) {
@@ -196,7 +195,7 @@ func TestReadyExpiredClaimsInEnvelopeNotStderr_REQ_AOC_S2_T1(t *testing.T) {
 	require.NotEmpty(t, help)
 	assert.Contains(t, help[0], "expired_claims")
 	assert.NotContains(t, help[0], "blockers")
-	assert.Contains(t, help, readyExpiredHelp)
+	assert.Contains(t, help, "expired_claims lists TTL-lapsed claims; they are not in the ready queue")
 }
 
 func TestReadyEmptyStateIsDefinitive_REQ_AOC_S2_T1(t *testing.T) {
@@ -247,85 +246,6 @@ func TestReadyEmptyStateIsDefinitive_REQ_AOC_S2_T1(t *testing.T) {
 	var waveIDs [][]string
 	require.NoError(t, json.Unmarshal(wavesDecoded["waves"], &waveIDs))
 	assert.Empty(t, waveIDs)
-}
-
-func TestReadyHelpEmptyReasonNamesFilterAndExpired(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		n          int
-		waves      bool
-		expiredN   int
-		parent     string
-		assignedTo string
-		wantFirst  string
-		wantAll    []string
-	}{
-		{
-			name:      "unfiltered empty blames blockers",
-			wantFirst: readyEmptyHelp,
-			wantAll:   []string{readyEmptyHelp, readyShowHelp},
-		},
-		{
-			name:      "parent filter names --parent",
-			parent:    "STORY-01",
-			wantFirst: "no issues match --parent STORY-01",
-			wantAll:   []string{"no issues match --parent STORY-01", readyShowHelp},
-		},
-		{
-			name:       "assigned-to filter names --assigned-to",
-			assignedTo: "worker-a",
-			wantFirst:  "no issues match --assigned-to worker-a",
-			wantAll:    []string{"no issues match --assigned-to worker-a", readyShowHelp},
-		},
-		{
-			name:       "both filters name both flags",
-			parent:     "STORY-01",
-			assignedTo: "worker-a",
-			wantFirst:  "no issues match --parent STORY-01 and --assigned-to worker-a",
-			wantAll:    []string{"no issues match --parent STORY-01 and --assigned-to worker-a", readyShowHelp},
-		},
-		{
-			name:      "expired-only empty names expired_claims not blockers",
-			expiredN:  1,
-			wantFirst: readyEmptyExpiredHelp,
-			wantAll:   []string{readyEmptyExpiredHelp, readyShowHelp, readyExpiredHelp},
-		},
-		{
-			name:      "parent filter plus expired names filter and keeps expired adjunct help",
-			parent:    "STORY-01",
-			expiredN:  1,
-			wantFirst: "no issues match --parent STORY-01",
-			wantAll:   []string{"no issues match --parent STORY-01", readyShowHelp, readyExpiredHelp},
-		},
-		{
-			name:      "non-empty ignores filters",
-			n:         2,
-			parent:    "STORY-01",
-			wantFirst: readyClaimHelp,
-			wantAll:   []string{readyClaimHelp, readyShowHelp},
-		},
-		{
-			name:      "waves non-empty keeps wave help",
-			n:         2,
-			waves:     true,
-			wantFirst: readyWavesHelp,
-			wantAll:   []string{readyWavesHelp, readyShowHelp},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got := output.ReadyHelp(tc.n, tc.waves, tc.expiredN, tc.parent, tc.assignedTo)
-			assert.Equal(t, tc.wantFirst, got[0])
-			assert.Equal(t, tc.wantAll, got)
-			if tc.n == 0 && (tc.parent != "" || tc.assignedTo != "" || tc.expiredN > 0) {
-				assert.NotContains(t, got[0], "blockers", "empty help must not blame blockers when a filter or expired claim is the context")
-			}
-		})
-	}
 }
 
 func TestReadyEmptyHelpNamesActiveFilter_REQ_AOC_S2_T1(t *testing.T) {
