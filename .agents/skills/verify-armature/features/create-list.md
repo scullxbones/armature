@@ -8,7 +8,7 @@
 - `--type` epic|story|feature|task|bug (default task)
 - Task E6 fields required at write time: `--scope`, `--acceptance` (JSON array), `--dod`
 - Optional `--source <uuid-or-url>` to source-link in the same write
-- `arm list` filters: `--status`, `--parent`, `--type`, `--terminal`; `--group` adds a `groups` adjunct on the structured envelope
+- `arm list` filters: `--status`, `--parent`, `--type`, `--terminal`, `--external-ref` (canonical GitHub issue URL); `--group` adds a `groups` adjunct on the structured envelope
 - `arm show <id>` summary; `--field a,b` prints those fields one per line; `--format json` and `--format agent` both emit `{count, issues, help}` with the issue at `issues[0]`
 
 ## How to get to it (user POV)

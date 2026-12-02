@@ -47,7 +47,7 @@ Proof: first stdout `repo_setup.status` is `initialized` (exit 0); second is `al
 
 ## Gotchas
 
-- Dirty working tree → refused before any mutation.
+- Tracked uncommitted changes → refused before any mutation (`working tree is dirty`). Untracked and ignored files are not dirty for this check (`IsWorkingTreeDirty` skips them).
 - Refuses to bootstrap a checkout that is already on `_armature`.
 - `--global` writes outside the temp repo; verification must omit it.
 - **Every `git commit` in a bootstrapped target repo runs the three installed hooks.** Bootstrap skips occupied unmanaged hook paths. `prepare-commit-msg` is not installed, so it does not rewrite the subject. `post-commit` runs `arm hook run post-commit`, which returns immediately when there is no active claim and does not print `push-ops: push failed`. Put the just-built `bin/` on `PATH` for that commit so the hook invokes this checkout's `arm`. A missing `arm` is `command not found` on stderr while the commit still exits 0.

@@ -44,7 +44,7 @@ Evidence: `evidence/<run-id>/drive/05-ready/` through `11-ops/`. Proof 6 is asse
 
 ## Gotchas
 
-- Fresh `create` is draft → `arm ready` prints `{count:0, issues:[], help:[...]}` (exit 0). Promote with `arm dag transition --issue <id>` after `arm validate` is green.
+- Fresh `create` is draft → `arm ready` prints `{count:0, issues:[], help:[...]}` (exit 0). Promote confidence with `arm dag transition --issue <id>` (default `--to verified`) after `arm validate` is green. That command does not call `arm promotion-ready`. `promotion-ready` (`cmd/armature/promotion_ready.go`) is a separate verify-only pre-merge check: `--issue`, `--base`, and `--head` are required, and it exits `PROMOTION-READY-1` with `missing CI gate evidence for head` unless ops already hold full-profile gate evidence for that head. This drive does not invoke it. Prerequisite for a green `promotion-ready` is that recorded gate evidence (and a matching assessment); a temp repo from this skill does not have it.
 - `dag transition` fails on uncited nodes and other Graph Findings. Attach `--source` at create (or `sources link`) first.
 - `claim` without `--worktree` is usage failure.
 - `arm claim` publishes `_armature` before it returns. No `origin`, or an origin that is not a git repo, is `CLAIM-1` with `cause` containing `publish _armature class=other`. Low-stakes `create` and `dag transition` still succeed with no remote. The drive's bare `origin.git` lives inside the temp repo so cleanup removes it.

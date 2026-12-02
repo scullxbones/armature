@@ -85,7 +85,7 @@ Checks (all read-only):
 The helper also **invokes** product `arm doctor --repo "$TARGET" --format agent --non-interactive` and records stdout/exit. Interpret that separately:
 
 - Unbootstrapped repo: exit 1, stdout one Command Failure `{"error":{"code":"DOCTOR-1","cause":"armature.ops-worktree-path must be set: ...","next_actions":["arm bootstrap","arm worker-init"],"exit_code":1}}`. `GENERAL-1` is retired. Expected before the bootstrap feature.
-- Bootstrapped repo: exit 0 when no check is `error`. Stdout is one envelope `{count, checks, help}` whose `checks` are exactly D1–D14 in Run order (including live D11 ops remote tracking, D13 merged-without-delivery-match, and D14 done-under-merged).
+- Bootstrapped repo: exit 0 when no check is `error`. Stdout is one envelope `{count, checks, help}` whose `checks` are exactly D1–D14 in Run order (including live D11 ops remote tracking, D13 merged-without-delivery-match, and D14 done or open/claimed/in-progress under a merged ancestor). A bootstrapped repo with no `origin` remote is not that case: D11 is an error (`Could not verify ops remote tracking tip`, because fetch cannot read `remote.origin.url`) and plain doctor exits 1. Missing `refs/heads/_armature` on a reachable origin is the D11 warning.
 - Product `arm doctor --strict` promotes warnings to a nonzero exit. A D6 warning on uncited issues still exits 0 without `--strict`. The report stays on stdout; stderr is `doctor --strict: N warning(s) promoted to errors`.
 
 Do not treat a green product doctor as proof that `--repo` is isolated. The table above is the isolation proof.
@@ -113,7 +113,7 @@ For a **single user path** mid-task, use the isolated repo + CLI. Global flags o
 - `arm worker-init` always prints `Worker ID: <uuid>` (not JSON). `arm sources add` prints `added source <uuid> (<url>)` (not JSON).
 - Empty `arm ready` is `{count:0, issues:[], help:[...]}` (exit 0). It is not `null` and not a bare array. Expired claims are an `expired_claims` adjunct on that stdout object, not a second JSON value on stderr.
 - `arm create`, `arm claim`, and `arm dag transition` still print their own small objects (not the envelope).
-- Failures: one JSON object on stdout `{"error":{"code":"<COMMAND>-1","cause":"...","next_actions":[...],"exit_code":N}}`. The code is the top-level command prefix (`CREATE-1`, `DOCTOR-1`, `OPS-BACKUP-1`), not retired `GENERAL-1`. Graph Findings (`arm validate`) and a doctor report are **not** that envelope. `doctor --strict` and `ops-backup restore-plan` on diverge print their protocol payload and exit nonzero without a second error envelope.
+- Failures: one JSON object on stdout `{"error":{"code":"<COMMAND>-1","cause":"...","next_actions":[...],"exit_code":N}}`. The code is the top-level command prefix (`CREATE-1`, `DOCTOR-1`, `OPS-BACKUP-1`), not retired `GENERAL-1`. Graph Findings (`arm validate`) and a doctor report are **not** that envelope. `doctor --strict` and `ops-backup restore-plan` on diverge print their protocol payload and exit nonzero without a second error envelope. `arm bootstrap` repo-setup failure (dirty tree, already on `_armature`) is also not that envelope: `--format agent` prints `{"repo_setup":{"status":"error","error":"..."},"harness_setup":[]}` and exits 1.
 
 Helper:
 
@@ -142,7 +142,7 @@ Always prefix with `"$ARM" --repo "$TARGET" --format agent --non-interactive` ex
 "$ARM" --repo "$TARGET" --format agent --non-interactive bootstrap
 ```
 
-Stdout (pretty JSON): `{ "repo_setup": { "status": "initialized" | "already_initialized" }, "harness_setup": [ { "platform", "artifact", "status", "action", "note?" } ] }`. Default platform with verified artifacts is `claude` (local `.claude/`, not `--global`). Second run is idempotent (`already_initialized`). Refuses a dirty working tree. Side effects: git worktree at `$TARGET/.armature` on branch `_armature`; `git -C "$TARGET" config armature.ops-worktree-path`; worker UUID in `armature.worker-id` if none was set; `.armature/ops/`, `config.json`, `state/`.
+Stdout (pretty JSON): `{ "repo_setup": { "status": "initialized" | "already_initialized" }, "harness_setup": [ { "platform", "artifact", "status", "action", "note?" } ] }`. Default platform with verified artifacts is `claude` (local `.claude/`, not `--global`). Second run is idempotent (`already_initialized`). Refuses a dirty working tree. Side effects: git worktree at `$TARGET/.armature` on branch `_armature`; `git -C "$TARGET" config armature.ops-worktree-path`; worker UUID in `armature.worker-id` if none was set; `.armature/ops/`, `config.json`, `state/`. Refuses tracked uncommitted changes before any mutation. Untracked files are not that refusal.
 
 **worker-init**:
 
@@ -150,7 +150,7 @@ Stdout (pretty JSON): `{ "repo_setup": { "status": "initialized" | "already_init
 "$ARM" --repo "$TARGET" worker-init --check || "$ARM" --repo "$TARGET" worker-init
 ```
 
-Stdout: `Worker ID: <uuid>`. Durable handle: `git -C "$TARGET" config --get armature.worker-id` (worktree file `.git/config.worktree` once `extensions.worktreeConfig` is on). Bootstrap already calls `Init` when unset. **Without `--check`, `worker-init` always writes a new UUID** (overwrites). Use `--check` unless you intend to rotate identity. To clear it inside a temp repo, `git -C "$TARGET" config --worktree --unset armature.worker-id`.
+Stdout: `Worker ID: <uuid>`. Durable handle: `git -C "$TARGET" config --get armature.worker-id` (worktree file `.git/config.worktree` once `extensions.worktreeConfig` is on). Bootstrap already calls `Init` when unset. **Without `--check`, `worker-init` overwrites `armature.worker-id`**: a new UUID, or the `--id` value when that flag is set (`^[a-z0-9_-]{1,64}$`). `--reuse` only allows an `--id` whose `ops/<id>.log` already exists; it does not keep the current id. Use `--check` unless you intend to rotate identity. To clear it inside a temp repo, `git -C "$TARGET" config --worktree --unset armature.worker-id`.
 
 **create** (tasks must satisfy E6 or the write is refused as a Graph Finding):
 
@@ -219,7 +219,7 @@ Draft issues (`confidence=draft` at birth) are excluded from the ready queue. Pr
 # {"count":1,"plans":[{"disposition":"fast-forward","recovered":"<sha>","bundle":"<path>"}],"help":[...]}
 ```
 
-`restore-plan` does not publish. `disposition` `diverge→_armature-recovered` exits 1 with the plan envelope and no second error object. Refresh/verify failures are `OPS-BACKUP-1`.
+`restore-plan` does not publish. Dispositions are `missing`, `fast-forward`, `already-contained` (recovered tip is a strict ancestor of origin's tip; exit 0, no `aside_ref`), and `diverge→_armature-recovered`. `diverge→_armature-recovered` exits 1 with the plan envelope and no second error object. Refresh/verify failures are `OPS-BACKUP-1`. Staging refs for the comparison are `refs/armature-tmp/<nonce>/{bundle,origin}`, removed before return.
 
 `dag transition` requires a strict-green `arm validate` of the graph (cited source, no E6, no scope overlap). Seed a filesystem source first:
 
@@ -323,7 +323,7 @@ The script is bash, `chmod +x`. It records evidence itself. Do not reverse-engin
 - `arm list` / `arm ready` structured output is that same envelope (ready empty → `count: 0`, `issues: []`). List rows are `{id, type, status, title}`. Ready rows use `id`, not `issue`.
 - Task `create` is gated on E6 fields (`scope`, `acceptance`, `definition_of_done`). A refused create is `CREATE-1`, not `GENERAL-1`. Citation is required to **promote**, not to create.
 - `claim --worktree` is mandatory; it provisions `.worktrees/<id>` on `task/<id>`.
-- Product `arm doctor` emits D1–D14 on a **bootstrapped** repo (D11 ops remote tracking, D13 merged-without-delivery-match, and D14 done-under-merged are live). Unbootstrapped → `DOCTOR-1` ops-worktree-path. Do not conflate with this skill's Doctor section.
+- Product `arm doctor` emits D1–D14 on a **bootstrapped** repo (D11 ops remote tracking, D13 merged-without-delivery-match, and D14 done or open/claimed/in-progress under a merged ancestor are live). Unbootstrapped → `DOCTOR-1` ops-worktree-path. Do not conflate with this skill's Doctor section.
 - `arm ops-backup snapshot|verify|restore-plan` is the published-tip backup lever. It is not a doctor check.
 - Repo-local skills live under `.agents/skills/`. This skill is `.agents/skills/verify-armature/`. Embedded workflow skills in `internal/skillsembed/skills/` are a different product.
 - Secondary TUIs: `arm tui`, `arm dag summary`, and interactive `arm ready`. Drive with `--non-interactive`.
