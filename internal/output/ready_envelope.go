@@ -14,7 +14,6 @@ const (
 	readyExpiredHelp      = "expired_claims lists TTL-lapsed claims; they are not in the ready queue"
 )
 
-// ReadyIssue is the structured ready-queue row: N4 keys plus ready-specific fields.
 type ReadyIssue struct {
 	ID                   string   `json:"id"`
 	Type                 string   `json:"type"`
@@ -28,7 +27,6 @@ type ReadyIssue struct {
 	AssignedWorker       string   `json:"assigned_worker,omitempty"`
 }
 
-// ExpiredClaim is the expired_claims adjunct. Rows stay out of issues (N2).
 type ExpiredClaim struct {
 	ID                         string `json:"id"`
 	Title                      string `json:"title"`
@@ -89,8 +87,6 @@ func readyHelp(n int, waves bool, expiredN int, parent, assignedTo string) []str
 	return help
 }
 
-// WriteReadyEnvelope emits the compact agent ready object
-// {count,issues,expired_claims,help} and optional waves adjunct.
 func WriteReadyEnvelope(
 	w io.Writer,
 	entries []ReadyIssue,
