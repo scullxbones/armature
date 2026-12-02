@@ -17,12 +17,6 @@ import (
 )
 
 const (
-	readyShowHelp         = output.ReadyShowHelp
-	readyClaimHelp        = output.ReadyClaimHelp
-	readyEmptyHelp        = output.ReadyEmptyHelp
-	readyEmptyExpiredHelp = output.ReadyEmptyExpiredHelp
-	readyWavesHelp        = output.ReadyWavesHelp
-	readyExpiredHelp      = output.ReadyExpiredHelp
 	readyExplainHelp      = "these issues are open but not ready to claim"
 	readyExplainEmptyHelp = "no open issues are excluded from the ready queue"
 )
@@ -64,7 +58,7 @@ func explainHelp(n int) []string {
 	} else {
 		help = append(help, readyExplainHelp)
 	}
-	help = append(help, readyShowHelp)
+	help = append(help, output.ListShowHelp)
 	return help
 }
 
