@@ -6,12 +6,12 @@ import (
 )
 
 const (
-	ReadyShowHelp         = ListShowHelp
-	ReadyClaimHelp        = "arm claim --issue <id> --worktree"
-	ReadyEmptyHelp        = "no issues are ready to claim; blockers are unmerged or claims are active"
-	ReadyEmptyExpiredHelp = "no issues are ready to claim; expired_claims lists TTL-lapsed claims that are not in the queue"
-	ReadyWavesHelp        = "dispatch one wave at a time"
-	ReadyExpiredHelp      = "expired_claims lists TTL-lapsed claims; they are not in the ready queue"
+	readyShowHelp         = ListShowHelp
+	readyClaimHelp        = "arm claim --issue <id> --worktree"
+	readyEmptyHelp        = "no issues are ready to claim; blockers are unmerged or claims are active"
+	readyEmptyExpiredHelp = "no issues are ready to claim; expired_claims lists TTL-lapsed claims that are not in the queue"
+	readyWavesHelp        = "dispatch one wave at a time"
+	readyExpiredHelp      = "expired_claims lists TTL-lapsed claims; they are not in the ready queue"
 )
 
 // ReadyIssue is the structured ready-queue row: N4 keys plus ready-specific fields.
@@ -66,25 +66,25 @@ func readyEmptyReason(parent, assignedTo string, expiredN int) string {
 	case assignedTo != "":
 		return fmt.Sprintf("no issues match --assigned-to %s", assignedTo)
 	case expiredN > 0:
-		return ReadyEmptyExpiredHelp
+		return readyEmptyExpiredHelp
 	default:
-		return ReadyEmptyHelp
+		return readyEmptyHelp
 	}
 }
 
-func ReadyHelp(n int, waves bool, expiredN int, parent, assignedTo string) []string {
+func readyHelp(n int, waves bool, expiredN int, parent, assignedTo string) []string {
 	help := make([]string, 0, 4)
 	switch {
 	case n == 0:
 		help = append(help, readyEmptyReason(parent, assignedTo, expiredN))
 	case waves:
-		help = append(help, ReadyWavesHelp)
+		help = append(help, readyWavesHelp)
 	default:
-		help = append(help, ReadyClaimHelp)
+		help = append(help, readyClaimHelp)
 	}
-	help = append(help, ReadyShowHelp)
+	help = append(help, readyShowHelp)
 	if expiredN > 0 {
-		help = append(help, ReadyExpiredHelp)
+		help = append(help, readyExpiredHelp)
 	}
 	return help
 }
@@ -101,7 +101,7 @@ func WriteReadyEnvelope(
 ) error {
 	rows := make([]ReadyIssue, 0, len(entries))
 	rows = append(rows, entries...)
-	env, err := NewEnvelope("issues", rows, ReadyHelp(len(rows), includeWaves, len(expired), parent, assignedTo))
+	env, err := NewEnvelope("issues", rows, readyHelp(len(rows), includeWaves, len(expired), parent, assignedTo))
 	if err != nil {
 		return err
 	}
