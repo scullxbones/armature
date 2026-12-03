@@ -355,10 +355,6 @@ func slottedWorkerIDEnv(workerID string, env Env) string {
 	return id
 }
 
-func slottedWorkerIDChecked(workerID string) (string, error) {
-	return slottedWorkerIDCheckedEnv(workerID, OSEnv())
-}
-
 func slottedWorkerIDCheckedEnv(workerID string, env Env) (string, error) {
 	slot := envLookup(env, "ARM_LOG_SLOT")
 	if slot == "" {
@@ -392,14 +388,6 @@ func worktreeGit(ctx *config.Context) *adapters.Client {
 		return nil
 	}
 	return adapters.New(ctx.WorktreePath)
-}
-
-func worktreeGitCmd(cmd *cobra.Command) *adapters.Client {
-	ctx := currentCtx(cmd)
-	if ctx == nil || ctx.WorktreePath == "" {
-		return nil
-	}
-	return gitAt(cmd, ctx.WorktreePath)
 }
 
 func parseAcceptanceJSON(acceptanceJSON string) (json.RawMessage, error) {
