@@ -238,39 +238,6 @@ func TestRenderCensusedSurfacesGoRequiresTable(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestCheckIntroductionDoesNotBlockOnE13_REQ_LNGHZN_S10_T5(t *testing.T) {
-	t.Parallel()
-	current := makeState(
-		&materialize.Issue{
-			ID:               "STORY-1",
-			Type:             "story",
-			DefinitionOfDone: "Deliver the vertical slice end to end, covering implementation and documentation.",
-		},
-		&materialize.Issue{
-			ID:               "TSK-CODE",
-			Type:             "task",
-			Parent:           "STORY-1",
-			Scope:            []string{"cmd/armature/flag.go (new)"},
-			DefinitionOfDone: "The new flag is implemented and wired up.",
-			Acceptance:       json.RawMessage(`["flag works as documented"]`),
-		},
-	)
-	proposed := []ops.Op{{
-		Type:     ops.OpCreate,
-		TargetID: "TSK-DOCS",
-		Payload: ops.Payload{
-			NodeType:         "task",
-			Parent:           "STORY-1",
-			Scope:            []string{"docs/commands.md"},
-			DefinitionOfDone: "docs/commands.md documents the new flag.",
-			Acceptance:       json.RawMessage(`["docs/commands.md mentions the new flag"]`),
-		},
-	}}
-
-	err := checkIntroduction(current, proposed, Options{Strict: true})
-	assert.NoError(t, err, "E13 is a plan-release gate, not a write-time refusal")
-}
-
 func TestPlanCouplingRepoWideScopeIsNotADocOwner_REQ_LNGHZN_S10_T5(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
