@@ -913,11 +913,6 @@ drive_doctor() {
     --dod "Doctor reports an uncited-issue warning" \
     --acceptance '[{"type":"test_passes"}]'
   assert_exit_0 drive/00-create-uncited
-  # No origin at all is a D11 error (fetch cannot read remote.origin.url), so
-  # plain doctor exits 1 and --strict cannot be shown promoting only the D6
-  # warning. A local bare origin whose _armature matches this worktree makes
-  # D11 healthy and D12 not-behind. Push after the create so the new ops
-  # commit is on the remote tip.
   local origin="$TARGET_REPO/origin.git"
   capture drive/00b-init-origin git init -q --bare "$origin"
   assert_exit_0 drive/00b-init-origin
