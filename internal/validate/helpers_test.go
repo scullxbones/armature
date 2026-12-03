@@ -1,12 +1,9 @@
 package validate
 
 import (
-	"encoding/json"
-	"fmt"
 	"testing"
 
 	"github.com/scullxbones/armature/internal/materialize"
-	"github.com/scullxbones/armature/internal/ops"
 	"github.com/scullxbones/armature/internal/sources"
 )
 
@@ -72,106 +69,4 @@ func validateState(state *materialize.State, opts Options) Result {
 		return Validate(nil, opts)
 	}
 	return Validate(factsFromIssues(state.Issues, opts.Now), opts)
-}
-
-func checkIntroduction(current *materialize.State, proposed []ops.Op, opts Options) error {
-	if current == nil {
-		current = materialize.NewState()
-	}
-	afterState, err := projectState(current, proposed)
-	if err != nil {
-		return err
-	}
-	extra, err := findingsAfterReopeningTerminalIssues(current, proposed, opts)
-	if err != nil {
-		return err
-	}
-	return CheckIntroduction(
-		factsFromIssues(current.Issues, opts.Now),
-		factsFromIssues(afterState.Issues, opts.Now),
-		targetedIDs(proposed),
-		extra,
-		opts,
-	)
-}
-
-func findingsAfterReopeningTerminalIssues(current *materialize.State, proposed []ops.Op, opts Options) ([]Finding, error) {
-	var unsuppressing []ops.Op
-	for _, op := range proposed {
-		if op.Type != ops.OpTransition {
-			continue
-		}
-		issue, ok := current.Issues[op.TargetID]
-		if !ok || !ops.IsTerminalStatus(issue.Status) {
-			continue
-		}
-		if ops.IsTerminalStatus(op.Payload.To) {
-			continue
-		}
-		unsuppressing = append(unsuppressing, op)
-	}
-	if len(unsuppressing) == 0 {
-		return nil, nil
-	}
-	projected, err := cloneState(current)
-	if err != nil {
-		return nil, err
-	}
-	if err := materialize.ApplyOpsSorted(projected, unsuppressing); err != nil {
-		return nil, fmt.Errorf("project un-suppression baseline: %w", err)
-	}
-	return validateState(projected, opts).Findings, nil
-}
-
-func projectState(current *materialize.State, proposed []ops.Op) (*materialize.State, error) {
-	after, err := cloneState(current)
-	if err != nil {
-		return nil, err
-	}
-	if err := materialize.ApplyOpsSorted(after, proposed); err != nil {
-		return nil, fmt.Errorf("project proposed: %w", err)
-	}
-	return after, nil
-}
-
-func cloneState(src *materialize.State) (*materialize.State, error) {
-	if src == nil {
-		return materialize.NewState(), nil
-	}
-	data, err := json.Marshal(src)
-	if err != nil {
-		return nil, fmt.Errorf("clone state: %w", err)
-	}
-	dst := materialize.NewState()
-	if err := json.Unmarshal(data, dst); err != nil {
-		return nil, fmt.Errorf("clone state: %w", err)
-	}
-	if dst.Issues == nil {
-		dst.Issues = make(map[string]*materialize.Issue)
-	}
-	return dst, nil
-}
-
-func targetedIDs(proposed []ops.Op) []string {
-	seen := make(map[string]struct{})
-	var ids []string
-	add := func(id string) {
-		if id == "" {
-			return
-		}
-		if _, ok := seen[id]; ok {
-			return
-		}
-		seen[id] = struct{}{}
-		ids = append(ids, id)
-	}
-	for _, op := range proposed {
-		add(op.TargetID)
-		add(op.Payload.Dep)
-		switch op.Type {
-		case ops.OpCreate, ops.OpReparent:
-			add(op.Payload.Parent)
-		}
-	}
-	return ids
 }
