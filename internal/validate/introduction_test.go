@@ -25,11 +25,11 @@ func makeState(issues ...*materialize.Issue) *materialize.State {
 	return s
 }
 
-func validateState(state *materialize.State, opts validate.Options) validate.Result {
+func validateState(state *materialize.State) validate.Result {
 	if state == nil {
-		return validate.Validate(nil, opts)
+		return validate.Validate(nil, validate.Options{})
 	}
-	return validate.Validate(decompose.IssueFacts(state.Issues, opts.Now), opts)
+	return validate.Validate(decompose.IssueFacts(state.Issues, 0), validate.Options{})
 }
 
 func sourceSetFromJSON(t *testing.T, data []byte) validate.SourceSet {
@@ -312,7 +312,7 @@ func TestIntroductionAllowsW1NarrowingResidualOverlap_REQ_LNGHZN_S10_T12(t *test
 	y.Scope = []string{"a.go", "b.go"}
 	state := makeState(x, y)
 
-	before := validateState(state, validate.Options{})
+	before := validateState(state)
 	require.True(t, containsWarning(before, "scope overlap"))
 
 	proposed := []ops.Op{{
@@ -333,7 +333,7 @@ func TestIntroductionE4PartialCycleBreakNotIntroduced_REQ_LNGHZN_S10_T12(t *test
 	c := &materialize.Issue{ID: "C", Type: "task", Status: ops.StatusOpen, BlockedBy: []string{"B"}}
 	state := makeState(a, b, c)
 
-	before := validateState(state, validate.Options{})
+	before := validateState(state)
 	require.True(t, containsError(before, "cycle detected"))
 
 	proposed := []ops.Op{{
@@ -355,7 +355,7 @@ func TestIntroductionE4GrowingCycleStillIntroduced_REQ_LNGHZN_S10_T12(t *testing
 	c := &materialize.Issue{ID: "C", Type: "task", Status: ops.StatusOpen, BlockedBy: []string{}}
 	state := makeState(a, b, c)
 
-	before := validateState(state, validate.Options{})
+	before := validateState(state)
 	require.True(t, containsError(before, "cycle detected"))
 
 	proposed := []ops.Op{
@@ -380,7 +380,7 @@ func TestIntroductionRefusesSecondE10OnDifferentGlob_REQ_LNGHZN_S10_T12(t *testi
 	existing.Scope = []string{"[invalid"}
 	state := makeState(existing)
 
-	before := validateState(state, validate.Options{})
+	before := validateState(state)
 	require.True(t, containsError(before, "invalid glob"))
 
 	proposed := []ops.Op{{
@@ -404,7 +404,7 @@ func TestIntroductionRefusesSecondW8OnDifferentTopic_REQ_LNGHZN_S10_T12(t *testi
 	}
 	state := makeState(existing)
 
-	before := validateState(state, validate.Options{})
+	before := validateState(state)
 	require.True(t, containsWarning(before, "conflicting decisions"))
 
 	proposed := []ops.Op{
@@ -448,7 +448,7 @@ func TestIntroductionAllowsReopenOfLegacyDoneIssueMissingRequiredFields_REQ_LNGH
 
 	afterState, perr := decompose.ProjectState(state, proposed)
 	require.NoError(t, perr)
-	after := validateState(afterState, validate.Options{})
+	after := validateState(afterState)
 	assert.True(t, containsError(after, "missing required field"), "arm validate must still surface E6 on the reopened issue")
 }
 
