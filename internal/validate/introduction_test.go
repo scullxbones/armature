@@ -14,9 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Graph introduction is projected by decompose. This file is an external
-// test so it can call that projector without an import cycle.
-
 func makeState(issues ...*materialize.Issue) *materialize.State {
 	s := materialize.NewState()
 	for _, issue := range issues {
