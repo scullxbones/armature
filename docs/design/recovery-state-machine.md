@@ -278,6 +278,6 @@ concurrent `arm claim` turn ordinary transitions into hard errors.
 - **D2 Dogfood Finding:** `2026-06-28T2200Z-claude-workflow-worker-left-task-claimed.md`
 - **Redispatch Starvation Dogfood Finding:** `2026-06-27T2030Z-5207ee28-coordination-recovery-skips-worker-dispatch.md`
 - **Architecture:** `docs/design/architecture.md` (sections 3, 4, 5, 10)
-- **Workflow:** `docs/agents/workflow.md`
+- **Workflow:** `make check` is the publish gate; claim and worktree behavior is in the `arm` command surface
 - **Coordinator Skill:** `.claude/skills/armature-coordinator`
 - **Worker Skill:** `.claude/skills/armature-worker`

@@ -140,7 +140,7 @@ sequence is `docs/design/next-work-sequencing.md`.
 - **Phase 0, truth.** N1 (built #480–#483), then the skills diet. The diet
   depends on N1: reviewer is the attestation engine, and the worker rewrite
   targets the cloud-agent workflow this design assumes. Host settings stay
-  human-owned (`docs/agents/n1-host-settings.md`).
+  human-owned.
 - **Phase 1, speed.** Workstream 4.
 - **Phase 2, reach.** Item 28, the Cursor setup with `arm mcp`, and N3
   scope at claim.
