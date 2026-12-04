@@ -30,13 +30,7 @@ func TestConstitutionT1Exemption_REQ_MCPSTDIO_S1_T1(t *testing.T) {
 	require.Contains(t, text, "closes stdin or signals", "T1 exemption must exit on client close or signal")
 	require.Contains(t, text, "**I1 — Git-native.**", "I1 must stay")
 	require.Contains(t, text, "**N2** — an agent framework.", "N2 must stay")
-
-	agents, err := os.ReadFile(filepath.Join(repoRoot, "AGENTS.md"))
-	require.NoError(t, err)
-	agentsText := string(agents)
-	require.Contains(t, agentsText, "**Version:** 2", "AGENTS.md must name constitution version 2")
-	require.Contains(t, agentsText, "arm mcp", "AGENTS.md must name the arm mcp exemption")
-	require.Contains(t, agentsText, "ADR 0024", "AGENTS.md must cite ADR 0024")
+	// CONSTITUTION.md is the pinned source. AGENTS.md is standing prompt text and is not a second copy.
 
 	adr, err := os.ReadFile(filepath.Join(repoRoot, "docs/adr/0024-arm-mcp-stdio-session-is-not-t1.md"))
 	require.NoError(t, err)
