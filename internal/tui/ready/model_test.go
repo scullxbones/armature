@@ -197,9 +197,3 @@ func TestView_SelectedItemHasCursor(t *testing.T) {
 	}
 	assert.True(t, found, "selected item should have > cursor")
 }
-
-func TestClaimMsg(t *testing.T) {
-	t.Parallel()
-	msg := readytui.ClaimMsg{IssueID: "E5-S2-T3"}
-	assert.Equal(t, "E5-S2-T3", msg.IssueID)
-}

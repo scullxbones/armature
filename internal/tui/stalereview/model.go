@@ -16,10 +16,6 @@ type ReviewItem struct {
 	CitedIssues   []*materialize.Issue
 }
 
-type ConfirmMsg struct{}
-type FlagMsg struct{}
-type SkipMsg struct{}
-
 type itemDecision int
 
 const (
@@ -70,12 +66,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "q", "ctrl+c":
 			return m, tea.Quit
 		}
-	case ConfirmMsg:
-		return m.setDecision(decisionConfirmed)
-	case FlagMsg:
-		return m.setDecision(decisionFlagged)
-	case SkipMsg:
-		return m.setDecision(decisionSkipped)
 	}
 	return m, nil
 }
