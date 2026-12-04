@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Isolated arm CLI verification helper for this source checkout.
-# Never points --repo at the source tree. Never deletes evidence/.
 set -euo pipefail
 
 # Defined first: state_dir below runs at load time and calls die, so a later
@@ -13,9 +11,6 @@ die() {
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SKILL_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 SOURCE_ROOT=$(git -C "$SKILL_DIR" rev-parse --show-toplevel)
-# Not an override: launch always rebuilds and drives <source>/bin/arm, and the
-# verification doctor fails if ARM_BIN is anything else. An inherited value is
-# recorded here only so `doctor`/`drive` can report it before launch runs.
 ARM_BIN_INHERITED=${ARM_BIN:-}
 ARM_BIN=${ARM_BIN:-"$SOURCE_ROOT/bin/arm"}
 EVIDENCE_ROOT="$SKILL_DIR/evidence"
@@ -55,16 +50,9 @@ parent_is_safe() {
 # account able to pre-create that path could run arbitrary code as this user.
 state_dir() {
   local base
-  # XDG_RUNTIME_DIR gets the same parent test as the fallback: existing is not
-  # the same as safe, and a shared non-sticky value here would leave the leaf
-  # swappable exactly as an unsafe TMPDIR would.
   if [ -n "${XDG_RUNTIME_DIR:-}" ] && parent_is_safe "$XDG_RUNTIME_DIR"; then
     base="$XDG_RUNTIME_DIR/arm-verify"
   else
-    # The leaf's own 0700 mode does not stop another user from RENAMING it when
-    # the parent is a shared non-sticky directory, which would let them swap a
-    # directory in around our later checks. Require a parent we own or one with
-    # the sticky bit (as /tmp has), and fall back to /tmp when TMPDIR fails that.
     local parent="${TMPDIR:-/tmp}"
     if ! parent_is_safe "$parent"; then
       parent=/tmp
@@ -125,7 +113,6 @@ assert_safe_to_source() {
 }
 
 abs_path() {
-  # realpath and readlink -f are not guaranteed on every supported checkout.
   local p=$1 dir base
   if [ -d "$p" ]; then
     (CDPATH= cd -P -- "$p" && pwd)
@@ -184,8 +171,6 @@ load_run() {
 }
 
 assert_no_live_run() {
-  # Refuse to overwrite a pointer whose target repo still exists: that run's
-  # later doctor/drive/cleanup would otherwise follow this pointer instead.
   [ -f "$CURRENT_RUN_FILE" ] || return 0
   local env_file live marker_pid
   env_file=$(cat "$CURRENT_RUN_FILE")
@@ -219,7 +204,6 @@ Wait for it to finish, or set ARM_VERIFY_CURRENT=<other path> for a parallel ses
 Run 'arm-verify.sh cleanup' first, or set ARM_VERIFY_CURRENT=<other path> to launch a parallel session."
     fi
   fi
-  # Stale pointer (target already gone): safe to replace.
   rm -f "$CURRENT_RUN_FILE"
 }
 
@@ -228,9 +212,6 @@ POINTER_LOCK="$CURRENT_RUN_FILE.lock"
 POINTER_LOCK_DEPTH=0
 
 pointer_force_release() {
-  # Used by the failure paths: drop the lock if this process owns it, whatever
-  # the nesting depth. Without this, a failure inside the critical section would
-  # leave the lock behind for every later run.
   POINTER_LOCK_DEPTH=0
   local owner
   owner=$(readlink "$POINTER_LOCK" 2>/dev/null || printf '')
@@ -381,7 +362,6 @@ EOF
 }
 
 capture() {
-  # capture <label> <cmd...>  — records command, exit, stdout, stderr under EVIDENCE_DIR
   local label=$1
   shift
   local dir="$EVIDENCE_DIR/$label"
@@ -544,9 +524,6 @@ cmd_doctor() {
       fail=1
       ;;
   esac
-  # Ask git, not the filesystem: a leftover but corrupt .git would otherwise
-  # PASS here and let the product doctor's nonzero exit be excused as
-  # "expected before bootstrap", certifying an undrivable instance.
   if ! git -C "$target" rev-parse --show-toplevel \
     >"$EVIDENCE_DIR/doctor/target-toplevel.txt" \
     2>"$EVIDENCE_DIR/doctor/target-toplevel.stderr.txt"; then
@@ -556,7 +533,6 @@ cmd_doctor() {
     printf 'PASS: target is a git repo (toplevel=%s)\n' "$(cat "$EVIDENCE_DIR/doctor/target-toplevel.txt")" >>"$report"
   fi
 
-  # Product health check: distinct from this verification doctor.
   set +e
   "$ARM_BIN" --repo "$TARGET_REPO" --format agent --non-interactive doctor \
     >"$EVIDENCE_DIR/doctor/product-doctor.stdout.txt" \
@@ -648,7 +624,6 @@ cmd_drive() {
 }
 
 drive_bootstrap() {
-  # Launch left an unbootstrapped git repo. Drive bootstrap itself.
   capture drive/01-bootstrap-before-git-worktree git -C "$TARGET_REPO" worktree list || true
   capture drive/02-bootstrap arm bootstrap
   assert_exit_0 drive/02-bootstrap
@@ -685,7 +660,6 @@ drive_bootstrap() {
   jq_assert "$first" \
     'any(.harness_setup[]; .platform == "claude" and .artifact == "plugin_metadata" and .status == "ok" and .action == "install")' \
     "bootstrap did not install claude plugin metadata"
-  # Hooks are documented as skipped without --with-hooks, which this drive omits.
   jq_assert "$first" \
     'any(.harness_setup[]; .artifact == "harness_hook_config" and .status == "skipped" and .action == "skip")' \
     "bootstrap did not report harness_hook_config as skipped/skip"
@@ -693,9 +667,6 @@ drive_bootstrap() {
   ls "$TARGET_REPO/.claude/skills/" >/dev/null 2>&1 || die ".claude/skills is unreadable"
   [ -n "$(ls -A "$TARGET_REPO/.claude/skills")" ] || die ".claude/skills was deployed empty"
   [ -d "$TARGET_REPO/.claude/plugins/armature" ] || die ".claude/plugins/armature was not deployed"
-  # An empty plugin directory would satisfy a directory-only check while leaving
-  # the harness unusable, so require the metadata file itself to be valid JSON
-  # naming the plugin.
   [ -f "$TARGET_REPO/.claude/plugins/armature/plugin.json" ] ||
     die ".claude/plugins/armature/plugin.json was not deployed"
   jq_assert "$TARGET_REPO/.claude/plugins/armature/plugin.json" \
@@ -711,9 +682,6 @@ drive_bootstrap() {
     'type == "object" and (.default_ttl | type) == "number"' \
     "config.json committed on _armature is not a decodable config object"
 
-  # Parse the captured git evidence rather than merely recording it: a plain
-  # .armature directory, a wrong branch binding, or a missing ops-worktree
-  # config must each fail the git-native bootstrap proof.
   local want_ops ops_line ops_cfg ops_cfg_abs
   want_ops=$(abs_path "$TARGET_REPO")/.armature
   ops_line=$(awk -v want="$want_ops" '$1 == want { print; exit }' "$EVIDENCE_DIR/drive/04-git-worktree/stdout.txt")
@@ -724,15 +692,11 @@ drive_bootstrap() {
   esac
   ops_cfg=$(awk '$1 == "armature.ops-worktree-path" { print $2; exit }' "$EVIDENCE_DIR/drive/05-git-config/stdout.txt")
   [ -n "$ops_cfg" ] || die "git config armature.ops-worktree-path is unset (see drive/05-git-config)"
-  # Resolve and require equality with the registered worktree: a suffix match
-  # would accept any other path that merely ends in .armature.
   case "$ops_cfg" in
     /*) ops_cfg_abs=$(abs_path "$ops_cfg" 2>/dev/null || printf '%s' "$ops_cfg") ;;
     *) ops_cfg_abs=$(abs_path "$TARGET_REPO/$ops_cfg" 2>/dev/null || printf '%s' "$ops_cfg") ;;
   esac
   [ "$ops_cfg_abs" = "$want_ops" ] || die "armature.ops-worktree-path is $ops_cfg (resolved $ops_cfg_abs), expected $want_ops"
-  # features/bootstrap.md maps worker-identity creation as a bootstrap side
-  # effect, so a bootstrap that stopped writing it must fail here.
   local first_worker boot_worker
   first_worker=$(tr -d '\r' <"$EVIDENCE_DIR/drive/02b-worker-id/stdout.txt")
   assert_uuid "$first_worker" "the worker id written by the first bootstrap"
@@ -781,9 +745,6 @@ drive_worker_init() {
   [ "$cfg" = "$cfg_before" ] ||
     die "worker-init --check changed armature.worker-id: $cfg_before -> ${cfg:-unset}"
   [ -n "$cfg" ] || die "worker-init did not write armature.worker-id"
-  # The documented contract is exactly `Worker ID: <uuid>`; a substring check
-  # would accept malformed output such as `created <uuid>`, and the exact checks
-  # below only cover the separate --check branch.
   [ "$created" = "Worker ID: $cfg_before" ] ||
     die "worker-init did not print 'Worker ID: $cfg_before': $created"
   case "$after" in
@@ -826,18 +787,11 @@ drive_create_list() {
   assert_exit_0 drive/03-show
   capture drive/04-show-fields "$ARM_BIN" --repo "$TARGET_REPO" show --issue TASK-VERIFY-CREATE --field status,title,type
   assert_exit_0 drive/04-show-fields
-  # Exit 0 alone would accept empty, reordered or wrong values; --field is its
-  # own output path, so assert the projection itself.
   local fields_out want_fields
   fields_out=$(tr -d '\r' <"$EVIDENCE_DIR/drive/04-show-fields/stdout.txt")
   want_fields=$(printf 'open\nVerification create+list\ntask')
   [ "$fields_out" = "$want_fields" ] ||
     die "show --field status,title,type projected unexpected values (see $EVIDENCE_DIR/drive/04-show-fields/stdout.txt)"
-  # Materialized proof of draft-at-birth. `arm show` does not project
-  # provenance.confidence (its keys are id/type/status/title/scope/
-  # definition_of_done/acceptance), so assert the consequence instead: a draft
-  # issue must not reach the ready queue. A create corrupted to `verified` on
-  # replay would surface here even though both log assertions passed.
   capture drive/04b-ready arm ready
   assert_exit_0 drive/04b-ready
   jq_assert "$EVIDENCE_DIR/drive/04b-ready/stdout.txt" \
@@ -853,14 +807,9 @@ drive_create_list() {
   capture drive/08-worker-id git -C "$TARGET_REPO" config --get armature.worker-id
   jq_assert "$EVIDENCE_DIR/drive/01-create/stdout.txt" \
     '. == {"id": "TASK-VERIFY-CREATE", "status": "created"}' "create did not return the expected object"
-  # Assert the list projection itself, not just presence of the id: list is its
-  # own output path and the structured show assertion cannot certify it.
   jq_assert "$EVIDENCE_DIR/drive/02-list/stdout.txt" \
     '.count == (.issues | length) and any(.issues[]; .id == "TASK-VERIFY-CREATE" and .status == "open" and .type == "task" and .title == "Verification create+list") and all(.issues[]; .id != "TASK-VERIFY-BARE")' \
     "list envelope has no TASK-VERIFY-CREATE row with the expected status/type/title, or it kept the refused id"
-  # The E6 fields matter as much as the identity ones: a task materialized
-  # without scope, definition_of_done or acceptance fails validation and cannot
-  # enter the ready flow, and nothing else in this drive would notice.
   jq_assert "$EVIDENCE_DIR/drive/03-show/stdout.txt" \
     '.count == 1 and .issues[0].id == "TASK-VERIFY-CREATE" and .issues[0].status == "open" and .issues[0].title == "Verification create+list"
      and .issues[0].type == "task" and .issues[0].scope == ["verify-create.txt"]
@@ -928,15 +877,9 @@ drive_doctor() {
   jq_assert "$EVIDENCE_DIR/drive/01-doctor/stdout.txt" \
     ".count == 14 and [.checks[].check] == $live_checks" \
     "doctor checks are not D1-D14 in Run order"
-  # features/doctor.md maps --strict as "warnings become failing", so prove both
-  # halves: the default run reports the warning and still exits 0, the strict run
-  # over the same state exits nonzero.
   jq_assert "$EVIDENCE_DIR/drive/01-doctor/stdout.txt" \
     'any(.checks[]; .check == "D6" and .severity == "warning")' \
     "default doctor did not report the seeded uncited-issue warning as D6"
-  # A bare nonzero exit would also be satisfied by an unknown flag or a crash,
-  # so require the strict run to still be a full D1-D14 report carrying the
-  # seeded warning, plus the documented promotion diagnostic.
   assert_exit_nonzero drive/02-doctor-strict
   jq_assert "$EVIDENCE_DIR/drive/02-doctor-strict/stdout.txt" \
     ".count == 14 and [.checks[].check] == $live_checks" \
@@ -962,9 +905,6 @@ drive_ready_claim() {
   printf '# verify source\n' >"$TARGET_REPO/README.md"
   printf 'package ready\n' >"$TARGET_REPO/ready.go"
   git -C "$TARGET_REPO" add README.md ready.go
-  # Captured, not bare: bootstrap still installs post-commit, so this commit
-  # can print a push-ops failure envelope when there is no origin. That would
-  # otherwise escape to the operator's terminal with no evidence trail.
   # Hooks invoke bare `arm`; launch only builds $SOURCE_ROOT/bin/arm and never
   # puts that directory on PATH. Without it, command-not-found is suppressed
   # (commit still exits 0, empty evidence) or an older installed arm is used.
@@ -1046,8 +986,6 @@ drive_ready_claim() {
   ls "$TARGET_REPO/.armature/ops/" >"$EVIDENCE_DIR/drive/11-ops/listing.txt" 2>&1 || true
   assert_exit_0 drive/08-worktree-list
   assert_exit_0 drive/09-git-worktree
-  # Assert the ready projection itself: claim reads materialized state, so a
-  # corrupt agent-facing ready entry would otherwise go uncaught.
   jq_assert "$EVIDENCE_DIR/drive/05-ready/stdout.txt" \
     '(.expired_claims | type == "array") and any(.issues[]; .id == "TASK-VERIFY-READY" and .type == "task" and .title == "Verification ready+claim" and .scope == ["ready.go"])' \
     "ready envelope has no TASK-VERIFY-READY issue with the expected type/title/scope"
@@ -1057,8 +995,6 @@ drive_ready_claim() {
   jq_assert "$EVIDENCE_DIR/drive/06-claim/stdout.txt" \
     '.issue == "TASK-VERIFY-READY" and has("claimed_by") and .ttl == 60' \
     "claim did not report the issue, claimant and ttl=60"
-  # has("claimed_by") alone would accept an empty or wrong claimant, so tie the
-  # attribution to this repo's registered worker.
   assert_exit_0 drive/12-worker-id
   local worker_id claimed_by worker_id_before
   worker_id=$(tr -d '\r' <"$EVIDENCE_DIR/drive/12-worker-id/stdout.txt")
@@ -1081,8 +1017,6 @@ drive_ready_claim() {
     "materialized issue is not attributed to the configured worker $worker_id"
   [ -d "$TARGET_REPO/.worktrees/TASK-VERIFY-READY" ] || die "managed worktree directory missing"
 
-  # Inspect the captured inventories: a worktree on the wrong branch or with
-  # no armature binding would otherwise pass every assertion above.
   jq_assert "$EVIDENCE_DIR/drive/08-worktree-list/stdout.txt" \
     'any(.bound[]?; . == "TASK-VERIFY-READY")' "arm worktree list does not report TASK-VERIFY-READY as bound"
   local wt_line
@@ -1094,8 +1028,6 @@ drive_ready_claim() {
     *) die "claimed worktree is not on task/TASK-VERIFY-READY: $wt_line" ;;
   esac
 
-  # Proof 6 from features/ready-claim.md: the claim must be durably appended to
-  # the ops log, not merely reflected in command output and materialized state.
   [ -f "$EVIDENCE_DIR/drive/11-ops/ops.log" ] || die "no ops log captured under drive/11-ops"
   # I3 -- each worker writes exclusively to its own log file -- so it is not
   # enough that SOME log carries the claim: assert it in the claiming worker's
@@ -1117,7 +1049,6 @@ drive_ready_claim() {
 }
 
 jq_assert_args() {
-  # jq_assert_args <file> <message> -- <jq args and filter>
   local file=$1 message=$2
   shift 2
   [ "${1:-}" = "--" ] || die "jq_assert_args: expected -- before jq args"
@@ -1194,7 +1125,6 @@ cmd_cleanup() {
   fi
 
   if [ -d "$TARGET_REPO" ]; then
-    # Remove extra worktrees first, then the repo directory (includes .armature).
     while IFS= read -r wt; do
       [ -n "$wt" ] || continue
       [ "$wt" = "$target" ] && continue
@@ -1236,9 +1166,6 @@ cleanup_on_exit() {
 
 cmd_run() {
   local feature=${1:-create-list}
-  # load_run prefers ARM_VERIFY_RUN_ENV, so with it set the launch below would
-  # create one target while doctor/drive/cleanup operated on another -- cleanup
-  # tearing down the override's run and orphaning the one just created.
   if [ -n "${ARM_VERIFY_RUN_ENV:-}" ]; then
     die "ARM_VERIFY_RUN_ENV is set; 'run' creates its own run and would then operate on the override.
 Use the separate launch/doctor/drive/cleanup commands with that variable, or unset it."
