@@ -19,6 +19,13 @@ path_owner_uid() {
   stat -c %u "$1" 2>/dev/null || stat -f %u "$1" 2>/dev/null || printf ''
 }
 
+group_or_other_writable() {
+  case "$1" in
+    ?????w???? | ????????w?) return 0 ;;
+  esac
+  return 1
+}
+
 parent_is_safe() {
   local p=$1 perms
   if [ -L "$p" ]; then
@@ -39,9 +46,9 @@ parent_is_safe() {
   # can write is a parent in which others can rename our leaf away.
   [ -O "$p" ] || return 1
   perms=$(ls -ld "$p" | cut -c1-10)
-  case "$perms" in
-    ?????w???? | ????????w?) return 1 ;;
-  esac
+  if group_or_other_writable "$perms"; then
+    return 1
+  fi
   return 0
 }
 
@@ -76,9 +83,9 @@ state_dir() {
   [ -O "$base" ] || die "state directory $base is not owned by this user; refusing to use it"
   local perms
   perms=$(ls -ld "$base" | cut -c1-10)
-  case "$perms" in
-    ?????w???? | ????????w?) die "state directory $base is group- or world-writable ($perms); refusing to use it" ;;
-  esac
+  if group_or_other_writable "$perms"; then
+    die "state directory $base is group- or world-writable ($perms); refusing to use it"
+  fi
   printf '%s\n' "$base"
 }
 
@@ -104,12 +111,10 @@ assert_safe_to_source() {
   fi
   [ -f "$f" ] || die "run env is not a regular file: $f"
   [ -O "$f" ] || die "run env is not owned by this user, refusing to source it: $f"
-  # ls -ld columns: 1 type, 2-4 user, 5-7 group, 8-10 other. Group write is
-  # column 6, other write is column 9.
   perms=$(ls -ld "$f" | cut -c1-10)
-  case "$perms" in
-    ?????w???? | ????????w?) die "run env is group- or world-writable, refusing to source it: $f ($perms)" ;;
-  esac
+  if group_or_other_writable "$perms"; then
+    die "run env is group- or world-writable, refusing to source it: $f ($perms)"
+  fi
 }
 
 abs_path() {
@@ -124,13 +129,13 @@ abs_path() {
 }
 
 jq_assert() {
-  # jq_assert <file> <filter> <message>  — single JSON document
-  jq -e "$2" "$1" >/dev/null 2>&1 || die "$3 (see $1)"
+  local file=$1 filter=$2 message=$3
+  jq -e "$filter" "$file" >/dev/null 2>&1 || die "$message (see $file)"
 }
 
 jq_assert_slurp() {
-  # jq_assert_slurp <file> <filter> <message>  — JSONL, slurped into an array
-  jq -se "$2" "$1" >/dev/null 2>&1 || die "$3 (see $1)"
+  local file=$1 filter=$2 message=$3
+  jq -se "$filter" "$file" >/dev/null 2>&1 || die "$message (see $file)"
 }
 
 usage() {
@@ -587,13 +592,11 @@ assert_exit_0() {
 }
 
 assert_uuid() {
-  # Canonical 8-4-4-4-12 hex grammar. An alphabet-plus-length check accepts
-  # nonsense like 36 hyphens, which would let an identity regression pass.
   local v=$1 label=$2
-  case "$v" in
-    [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]-[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]-[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]-[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]-[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
-    *) die "$label is not a canonical UUID: '$v'" ;;
-  esac
+  if [[ "$v" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+    return 0
+  fi
+  die "$label is not a canonical UUID: '$v'"
 }
 
 assert_exit_nonzero() {
