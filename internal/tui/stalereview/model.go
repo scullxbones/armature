@@ -54,18 +54,19 @@ func (m Model) Items() []ReviewItem       { return m.items }
 func (m Model) Init() tea.Cmd { return nil }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		switch msg.String() {
-		case "enter", "y":
-			return m.setDecision(decisionConfirmed)
-		case "f":
-			return m.setDecision(decisionFlagged)
-		case "s":
-			return m.setDecision(decisionSkipped)
-		case "q", "ctrl+c":
-			return m, tea.Quit
-		}
+	key, ok := msg.(tea.KeyMsg)
+	if !ok {
+		return m, nil
+	}
+	switch key.String() {
+	case "enter", "y":
+		return m.setDecision(decisionConfirmed)
+	case "f":
+		return m.setDecision(decisionFlagged)
+	case "s":
+		return m.setDecision(decisionSkipped)
+	case "q", "ctrl+c":
+		return m, tea.Quit
 	}
 	return m, nil
 }
