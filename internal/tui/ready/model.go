@@ -10,9 +10,6 @@ import (
 	"github.com/scullxbones/armature/internal/tui"
 )
 
-// ClaimMsg is sent when the user selects a task to claim.
-type ClaimMsg struct{ IssueID string }
-
 type Model struct {
 	entries  []ready.ReadyEntry
 	cursor   int

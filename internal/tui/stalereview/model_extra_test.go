@@ -48,28 +48,6 @@ func TestInit_ReturnsNil(t *testing.T) {
 	assert.Nil(t, m.Init())
 }
 
-func TestUpdate_FlagMsg(t *testing.T) {
-	t.Parallel()
-	m := stalereview.New(makeItems(), "w1")
-	m2, _ := m.Update(stalereview.FlagMsg{})
-	updated, ok := m2.(stalereview.Model)
-	if !ok {
-		t.Fatalf("Update returned %T, want stalereview.Model", m2)
-	}
-	assert.Equal(t, 0, updated.ConfirmedCount())
-}
-
-func TestUpdate_SkipMsg(t *testing.T) {
-	t.Parallel()
-	m := stalereview.New(makeItems(), "w1")
-	m2, _ := m.Update(stalereview.SkipMsg{})
-	updated, ok := m2.(stalereview.Model)
-	if !ok {
-		t.Fatalf("Update returned %T, want stalereview.Model", m2)
-	}
-	assert.Equal(t, 0, updated.ConfirmedCount())
-}
-
 func TestUpdate_QuitKey(t *testing.T) {
 	t.Parallel()
 	m := stalereview.New(makeItems(), "w1")
@@ -80,13 +58,25 @@ func TestUpdate_QuitKey(t *testing.T) {
 func TestUpdate_FlagKey(t *testing.T) {
 	t.Parallel()
 	m := stalereview.New(makeItems(), "w1")
-	_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")})
+	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")})
+	updated, ok := m2.(stalereview.Model)
+	if !ok {
+		t.Fatalf("Update returned %T, want stalereview.Model", m2)
+	}
+	assert.Equal(t, 0, updated.ConfirmedCount())
+	assert.Contains(t, updated.View(), "arch")
 }
 
 func TestUpdate_SkipKey(t *testing.T) {
 	t.Parallel()
 	m := stalereview.New(makeItems(), "w1")
-	_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
+	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
+	updated, ok := m2.(stalereview.Model)
+	if !ok {
+		t.Fatalf("Update returned %T, want stalereview.Model", m2)
+	}
+	assert.Equal(t, 0, updated.ConfirmedCount())
+	assert.Contains(t, updated.View(), "arch")
 }
 
 func TestView_ContainsSourceID(t *testing.T) {
@@ -109,6 +99,6 @@ func TestAllDecided_Quits(t *testing.T) {
 		{SourceID: "s1", CitedIssues: []*materialize.Issue{{ID: "T1"}}},
 	}
 	m := stalereview.New(items, "w1")
-	_, cmd := m.Update(stalereview.ConfirmMsg{})
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	assert.NotNil(t, cmd)
 }
