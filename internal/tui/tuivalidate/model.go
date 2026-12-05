@@ -12,7 +12,7 @@ import (
 	"github.com/scullxbones/armature/internal/validate"
 )
 
-type Model struct {
+type model struct {
 	state   *materialize.State
 	results validate.Result
 	width   int
@@ -20,40 +20,40 @@ type Model struct {
 	now     clock.Clock
 }
 
-func New() *Model {
+func New() tui.Screen {
 	return NewWithClock(clock.System)
 }
 
-func NewWithClock(now clock.Clock) *Model {
+func NewWithClock(now clock.Clock) tui.Screen {
 	if now == nil {
 		now = clock.System
 	}
-	return &Model{now: now}
+	return &model{now: now}
 }
 
-func (m *Model) Init() tea.Cmd { return nil }
+func (m *model) Init() tea.Cmd { return nil }
 
-func (m *Model) SetSize(width, height int) {
+func (m *model) SetSize(width, height int) {
 	m.width = width
 	m.height = height
 }
 
-func (m *Model) SetState(state *materialize.State) {
+func (m *model) SetState(state *materialize.State) {
 	m.state = state
 	if state != nil {
 		m.results = validate.Validate(decompose.IssueFacts(state.Issues, m.now()), validate.Options{Now: m.now()})
 	}
 }
 
-func (m *Model) HelpBar() string {
+func (m *model) HelpBar() string {
 	return tui.Muted().Render("q quit  ? help")
 }
 
-func (m *Model) Update(msg tea.Msg) (tui.Screen, tea.Cmd) {
+func (m *model) Update(msg tea.Msg) (tui.Screen, tea.Cmd) {
 	return m, nil
 }
 
-func (m *Model) View() string {
+func (m *model) View() string {
 	if m.state == nil {
 		return "No state available."
 	}

@@ -131,25 +131,6 @@ func TestBlockedNodeShowsXGlyph(t *testing.T) {
 	}
 }
 
-func TestFilterHidesNonMatchingNodes(t *testing.T) {
-	t.Parallel()
-	m := dagtree.New()
-	m.SetSize(120, 40)
-	m.SetState(makeState(
-		&materialize.Issue{ID: "E1", Type: "epic", Status: "open", Title: "Epic"},
-		&materialize.Issue{ID: "E1-S1", Type: "story", Status: "open", Title: "visible", Parent: "E1"},
-		&materialize.Issue{ID: "E1-S2", Type: "story", Status: "open", Title: "hidden", Parent: "E1"},
-	))
-	m = m.WithFilter("visible")
-	v := m.View()
-	if strings.Contains(v, "hidden") {
-		t.Errorf("filter should hide non-matching nodes; got:\n%s", v)
-	}
-	if !strings.Contains(v, "E1") {
-		t.Errorf("filter should keep ancestors visible; got:\n%s", v)
-	}
-}
-
 func TestHelpBarContainsKeyHints(t *testing.T) {
 	t.Parallel()
 	m := dagtree.New()

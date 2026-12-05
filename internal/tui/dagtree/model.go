@@ -18,7 +18,7 @@ type visibleNode struct {
 	isLast bool
 }
 
-type Model struct {
+type model struct {
 	state        *materialize.State
 	visible      []visibleNode
 	expanded     map[string]bool
@@ -30,36 +30,36 @@ type Model struct {
 	detail       issueDetail
 }
 
-func New() *Model {
-	return &Model{
+func New() tui.Screen {
+	return &model{
 		expanded: make(map[string]bool),
 	}
 }
 
-func (m *Model) Init() tea.Cmd { return nil }
+func (m *model) Init() tea.Cmd { return nil }
 
-func (m *Model) SetSize(width, height int) {
+func (m *model) SetSize(width, height int) {
 	m.width = width
 	m.height = height
 	m.detail = m.detail.setSize(width, height)
 }
 
-func (m *Model) SetState(state *materialize.State) {
+func (m *model) SetState(state *materialize.State) {
 	m.state = state
 	m.rebuild()
 }
 
-func (m *Model) WithFilter(q string) *Model {
+func (m *model) withFilter(q string) *model {
 	m.filter = q
 	m.rebuild()
 	return m
 }
 
-func (m *Model) HelpBar() string {
+func (m *model) HelpBar() string {
 	return tui.Muted().Render("j/k move  h/l collapse/expand  enter detail  / filter  q quit  ? help")
 }
 
-func (m *Model) Update(msg tea.Msg) (tui.Screen, tea.Cmd) {
+func (m *model) Update(msg tea.Msg) (tui.Screen, tea.Cmd) {
 	if m.detail.isOpen() {
 		newDetail, cmd := m.detail.update(msg)
 		m.detail = newDetail
@@ -99,7 +99,7 @@ func (m *Model) Update(msg tea.Msg) (tui.Screen, tea.Cmd) {
 	return m, nil
 }
 
-func (m *Model) View() string {
+func (m *model) View() string {
 	if m.state == nil {
 		return "No state available."
 	}
@@ -126,7 +126,7 @@ func (m *Model) View() string {
 	return tree
 }
 
-func (m *Model) clampScroll() {
+func (m *model) clampScroll() {
 	if m.height <= 0 {
 		return
 	}
@@ -138,7 +138,7 @@ func (m *Model) clampScroll() {
 	}
 }
 
-func (m *Model) renderNode(idx int) string {
+func (m *model) renderNode(idx int) string {
 	node := m.visible[idx]
 	issue := node.issue
 
@@ -163,12 +163,12 @@ func (m *Model) renderNode(idx int) string {
 	return row
 }
 
-func (m *Model) renderWithOverlay(tree string) string {
+func (m *model) renderWithOverlay(tree string) string {
 	overlay := m.detail.view()
 	return tree + "\n" + overlay
 }
 
-func (m *Model) rebuild() {
+func (m *model) rebuild() {
 	if m.state == nil {
 		m.visible = nil
 		return
@@ -191,7 +191,7 @@ func (m *Model) rebuild() {
 	}
 }
 
-func (m *Model) walk(issue *materialize.Issue, depth int, isLast bool) {
+func (m *model) walk(issue *materialize.Issue, depth int, isLast bool) {
 	if m.filter != "" && !matchesFilter(issue, m.filter) && !m.hasMatchingDescendant(issue, m.filter) {
 		return
 	}
@@ -214,7 +214,7 @@ func (m *Model) walk(issue *materialize.Issue, depth int, isLast bool) {
 	}
 }
 
-func (m *Model) hasMatchingDescendant(issue *materialize.Issue, filter string) bool {
+func (m *model) hasMatchingDescendant(issue *materialize.Issue, filter string) bool {
 	for _, child := range m.state.Issues {
 		if child.Parent == issue.ID {
 			if matchesFilter(child, filter) || m.hasMatchingDescendant(child, filter) {

@@ -1954,16 +1954,8 @@
       ]
     },
     "internal/tui/dagtree": {
-      "count": 9,
+      "count": 1,
       "names": [
-        "Model",
-        "Model.HelpBar",
-        "Model.Init",
-        "Model.SetSize",
-        "Model.SetState",
-        "Model.Update",
-        "Model.View",
-        "Model.WithFilter",
         "New"
       ]
     },
@@ -1983,15 +1975,8 @@
       ]
     },
     "internal/tui/sources": {
-      "count": 8,
+      "count": 1,
       "names": [
-        "Model",
-        "Model.HelpBar",
-        "Model.Init",
-        "Model.SetSize",
-        "Model.SetState",
-        "Model.Update",
-        "Model.View",
         "New"
       ]
     },
@@ -2017,33 +2002,16 @@
       ]
     },
     "internal/tui/tuivalidate": {
-      "count": 9,
+      "count": 2,
       "names": [
-        "Model",
-        "Model.HelpBar",
-        "Model.Init",
-        "Model.SetSize",
-        "Model.SetState",
-        "Model.Update",
-        "Model.View",
         "New",
         "NewWithClock"
       ]
     },
     "internal/tui/workers": {
-      "count": 11,
+      "count": 1,
       "names": [
-        "Model",
-        "Model.HelpBar",
-        "Model.Init",
-        "Model.SetSize",
-        "Model.SetState",
-        "Model.Update",
-        "Model.View",
-        "New",
-        "WorkerInfo",
-        "WorkerInfo.ID",
-        "WorkerInfo.Issues"
+        "New"
       ]
     },
     "internal/validate": {
