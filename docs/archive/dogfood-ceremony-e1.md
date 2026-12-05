@@ -1,4 +1,4 @@
-> **Superseded by:** No single document. Historical ceremony record; see `docs/agents/dogfood-findings.md` for the current dogfooding process.
+> **Superseded by:** No single document. Historical ceremony record. Raw findings live under `docs/dogfood/findings/raw/`. The capture skill is `.agents/skills/capturing-dogfood-findings`.
 
 # E1 Bootstrap Dogfood Ceremony
 
