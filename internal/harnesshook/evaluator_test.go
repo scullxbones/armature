@@ -70,6 +70,9 @@ func TestEvaluatorBlocksGitCommitWithGlobalOptions(t *testing.T) {
 		"git -C /repo commit -m 'msg'",
 		"git -c user.name=x commit -m 'msg'",
 		"git --no-pager commit -m 'msg'",
+		"sh -c 'git commit -m msg'",
+		"bash -c \"git commit -m msg\"",
+		"/usr/bin/git commit -m msg",
 	} {
 		t.Run(cmd, func(t *testing.T) {
 			t.Parallel()
@@ -82,6 +85,25 @@ func TestEvaluatorBlocksGitCommitWithGlobalOptions(t *testing.T) {
 			require.Equal(t, decisionBlock, decision.Action, "should block: %s", cmd)
 			assert.Contains(t, decision.Message, "Armature owns commits")
 		})
+	}
+}
+
+func TestEvaluatorAllowsShellThatDoesNotCommit(t *testing.T) {
+	t.Parallel()
+	evaluator := newEvaluator(evaluatorConfig{
+		policy: harnesspolicy.IssuePolicy{Scope: []string{"internal/orchestrate/"}},
+	})
+	for _, cmd := range []string{
+		"sh -c 'git status'",
+		"echo git commit",
+	} {
+		decision, err := evaluator.Evaluate(context.Background(), Event{
+			Kind:    EventPreToolUse,
+			Tool:    "Bash",
+			Command: cmd,
+		})
+		require.NoError(t, err)
+		require.Equal(t, decisionAllow, decision.Action, "should allow: %s", cmd)
 	}
 }
 
