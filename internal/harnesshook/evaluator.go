@@ -59,8 +59,25 @@ func (e *defaultEvaluator) evaluateStop() Decision {
 }
 
 func isDirectCommitCommand(command string) bool {
+	return commitCommand(command, 0)
+}
+
+func commitCommand(command string, depth int) bool {
+	if depth > 3 {
+		return false
+	}
 	fields := strings.Fields(command)
-	if len(fields) == 0 || fields[0] != "git" {
+	if len(fields) == 0 {
+		return false
+	}
+	name := fields[0]
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	if (name == "sh" || name == "bash") && len(fields) >= 3 && fields[1] == "-c" {
+		return commitCommand(trimMatchingQuotes(strings.Join(fields[2:], " ")), depth+1)
+	}
+	if name != "git" {
 		return false
 	}
 	flagsTakingArg := map[string]bool{"-C": true, "-c": true, "-f": true}
@@ -77,4 +94,14 @@ func isDirectCommitCommand(command string) bool {
 		}
 	}
 	return false
+}
+
+func trimMatchingQuotes(s string) string {
+	if len(s) >= 2 {
+		a, b := s[0], s[len(s)-1]
+		if (a == '\'' && b == '\'') || (a == '"' && b == '"') {
+			return s[1 : len(s)-1]
+		}
+	}
+	return s
 }
