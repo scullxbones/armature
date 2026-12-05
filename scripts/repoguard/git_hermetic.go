@@ -47,8 +47,8 @@ func checkGitHermetic(root string, allows []allowEntry, stdout, stderr io.Writer
 	}
 
 	var initHits []string
-	gitPkgs := map[string]bool{}
-	isoPkgs := map[string]bool{}
+	gitDirs := map[string]bool{}
+	isoDirs := map[string]bool{}
 
 	for _, pf := range files {
 		fileNums, fileStrs := collectFileConsts(pf.file, pf.imports)
@@ -71,6 +71,12 @@ func checkGitHermetic(root string, allows []allowEntry, stdout, stderr io.Writer
 			case *ast.CallExpr:
 				if gitCallExec(x, pf.imports, fileStrs) {
 					usesGit = true
+				}
+				if s, ok := foldString(x, fileStrs); ok && s == "git" {
+					pos := fset.Position(x.Pos())
+					if !idx.allowed(pf.rel, allowGitHermeticName, pos.Line, "git") {
+						usesGit = true
+					}
 				}
 				if !inGittest && gitCallInit(x, pf.imports, fileStrs) {
 					pos := fset.Position(x.Pos())
@@ -130,12 +136,14 @@ func checkGitHermetic(root string, allows []allowEntry, stdout, stderr io.Writer
 			return true
 		})
 
-		key := pkgKey(pf.rel, pf.pkg)
+		// One directory is one test binary. package foo and package foo_test
+		// share a single TestMain; a second TestMain does not compile.
+		dir := dirOf(pf.rel)
 		if usesGit {
-			gitPkgs[key] = true
+			gitDirs[dir] = true
 		}
 		if isolated {
-			isoPkgs[key] = true
+			isoDirs[dir] = true
 		}
 	}
 
@@ -150,16 +158,16 @@ func checkGitHermetic(root string, allows []allowEntry, stdout, stderr io.Writer
 	}
 
 	var missing []string
-	for key := range gitPkgs {
-		if !isoPkgs[key] {
-			missing = append(missing, key)
+	for dir := range gitDirs {
+		if !isoDirs[dir] {
+			missing = append(missing, dir)
 		}
 	}
 	sort.Strings(missing)
 	if len(missing) > 0 {
-		fmt.Fprintln(stderr, "FAIL: packages exec git in tests without TestMain isolation (gittest.IsolateGit / gittest.Main):")
-		for _, key := range missing {
-			fmt.Fprintln(stderr, key)
+		fmt.Fprintln(stderr, "FAIL: test binaries exec git without TestMain isolation (gittest.IsolateGit / gittest.Main):")
+		for _, dir := range missing {
+			fmt.Fprintln(stderr, dir)
 		}
 		fmt.Fprintln(stderr, "Add a TestMain that calls gittest.Main or gittest.IsolateGit.")
 		failed = true
