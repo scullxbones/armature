@@ -73,6 +73,9 @@ func TestEvaluatorBlocksGitCommitWithGlobalOptions(t *testing.T) {
 		"sh -c 'git commit -m msg'",
 		"bash -c \"git commit -m msg\"",
 		"/usr/bin/git commit -m msg",
+		"sh -c 'echo ok; git commit -m msg'",
+		"sh -c 'echo ok && git commit -m msg'",
+		"bash -c 'git status | git commit -m msg'",
 	} {
 		t.Run(cmd, func(t *testing.T) {
 			t.Parallel()
@@ -95,6 +98,8 @@ func TestEvaluatorAllowsShellThatDoesNotCommit(t *testing.T) {
 	})
 	for _, cmd := range []string{
 		"sh -c 'git status'",
+		"sh -c 'echo git commit'",
+		"sh -c 'git status | head'",
 		"echo git commit",
 	} {
 		decision, err := evaluator.Evaluate(context.Background(), Event{
