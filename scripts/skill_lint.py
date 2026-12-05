@@ -258,15 +258,96 @@ def has_angle_bracket_placeholder(tokens):
     return False
 
 
+def heredoc_words(line):
+    """Return (word, strip_tabs) for each unquoted here-document operator on line."""
+    words = []
+    quote = None
+    i = 0
+    while i < len(line):
+        c = line[i]
+        if quote:
+            if c == quote and (quote == "'" or i == 0 or line[i - 1] != "\\"):
+                quote = None
+            i += 1
+            continue
+        if c in "'\"":
+            quote = c
+            i += 1
+            continue
+        if line.startswith("<<", i):
+            j = i + 2
+            strip_tabs = False
+            if j < len(line) and line[j] == "-":
+                strip_tabs = True
+                j += 1
+            while j < len(line) and line[j] in " \t":
+                j += 1
+            q = None
+            if j < len(line) and line[j] in "'\"":
+                q = line[j]
+                j += 1
+            start = j
+            while j < len(line) and (line[j].isalnum() or line[j] == "_"):
+                j += 1
+            if j > start and (q is None or (j < len(line) and line[j] == q)):
+                words.append((line[start:j], strip_tabs))
+                i = j + (1 if q else 0)
+                continue
+        i += 1
+    return words
+
+
+def strip_heredoc_bodies(text):
+    """Drop here-document payloads. An unclosed operator leaves the line in place."""
+    lines = text.split("\n")
+    out = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        words = heredoc_words(lines[i])
+        if not words:
+            out.append(lines[i])
+            i += 1
+            continue
+        j = i + 1
+        closed = True
+        for word, strip_tabs in words:
+            while j < n:
+                check = lines[j].lstrip("\t") if strip_tabs else lines[j]
+                j += 1
+                if check == word:
+                    break
+            else:
+                closed = False
+                break
+        if not closed:
+            out.append(lines[i])
+            i += 1
+            continue
+        out.append(lines[i])
+        j = i + 1
+        for word, strip_tabs in words:
+            while j < n:
+                body = lines[j]
+                check = body.lstrip("\t") if strip_tabs else body
+                j += 1
+                if check == word:
+                    out.append(body)
+                    break
+        i = j
+    return "\n".join(out)
+
+
 def logical_shell_lines(code_block):
     """Group physical lines into shell lines, joining while a quote stays open.
 
     A line shlex cannot tokenize is returned by itself so the caller can fail
     it. Prose without an `arm` token is not a command and is omitted.
+    Here-document bodies are payload, not commands.
     """
     pending = []
     out = []
-    for line in join_continued_lines(code_block).split("\n"):
+    for line in join_continued_lines(strip_heredoc_bodies(code_block)).split("\n"):
         if pending:
             pending.append(line)
             joined = " ".join(part.strip() for part in pending)
