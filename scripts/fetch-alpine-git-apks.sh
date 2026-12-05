@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
-# Download the closed Alpine v3.22 git .apk set and require the pinned sha256.
-#
 # A deleted filename (Alpine keeps only the latest build on a stable branch)
 # is a hard failure. curl --retry-all-errors is intentionally not used: it
-# retries HTTP 404 and the -f/-s flags hide the URL. Every failed attempt
-# logs the exact URL and HTTP status. Transport failures are retried on that
-# URL. 404, 410, and a checksum mismatch move on to the next base. When
-# ALPINE_APK_BASE_URL is unset, dl-4.alpinelinux.org is the second base.
+# retries HTTP 404 and the -f/-s flags hide the URL.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

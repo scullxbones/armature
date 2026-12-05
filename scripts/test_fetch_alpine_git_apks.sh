@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Prove fetch-alpine-git-apks.sh names the URL and HTTP status, retries
-# transport failures, falls through to the second base, and still fails
-# closed when the pinned bytes are missing.
 set -euo pipefail
 
 REPO_ROOT="${1:-.}"
