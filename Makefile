@@ -101,7 +101,7 @@ check:
 # Full CHECK_JOBS suite without check-commit-subjects. CI's check-git-2-34 leg
 # uses this under PATH git 2.34.0: pull_request checkouts are merge SHAs whose
 # subjects are unscoped, so bare `make check` dies before S12. Partitioned
-# check-job targets do not need origin/main (class rule in quality-gates.md).
+# check-job targets do not need origin/main.
 check-git-floor:
 	@set -e; \
 	for j in $(CHECK_JOBS); do \

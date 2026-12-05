@@ -13,7 +13,7 @@ Thank you for your interest in contributing to Armature! This document explains 
 
 1. Clone the repository
 2. Run `make install` to build and install the `arm` binary to `~/.local/bin/`
-3. Run `arm bootstrap` to initialize the repository and deploy skills (`.agents/skills` is canonical; `.cursor/skills` entries are symlinks)
+3. Run `arm bootstrap` to initialize the repository and deploy skills (`.agents/skills` is canonical)
 4. Run `arm worker-init` once per clone to register your worker identity
 
 ## Development Workflow
@@ -36,7 +36,7 @@ All commits must pass `make check`, which enforces:
 - **Skill validation** — Skills under `internal/skillsembed/skills` and `.agents/skills` must be valid
 - **Build** — The project must compile successfully
 
-See [docs/agents/quality-gates.md](docs/agents/quality-gates.md) for detailed requirements and how to fix common issues.
+`make check` is the publish gate. `make check-fast` is the diff-routed gate for iteration.
 
 ### Running Quality Checks
 
@@ -96,7 +96,7 @@ For security vulnerabilities, please see [SECURITY.md](SECURITY.md) for our resp
 
 If you have questions:
 
-- Check the documentation in `docs/agents/` and `docs/design/`
+- Check `CONSTITUTION.md` and the documentation in `docs/design/`
 - Review existing issues and pull requests
 - Open a discussion issue with your question
 

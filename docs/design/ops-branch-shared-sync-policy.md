@@ -427,7 +427,7 @@ Cite, do not re-argue.
 
 ## 8. Proof plan (when an implementation task exists)
 
-TDD (`docs/agents/quality-gates.md`). No implementation in this sketch.
+TDD. No implementation in this sketch.
 
 ### 8.1 Fake-transport unit tests (`internal/opsync`)
 

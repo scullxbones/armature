@@ -72,7 +72,7 @@ fans the same publish membership into three required jobs — `check-core`,
 entry. CI does not list make targets; it calls `make check-job JOB=<id>`.
 Ubuntu `test-os` does not re-run the unit suite already produced under
 `coverage-check` on pull_request/push; tag releases pass `os-matrix-only`
-and still run Linux `make test-ci` because `check-core` is skipped. See `docs/agents/quality-gates.md`.
+and still run Linux `make test-ci` because `check-core` is skipped.
 
 ### D4 — Gate evidence (config-declared, wrapper-recorded)
 

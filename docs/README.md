@@ -18,16 +18,6 @@ reference only).
 | `use-cases.md` | Users | Current |
 | `validation-codes.md` | Users, agents | Current |
 
-## Agents (`agents/`)
-
-| Doc | Audience | Status |
-|---|---|---|
-| `dogfood-findings.md` | Contributors | Current |
-| `n1-host-settings.md` | Operators | Current — Brian checklist after ADR 0026 N1 (#483); do not flip settings from a PR |
-| `quality-gates.md` | Contributors, agents | Current |
-| `skills.md` | Contributors, agents | Current |
-| `workflow.md` | Contributors, agents | Current |
-
 ## ADRs (`adr/`)
 
 All ADRs are current (append-only decision records; superseding an ADR means
@@ -124,5 +114,5 @@ indexed here; consult the filename date and the linked story/ADR for context.
 
 ## Dogfood (`dogfood/`)
 
-Audience: contributors. Status: current — captured dogfooding session notes,
-see `agents/dogfood-findings.md` for the process.
+Audience: contributors. Status: current — captured dogfooding session notes
+under `dogfood/findings/raw/`. The capture skill is `.agents/skills/capturing-dogfood-findings`.

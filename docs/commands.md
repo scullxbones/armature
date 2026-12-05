@@ -1503,8 +1503,7 @@ Action and scheduled sweep call this verb; they publish `_armature` only
 via `arm push-ops`. On `missing-assessment` or `check-failed`, jidoka arms
 a tree-scoped promotion stop and opens exactly one andon GitHub issue (PR,
 ID, failing step). A repeated failure kind opens a dogfood finding instead
-of a second andon. Host operator settings after N1 lands:
-`docs/agents/n1-host-settings.md` (do not flip settings from a PR).
+of a second andon. Host operator settings after N1 lands stay human-owned (do not flip settings from a PR).
 
 **Flags:**
 - `--pr string`: PR number (required). Digits, `#N`, or a GitHub pull URL.
