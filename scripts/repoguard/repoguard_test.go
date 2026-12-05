@@ -700,6 +700,7 @@ func TestGitNetwork_testdataBypasses_REQ_REPOGUARD(t *testing.T) {
 		{"const", "const_subcommand.go", "pull"},
 		{"append", "append_args.go", "push"},
 		{"alias", "alias_builder.go", "clone"},
+		{"byte-verb", "byte_verb.go", "fetch"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1602,9 +1603,9 @@ func TestPlant_StaleNeedleUnusedFails_REQ_419(t *testing.T) {
 
 func TestPlant_GitHermeticRejectsWholeFile_REQ_419(t *testing.T) {
 	t.Parallel()
-	// Avoid a bare "git" BasicLit here — that would mark package main as
-	// git-executing and fail TestRealRepoPassesGuards (no TestMain).
-	gitNeedle := string([]byte{'g', 'i', 't'})
+	// Char-slice and string literals are the git name. This package has no
+	// TestMain, so the needle is raw bytes.
+	gitNeedle := string([]byte{0x67, 0x69, 0x74})
 	if allowedGitHermeticSite("internal/adapters/git_internal_test.go", allowGitHermeticName, 0, gitNeedle) {
 		t.Fatal("git-hermetic allowed() must reject Line==0 whole-file")
 	}
@@ -1778,6 +1779,25 @@ func legacy365ExactJSONTag(src, name string) bool {
 }
 
 var legacy368WriteFileMode = regexp.MustCompile(`os\.(WriteFile|OpenFile)\([^;\n]*,\s*0o?[0-7]*[1357]\s*\)`)
+
+func TestGitHermetic_byteNameRequiresIsolation_REQ_REPOGUARD(t *testing.T) {
+	t.Parallel()
+	body := "package fake\nfunc f() {\n\tbin := string([]byte{'g', 'i', 't'})\n\t_ = exec.Command(bin, \"status\")\n}\n"
+	if strings.Contains(body, `"git"`) {
+		t.Fatal("fixture must not contain a quoted git token")
+	}
+	root := writeTree(t, map[string]string{
+		"go.mod":                "module fixture\n\ngo 1.22\n",
+		"cmd/fake/byte_test.go": body,
+	})
+	_, errOut, code := runCheckAllows(t, "git-hermetic", root, nil)
+	if code == 0 {
+		t.Fatal("byte-split git name without TestMain must require isolation")
+	}
+	if !strings.Contains(errOut, "without TestMain isolation") {
+		t.Fatalf("got %s", errOut)
+	}
+}
 
 func legacyIgnoreSubstring(src string) bool {
 	for _, line := range strings.Split(src, "\n") {

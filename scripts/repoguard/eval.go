@@ -35,9 +35,49 @@ func foldString(expr ast.Expr, env map[string]string) (string, bool) {
 			return "", false
 		}
 		return left + right, true
+	case *ast.CallExpr:
+		return foldByteString(e)
 	default:
 		return "", false
 	}
+}
+
+// foldByteString folds string([]byte{'g', 'i', 't'}) into "git".
+// A char-by-char conversion is the same constant as a string literal.
+func foldByteString(call *ast.CallExpr) (string, bool) {
+	if len(call.Args) != 1 || call.Ellipsis.IsValid() {
+		return "", false
+	}
+	id, ok := call.Fun.(*ast.Ident)
+	if !ok || id.Name != "string" {
+		return "", false
+	}
+	lit, ok := call.Args[0].(*ast.CompositeLit)
+	if !ok || !isByteSliceType(lit.Type) {
+		return "", false
+	}
+	var b strings.Builder
+	for _, elt := range lit.Elts {
+		bl, ok := elt.(*ast.BasicLit)
+		if !ok || bl.Kind != token.CHAR {
+			return "", false
+		}
+		s, err := strconv.Unquote(bl.Value)
+		if err != nil || len(s) != 1 {
+			return "", false
+		}
+		b.WriteString(s)
+	}
+	return b.String(), true
+}
+
+func isByteSliceType(expr ast.Expr) bool {
+	at, ok := expr.(*ast.ArrayType)
+	if !ok || at.Len != nil {
+		return false
+	}
+	id, ok := at.Elt.(*ast.Ident)
+	return ok && id.Name == "byte"
 }
 
 func evalUint(expr ast.Expr, env map[string]uint64, imports map[string]string) (uint64, bool) {

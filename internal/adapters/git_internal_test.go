@@ -298,9 +298,7 @@ func TestWithEnvironHonorsPATHOverlay_REQ_PARCLI(t *testing.T) {
 		t.Fatalf("empty overlay should copy client without environ, got %#v", cp)
 	}
 
-	// Build the binary name without a bare "git" BasicLit so object-id /
-	// git-hermetic name waivers stay per-site (file+line+needle), not whole-file.
-	bin := string([]byte{'g', 'i', 't'})
+	bin := "git"
 	dir := t.TempDir()
 	testexec.Write(t, filepath.Join(dir, bin), []byte("#!/bin/sh\nexit 1\n"))
 	cmd := base.WithEnviron([]string{"PATH=" + dir}).cmd("status")
@@ -336,7 +334,7 @@ func TestNetworkCmdHonorsTimeout_REQ_TOPTIER_S12_T1G(t *testing.T) {
 	wrapperDir := t.TempDir()
 	// Child sleeper under a process group: Cancel must kill the group, not leave
 	// an orphaned git-remote-http stand-in hanging CombinedOutput.
-	gitWrapper := string([]byte{'g', 'i', 't'})
+	gitWrapper := "git"
 	testexec.Write(t, filepath.Join(wrapperDir, gitWrapper), []byte(`#!/bin/sh
 for a in "$@"; do
   case "$a" in
