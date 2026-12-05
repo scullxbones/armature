@@ -1779,6 +1779,26 @@ func legacy365ExactJSONTag(src, name string) bool {
 
 var legacy368WriteFileMode = regexp.MustCompile(`os\.(WriteFile|OpenFile)\([^;\n]*,\s*0o?[0-7]*[1357]\s*\)`)
 
+func TestClockPurityDocMatchesForbidigo_REQ_QLTYCNTRL_S2(t *testing.T) {
+	t.Parallel()
+	root := repoRoot(t)
+	doc, err := os.ReadFile(filepath.Join(root, "docs/design/quality-controls.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	yml, err := os.ReadFile(filepath.Join(root, ".golangci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(yml, []byte(`^time\.Now$`)) || !bytes.Contains(yml, []byte("use injected clock parameters instead of time.Now()")) {
+		t.Fatal("forbidigo must ban time.Now and name the injected clock")
+	}
+	if bytes.Contains(doc, []byte("internal/decompose/apply.go:160")) ||
+		bytes.Contains(doc, []byte("No lint rule currently bans `time.Now()`")) {
+		t.Fatal("C6 still says time.Now is unbanned in decompose; forbidigo already rejects it. Delete the GAP claim.")
+	}
+}
+
 func legacyIgnoreSubstring(src string) bool {
 	for _, line := range strings.Split(src, "\n") {
 		trim := strings.TrimSpace(line)
