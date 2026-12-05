@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/materialize"
+	"github.com/stretchr/testify/require"
 )
 
 func TestFilterHidesNonMatchingNodes(t *testing.T) {
@@ -21,7 +22,9 @@ func TestFilterHidesNonMatchingNodes(t *testing.T) {
 		state.Issues[issue.ID] = &copied
 	}
 	screen.SetState(state)
-	screen.(*model).withFilter("visible")
+	m, ok := screen.(*model)
+	require.True(t, ok)
+	m.withFilter("visible")
 	v := screen.View()
 	if strings.Contains(v, "hidden") {
 		t.Errorf("filter should hide non-matching nodes; got:\n%s", v)

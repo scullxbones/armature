@@ -49,10 +49,9 @@ func (m *model) SetState(state *materialize.State) {
 	m.rebuild()
 }
 
-func (m *model) withFilter(q string) *model {
+func (m *model) withFilter(q string) {
 	m.filter = q
 	m.rebuild()
-	return m
 }
 
 func (m *model) HelpBar() string {
