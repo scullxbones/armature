@@ -1816,7 +1816,17 @@ func TestClockPurityDocMatchesForbidigo_REQ_QLTYCNTRL_S2(t *testing.T) {
 	if err := forbidigoTimeNowEnabled(yml); err != nil {
 		t.Fatal(err)
 	}
-	disabled := []byte("version: \"2\"\nlinters:\n  default: none\n  enable:\n    - staticcheck\n  settings:\n    forbidigo:\n      forbid:\n        - pattern: '^time\\.Now$'\n          msg: use injected clock parameters instead of time.Now()\n")
+	disabled := []byte(`version: "2"
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    forbidigo:
+      forbid:
+        - pattern: '^time\.Now$'
+          msg: use injected clock parameters instead of time.Now()
+`)
 	if err := forbidigoTimeNowEnabled(disabled); err == nil {
 		t.Fatal("pattern left under settings must not pass when forbidigo is off linters.enable")
 	}
@@ -1826,40 +1836,55 @@ func TestClockPurityDocMatchesForbidigo_REQ_QLTYCNTRL_S2(t *testing.T) {
 	}
 }
 
+func asMap(v any) (map[string]any, bool) {
+	m, ok := v.(map[string]any)
+	return m, ok
+}
+
 func forbidigoTimeNowEnabled(yml []byte) error {
 	var root map[string]any
 	if err := yaml.Unmarshal(yml, &root); err != nil {
 		return err
 	}
-	linters, _ := root["linters"].(map[string]any)
-	if linters == nil {
+	linters, ok := asMap(root["linters"])
+	if !ok {
 		return fmt.Errorf("linters block missing")
 	}
 	if linters["default"] != "none" {
 		return fmt.Errorf("linters.default must stay none so enable is the whole set")
 	}
+	list, ok := linters["enable"].([]any)
+	if !ok {
+		return fmt.Errorf("linters.enable missing")
+	}
 	enabled := false
-	switch list := linters["enable"].(type) {
-	case []any:
-		for _, item := range list {
-			if item == "forbidigo" {
-				enabled = true
-			}
+	for _, item := range list {
+		if item == "forbidigo" {
+			enabled = true
 		}
 	}
 	if !enabled {
 		return fmt.Errorf("forbidigo is not in linters.enable; a leftover pattern does not run under default: none")
 	}
-	settings, _ := linters["settings"].(map[string]any)
-	forbidigo, _ := settings["forbidigo"].(map[string]any)
-	rules, _ := forbidigo["forbid"].([]any)
+	settings, ok := asMap(linters["settings"])
+	if !ok {
+		return fmt.Errorf("linters.settings missing")
+	}
+	forbidigo, ok := asMap(settings["forbidigo"])
+	if !ok {
+		return fmt.Errorf("forbidigo settings missing")
+	}
+	rules, ok := forbidigo["forbid"].([]any)
+	if !ok {
+		return fmt.Errorf("forbidigo.forbid missing")
+	}
 	for _, rule := range rules {
-		item, _ := rule.(map[string]any)
-		if item["pattern"] != `^time\.Now$` {
+		item, ok := asMap(rule)
+		if !ok || item["pattern"] != `^time\.Now$` {
 			continue
 		}
-		msg, _ := item["msg"].(string)
-		if strings.Contains(msg, "use injected clock parameters instead of time.Now()") {
+		msg, ok := item["msg"].(string)
+		if ok && strings.Contains(msg, "use injected clock parameters instead of time.Now()") {
 			return nil
 		}
 	}
