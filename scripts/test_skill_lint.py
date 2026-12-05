@@ -18,6 +18,7 @@ from skill_lint import (  # noqa: E402
     has_angle_bracket_placeholder,
     has_unquoted_bracketed_synopsis,
     is_verify_armature_path,
+    lint_skill_file,
     lint_show_cycle_recovery,
     lint_verify_armature_pinning,
     strip_persistent_prefix,
@@ -123,6 +124,16 @@ class TestTokenizeShellLine(unittest.TestCase):
 
     def test_unterminated_quote_returns_none(self):
         self.assertIsNone(tokenize_shell_line("arm note TASK-01 --msg 'oops"))
+
+    def test_unterminated_quote_in_fence_fails_lint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "SKILL.md"
+            path.write_text("```bash\narm note TASK-01 --msg 'oops\n```\n")
+            errors = lint_skill_file(str(path), {"note"}, {"note": {"--msg"}})
+        self.assertTrue(
+            any("unterminated quoting" in err for err in errors),
+            errors,
+        )
 
 
 class TestPersistentPrefixAndQuotedBrackets(unittest.TestCase):

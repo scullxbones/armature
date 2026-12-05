@@ -142,7 +142,8 @@ def tokenize_shell_line(line):
     """Tokenize a shell line quote-awarely, keeping operators as tokens.
 
     Returns None if the line contains unterminated quoting shlex can't
-    tokenize (rather than raising), so callers can skip it.
+    tokenize (rather than raising). Callers must fail that line. Skipping
+    it green-lights a fence the shell would not run.
     """
     lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
@@ -257,15 +258,48 @@ def has_angle_bracket_placeholder(tokens):
     return False
 
 
+def logical_shell_lines(code_block):
+    """Group physical lines into shell lines, joining while a quote stays open.
+
+    A line shlex cannot tokenize is returned by itself so the caller can fail
+    it. Prose without an `arm` token is not a command and is omitted.
+    """
+    pending = []
+    out = []
+    for line in join_continued_lines(code_block).split("\n"):
+        if pending:
+            pending.append(line)
+            joined = " ".join(part.strip() for part in pending)
+            if tokenize_shell_line(joined) is not None:
+                out.append(joined)
+                pending = []
+            continue
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if tokenize_shell_line(stripped) is not None:
+            out.append(stripped)
+            continue
+        if not re.search(r"\barm\b", stripped):
+            # An apostrophe in prose is not an arm example.
+            continue
+        pending = [stripped]
+    if pending:
+        out.append(" ".join(part.strip() for part in pending))
+    return out
+
+
+def untokenized_shell_lines(code_block):
+    bad = []
+    for line in logical_shell_lines(code_block):
+        if tokenize_shell_line(line) is None:
+            bad.append(line)
+    return bad
+
+
 def extract_arm_commands(code_block):
     commands = []
-    lines = join_continued_lines(code_block).split("\n")
-
-    for line in lines:
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-
+    for line in logical_shell_lines(code_block):
         tokens = tokenize_shell_line(line)
         if tokens is None:
             continue
@@ -706,6 +740,12 @@ def lint_skill_file(skill_file_path, valid_subcommands, valid_flags_cache=None):
     code_blocks = extract_code_blocks(content)
 
     for block_idx, code_block in enumerate(code_blocks):
+        for line in untokenized_shell_lines(code_block):
+            errors.append(
+                f"{skill_file_path}:block{block_idx}: "
+                f"Could not parse command (unterminated quoting) in: {line}"
+            )
+
         commands = extract_arm_commands(code_block)
 
         for cmd_idx, command in enumerate(commands):
