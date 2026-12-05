@@ -125,6 +125,20 @@ class TestTokenizeShellLine(unittest.TestCase):
     def test_unterminated_quote_returns_none(self):
         self.assertIsNone(tokenize_shell_line("arm note TASK-01 --msg 'oops"))
 
+    def test_heredoc_payload_is_not_a_shell_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "SKILL.md"
+            path.write_text(
+                "```bash\n"
+                "cat <<EOF\n"
+                "The arm command's output is shown below.\n"
+                "EOF\n"
+                "arm doctor\n"
+                "```\n"
+            )
+            errors = lint_skill_file(str(path), {"doctor"}, {"doctor": set()})
+        self.assertFalse(any("unterminated quoting" in err for err in errors), errors)
+
     def test_unterminated_quote_in_fence_fails_lint(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "SKILL.md"
