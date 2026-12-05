@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestSourceManifest_omitemptyRawMessageBypass_REQ_REPOGUARD(t *testing.T) {
@@ -1790,13 +1793,57 @@ func TestClockPurityDocMatchesForbidigo_REQ_QLTYCNTRL_S2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(yml, []byte(`^time\.Now$`)) || !bytes.Contains(yml, []byte("use injected clock parameters instead of time.Now()")) {
-		t.Fatal("forbidigo must ban time.Now and name the injected clock")
+	if err := forbidigoTimeNowEnabled(yml); err != nil {
+		t.Fatal(err)
+	}
+	disabled := []byte("version: \"2\"\nlinters:\n  default: none\n  enable:\n    - staticcheck\n  settings:\n    forbidigo:\n      forbid:\n        - pattern: '^time\\.Now$'\n          msg: use injected clock parameters instead of time.Now()\n")
+	if err := forbidigoTimeNowEnabled(disabled); err == nil {
+		t.Fatal("pattern left under settings must not pass when forbidigo is off linters.enable")
 	}
 	if bytes.Contains(doc, []byte("internal/decompose/apply.go:160")) ||
 		bytes.Contains(doc, []byte("No lint rule currently bans `time.Now()`")) {
 		t.Fatal("C6 still says time.Now is unbanned in decompose; forbidigo already rejects it. Delete the GAP claim.")
 	}
+}
+
+func forbidigoTimeNowEnabled(yml []byte) error {
+	var root map[string]any
+	if err := yaml.Unmarshal(yml, &root); err != nil {
+		return err
+	}
+	linters, _ := root["linters"].(map[string]any)
+	if linters == nil {
+		return fmt.Errorf("linters block missing")
+	}
+	if linters["default"] != "none" {
+		return fmt.Errorf("linters.default must stay none so enable is the whole set")
+	}
+	enabled := false
+	switch list := linters["enable"].(type) {
+	case []any:
+		for _, item := range list {
+			if item == "forbidigo" {
+				enabled = true
+			}
+		}
+	}
+	if !enabled {
+		return fmt.Errorf("forbidigo is not in linters.enable; a leftover pattern does not run under default: none")
+	}
+	settings, _ := linters["settings"].(map[string]any)
+	forbidigo, _ := settings["forbidigo"].(map[string]any)
+	rules, _ := forbidigo["forbid"].([]any)
+	for _, rule := range rules {
+		item, _ := rule.(map[string]any)
+		if item["pattern"] != `^time\.Now$` {
+			continue
+		}
+		msg, _ := item["msg"].(string)
+		if strings.Contains(msg, "use injected clock parameters instead of time.Now()") {
+			return nil
+		}
+	}
+	return fmt.Errorf("enabled forbidigo has no time.Now ban that names the injected clock")
 }
 
 func legacyIgnoreSubstring(src string) bool {
