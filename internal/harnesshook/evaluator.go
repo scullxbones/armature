@@ -66,6 +66,15 @@ func commitCommand(command string, depth int) bool {
 	if depth > 3 {
 		return false
 	}
+	for _, part := range splitShellCommands(command) {
+		if oneCommandCommits(part, depth) {
+			return true
+		}
+	}
+	return false
+}
+
+func oneCommandCommits(command string, depth int) bool {
 	fields := strings.Fields(command)
 	if len(fields) == 0 {
 		return false
@@ -94,6 +103,44 @@ func commitCommand(command string, depth int) bool {
 		}
 	}
 	return false
+}
+
+// splitShellCommands splits on ;, &&, ||, |, and newlines outside quotes.
+func splitShellCommands(s string) []string {
+	var parts []string
+	var b strings.Builder
+	var quote byte
+	flush := func() {
+		if part := strings.TrimSpace(b.String()); part != "" {
+			parts = append(parts, part)
+		}
+		b.Reset()
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			b.WriteByte(c)
+			if c == quote && (quote == '\'' || i == 0 || s[i-1] != '\\') {
+				quote = 0
+			}
+			continue
+		}
+		if c == '\'' || c == '"' {
+			quote = c
+			b.WriteByte(c)
+			continue
+		}
+		if c == '\n' || c == ';' || c == '|' || c == '&' {
+			if (c == '&' || c == '|') && i+1 < len(s) && s[i+1] == c {
+				i++
+			}
+			flush()
+			continue
+		}
+		b.WriteByte(c)
+	}
+	flush()
+	return parts
 }
 
 func trimMatchingQuotes(s string) string {
