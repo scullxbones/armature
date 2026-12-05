@@ -11,7 +11,7 @@ import (
 	"github.com/scullxbones/armature/internal/tui"
 )
 
-type Model struct {
+type model struct {
 	state   *materialize.State
 	sources []sourceRow
 	width   int
@@ -23,31 +23,31 @@ type sourceRow struct {
 	issues []string
 }
 
-func New() *Model {
-	return &Model{}
+func New() tui.Screen {
+	return &model{}
 }
 
-func (m *Model) Init() tea.Cmd { return nil }
+func (m *model) Init() tea.Cmd { return nil }
 
-func (m *Model) SetSize(width, height int) {
+func (m *model) SetSize(width, height int) {
 	m.width = width
 	m.height = height
 }
 
-func (m *Model) SetState(state *materialize.State) {
+func (m *model) SetState(state *materialize.State) {
 	m.state = state
 	m.rebuild()
 }
 
-func (m *Model) HelpBar() string {
+func (m *model) HelpBar() string {
 	return tui.Muted().Render("q quit  ? help")
 }
 
-func (m *Model) Update(msg tea.Msg) (tui.Screen, tea.Cmd) {
+func (m *model) Update(msg tea.Msg) (tui.Screen, tea.Cmd) {
 	return m, nil
 }
 
-func (m *Model) View() string {
+func (m *model) View() string {
 	if m.state == nil {
 		return "No state available."
 	}
@@ -67,7 +67,7 @@ func (m *Model) View() string {
 	return b.String()
 }
 
-func (m *Model) rebuild() {
+func (m *model) rebuild() {
 	if m.state == nil {
 		m.sources = nil
 		return

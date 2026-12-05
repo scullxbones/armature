@@ -12,41 +12,41 @@ import (
 	"github.com/scullxbones/armature/internal/tui"
 )
 
-type WorkerInfo struct {
-	ID     string
-	Issues []*materialize.Issue
+type workerInfo struct {
+	id     string
+	issues []*materialize.Issue
 }
 
-type Model struct {
+type model struct {
 	state        *materialize.State
-	workers      []WorkerInfo
+	workers      []workerInfo
 	cursor       int
 	scrollOffset int
 	width        int
 	height       int
 }
 
-func New() *Model {
-	return &Model{}
+func New() tui.Screen {
+	return &model{}
 }
 
-func (m *Model) Init() tea.Cmd { return nil }
+func (m *model) Init() tea.Cmd { return nil }
 
-func (m *Model) SetSize(width, height int) {
+func (m *model) SetSize(width, height int) {
 	m.width = width
 	m.height = height
 }
 
-func (m *Model) SetState(state *materialize.State) {
+func (m *model) SetState(state *materialize.State) {
 	m.state = state
 	m.rebuild()
 }
 
-func (m *Model) HelpBar() string {
+func (m *model) HelpBar() string {
 	return tui.Muted().Render("j/k move  q quit  ? help")
 }
 
-func (m *Model) Update(msg tea.Msg) (tui.Screen, tea.Cmd) {
+func (m *model) Update(msg tea.Msg) (tui.Screen, tea.Cmd) {
 	if msg, ok := msg.(tea.KeyMsg); ok {
 		switch msg.String() {
 		case "j", "down":
@@ -62,7 +62,7 @@ func (m *Model) Update(msg tea.Msg) (tui.Screen, tea.Cmd) {
 	return m, nil
 }
 
-func (m *Model) View() string {
+func (m *model) View() string {
 	if m.state == nil {
 		return "No state available."
 	}
@@ -74,13 +74,13 @@ func (m *Model) View() string {
 	workerStart := make([]int, len(m.workers))
 	for i, w := range m.workers {
 		workerStart[i] = len(lines)
-		workerRow := fmt.Sprintf("👷 %s", tui.Info().Render(w.ID))
+		workerRow := fmt.Sprintf("👷 %s", tui.Info().Render(w.id))
 		if i == m.cursor {
 			workerRow = lipgloss.NewStyle().Background(lipgloss.Color("39")).
 				Foreground(lipgloss.Color("0")).Width(m.width).Render(workerRow)
 		}
 		lines = append(lines, workerRow)
-		for _, issue := range w.Issues {
+		for _, issue := range w.issues {
 			lines = append(lines, fmt.Sprintf("  • %s: %s", tui.Muted().Render(issue.ID), issue.Title))
 		}
 		lines = append(lines, "")
@@ -105,7 +105,7 @@ func (m *Model) View() string {
 	return strings.Join(lines, "\n")
 }
 
-func (m *Model) rebuild() {
+func (m *model) rebuild() {
 	if m.state == nil {
 		m.workers = nil
 		return
@@ -123,13 +123,13 @@ func (m *Model) rebuild() {
 		sort.Slice(issues, func(i, j int) bool {
 			return issues[i].ID < issues[j].ID
 		})
-		m.workers = append(m.workers, WorkerInfo{
-			ID:     id,
-			Issues: issues,
+		m.workers = append(m.workers, workerInfo{
+			id:     id,
+			issues: issues,
 		})
 	}
 
 	sort.Slice(m.workers, func(i, j int) bool {
-		return m.workers[i].ID < m.workers[j].ID
+		return m.workers[i].id < m.workers[j].id
 	})
 }
