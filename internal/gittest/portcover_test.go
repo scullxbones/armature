@@ -12,6 +12,7 @@ import (
 )
 
 func TestRepoCoversTheGitPort(t *testing.T) {
+	t.Parallel()
 	fx := InitWithOrigin(t)
 	r := Open(fx.Dir)
 	if r.Calls() != 0 {
@@ -234,6 +235,7 @@ func TestRepoCoversTheGitPort(t *testing.T) {
 }
 
 func TestLeaseSweepAndFixtureHelpers(t *testing.T) {
+	t.Parallel()
 	fx := InitWithOrigin(t)
 	r := Open(fx.Dir)
 	Git(t, fx.Dir, "commit", "--allow-empty", "-m", "empty")
@@ -288,8 +290,12 @@ func TestLeaseSweepAndFixtureHelpers(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_ = os.RemoveAll(made.Dir)
-		_ = os.RemoveAll(filepath.Dir(made.Origin))
+		if err := os.RemoveAll(made.Dir); err != nil {
+			t.Errorf("remove fixture worktree: %v", err)
+		}
+		if err := os.RemoveAll(filepath.Dir(made.Origin)); err != nil {
+			t.Errorf("remove fixture origin: %v", err)
+		}
 	})
 	cloned := CloneFixture(t, fx)
 	if cloned.Dir == "" || cloned.Origin == "" {
@@ -315,6 +321,7 @@ func TestLeaseSweepAndFixtureHelpers(t *testing.T) {
 }
 
 func TestGitPortErrorPathsAndRename(t *testing.T) {
+	t.Parallel()
 	fx := InitWithOrigin(t)
 	r := Open(fx.Dir)
 	Git(t, fx.Dir, "commit", "--allow-empty", "-m", "root")
@@ -369,9 +376,13 @@ func TestGitPortErrorPathsAndRename(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			defer func() { _ = batch.Close() }()
-			if _, readErr := batch.Read(ports.BlobRef{Rev: "HEAD", Path: "f"}); readErr != nil {
+			_, readErr := batch.Read(ports.BlobRef{Rev: "HEAD", Path: "f"})
+			closeErr := batch.Close()
+			if readErr != nil {
 				return readErr
+			}
+			if closeErr != nil {
+				return closeErr
 			}
 			return fmt.Errorf("batch read succeeded outside a repo")
 		},

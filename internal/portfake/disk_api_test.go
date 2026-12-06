@@ -2,10 +2,7 @@ package portfake
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -149,11 +146,5 @@ func writeHook(t *testing.T, body string) string {
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(context.Background(), path)
-	if err := cmd.Run(); err != nil {
-		t.Fatal(err)
-	}
-	var probe map[string]any
-	_ = json.Unmarshal([]byte(body), &probe)
 	return path
 }
