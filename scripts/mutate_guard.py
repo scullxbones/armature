@@ -1,0 +1,512 @@
+#!/usr/bin/env python3
+"""Refuse mutation results that did not come from real test runs.
+
+Gremlins v0.6.0 treats every `go test` exit code 1 as a killed mutant. A bad
+invocation (unknown flag, usage text, a single argv such as `-cpu 1`, or the
+module path used for `package main`) therefore looks like perfect efficacy.
+`scripts/mutate_go_guard.sh` records each `go test` the mutation tool runs.
+This module fails the target when the baseline run fails, or when every mutant
+dies on the same invocation error, before it reports efficacy.
+
+The gate mutates changed files. Gremlins v0.6.0 --diff is not used: it treats
+the added lines of a hunk as one contiguous span, so context between two edits
+is mutated and a later edit in the same hunk is skipped. Every mutant in a
+changed file must be KILLED. Lived, timed out, and not covered each fail the
+gate. A timeout is not a kill. A mutant that does not compile is excluded, not
+a failure. A file that did not change is not mutated.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Invocation:
+    kind: str
+    status: int
+    signature: str
+
+
+@dataclass(frozen=True)
+class GuardDecision:
+    ok: bool
+    message: str
+
+
+@dataclass(frozen=True)
+class MutantSite:
+    file: str
+    line: int
+    column: int
+    operator: str
+    status: str
+
+
+@dataclass(frozen=True)
+class EfficacyDecision:
+    killed: int
+    lived: int
+    not_covered: int
+    timed_out: int
+    gremlins_efficacy: float
+    gate_efficacy: float
+    threshold: float
+    ok: bool
+    sites: tuple[MutantSite, ...]
+
+    @property
+    def message(self) -> str:
+        return (
+            f"killed={self.killed} lived={self.lived} "
+            f"not_covered={self.not_covered} timed_out={self.timed_out} "
+            f"gremlins_efficacy={self.gremlins_efficacy:.2f}% "
+            f"gate_efficacy={self.gate_efficacy:.2f}% "
+            f"threshold={self.threshold:g} "
+            "(timed out mutants are not kills; "
+            "gate efficacy is killed/(killed+lived+timed_out) "
+            "and fails when it is <= threshold)"
+        )
+
+
+def assess_invocations(records: list[Invocation]) -> GuardDecision:
+    """Decide whether recorded go test runs may be scored as mutation results."""
+    baselines = [r for r in records if r.kind == "baseline"]
+    if not baselines:
+        return GuardDecision(
+            False,
+            "FAIL: baseline go test run under the mutation tool was not observed",
+        )
+    failed = [r for r in baselines if r.status != 0]
+    if failed:
+        sig = next((r.signature for r in failed if r.signature), "")
+        extra = f": {sig}" if sig else ""
+        return GuardDecision(
+            False,
+            "FAIL: baseline go test run under the mutation tool failed "
+            f"(exit {failed[0].status}){extra}",
+        )
+
+    mutants = [r for r in records if r.kind == "mutant"]
+    flagged = [r for r in mutants if r.signature]
+    if not flagged:
+        return GuardDecision(True, "OK: mutation go test runs had no flag or usage error")
+    sigs = sorted({r.signature for r in flagged})
+    if len(flagged) == len(mutants) and len(sigs) == 1:
+        kind = "flag or usage error" if _is_flag_or_usage(sigs[0]) else "go test invocation error"
+        return GuardDecision(
+            False,
+            f"FAIL: every mutant died with the same {kind} "
+            f"({len(mutants)} runs): {sigs[0]}",
+        )
+    if any(sig == "untied build failure" for sig in sigs):
+        return GuardDecision(
+            False,
+            "FAIL: a mutant failed to compile and the compiler named no file:line; "
+            "refusing to score it as killed",
+        )
+    if any(_is_flag_or_usage(sig) for sig in sigs):
+        return GuardDecision(
+            False,
+            "FAIL: a go test flag or usage error would be scored as killed "
+            f"({len(flagged)} of {len(mutants)} mutant runs): {sigs[0]}",
+        )
+    return GuardDecision(True, "OK: mutation go test runs had no flag or usage error")
+
+
+def _is_flag_or_usage(signature: str) -> bool:
+    return signature.startswith("flag ") or signature.startswith("spaced flag argv:")
+
+
+def load_invocations(logdir: Path) -> list[Invocation]:
+    records: list[Invocation] = []
+    if not logdir.is_dir():
+        return records
+    for path in sorted(logdir.iterdir()):
+        if not path.is_file() or not path.name.startswith("rec."):
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        kind = lines[0] if lines else ""
+        status = int(lines[1]) if len(lines) > 1 and lines[1] else 1
+        signature = lines[2] if len(lines) > 2 else ""
+        records.append(Invocation(kind=kind, status=status, signature=signature))
+    return records
+
+
+def read_efficacy_threshold(text: str) -> float:
+    """Read unleash.threshold.efficacy. Comments and other keys are ignored."""
+    in_unleash = False
+    in_threshold = False
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        key, sep, rest = line.strip().partition(":")
+        if not sep:
+            continue
+        if indent == 0 and key == "unleash":
+            in_unleash = True
+            in_threshold = False
+            continue
+        if indent == 0:
+            in_unleash = False
+            in_threshold = False
+            continue
+        if not in_unleash:
+            continue
+        if indent == 2 and key == "threshold":
+            in_threshold = True
+            continue
+        if indent <= 2:
+            in_threshold = False
+            continue
+        if in_threshold and indent == 4 and key == "efficacy":
+            return float(rest.strip())
+    raise ValueError("unleash.threshold.efficacy not found")
+
+
+def gate_efficacy(killed: int, lived: int, timed_out: int) -> float:
+    denom = killed + lived + timed_out
+    if denom == 0:
+        return 0.0
+    return 100.0 * killed / denom
+
+
+def clears_threshold(efficacy: float, threshold: float) -> bool:
+    """Match gremlins: the run fails when efficacy <= threshold."""
+    return efficacy > threshold
+
+
+def assess_report(data: dict, threshold: float) -> EfficacyDecision:
+    counts = {
+        "KILLED": 0,
+        "LIVED": 0,
+        "NOT COVERED": 0,
+        "TIMED OUT": 0,
+    }
+    sites: list[MutantSite] = []
+    for src in data.get("files") or []:
+        name = str(src.get("file_name", ""))
+        for mutation in src.get("mutations") or []:
+            status = str(mutation.get("status", ""))
+            if status in counts:
+                counts[status] += 1
+            if status in ("LIVED", "TIMED OUT"):
+                sites.append(
+                    MutantSite(
+                        file=name,
+                        line=int(mutation.get("line") or 0),
+                        column=int(mutation.get("column") or 0),
+                        operator=str(mutation.get("type", "")),
+                        status=status,
+                    )
+                )
+    killed = counts["KILLED"]
+    lived = counts["LIVED"]
+    timed_out = counts["TIMED OUT"]
+    # Prefer the file list. Fall back to summary fields if a report has no files.
+    if not data.get("files"):
+        killed = int(data.get("mutants_killed") or 0)
+        lived = int(data.get("mutants_lived") or 0)
+    efficacy = gate_efficacy(killed, lived, timed_out)
+    gremlins = float(data.get("test_efficacy") or 0.0)
+    sites.sort(key=lambda s: (s.file, s.line, s.column, s.operator, s.status))
+    return EfficacyDecision(
+        killed=killed,
+        lived=lived,
+        not_covered=counts["NOT COVERED"],
+        timed_out=timed_out,
+        gremlins_efficacy=gremlins,
+        gate_efficacy=efficacy,
+        threshold=threshold,
+        ok=clears_threshold(efficacy, threshold),
+        sites=tuple(sites),
+    )
+
+
+def package_counts(sites: tuple[MutantSite, ...], data: dict) -> list[tuple[str, dict[str, int]]]:
+    """Per-directory killed/lived/not_covered/timed_out counts."""
+    totals: dict[str, dict[str, int]] = {}
+
+    def bucket(path: str) -> dict[str, int]:
+        pkg = str(Path(path).parent) if path else "."
+        if pkg == "":
+            pkg = "."
+        row = totals.setdefault(
+            pkg, {"KILLED": 0, "LIVED": 0, "NOT COVERED": 0, "TIMED OUT": 0}
+        )
+        return row
+
+    for src in data.get("files") or []:
+        name = str(src.get("file_name", ""))
+        row = bucket(name)
+        for mutation in src.get("mutations") or []:
+            status = str(mutation.get("status", ""))
+            if status in row:
+                row[status] += 1
+    return sorted(totals.items())
+
+
+def format_report(label: str, decision: EfficacyDecision, data: dict) -> str:
+    lines = [f"{label}: {decision.message}"]
+    if not decision.ok:
+        lines.append(
+            f"FAIL: {label} gate efficacy {decision.gate_efficacy:.2f}% "
+            f"is <= {decision.threshold:g}"
+        )
+    for pkg, row in package_counts(decision.sites, data):
+        if row["LIVED"] or row["TIMED OUT"]:
+            lines.append(
+                f"{label} {pkg}: killed={row['KILLED']} lived={row['LIVED']} "
+                f"not_covered={row['NOT COVERED']} timed_out={row['TIMED OUT']}"
+            )
+    for site in decision.sites:
+        if site.status == "LIVED":
+            lines.append(
+                f"LIVED {site.operator} {site.file}:{site.line}:{site.column}"
+            )
+    return "\n".join(lines)
+
+
+def changed_lines(diff_text: str) -> set[tuple[str, int]]:
+    """Lines added by a unified diff, as repo-relative (path, line) pairs.
+
+    Deletions and context are not changed lines. This matches gremlins' diff
+    walker, which keeps only added lines in each hunk.
+    """
+    found: set[tuple[str, int]] = set()
+    path: str | None = None
+    new_line: int | None = None
+    for raw in diff_text.splitlines():
+        if raw.startswith("+++ "):
+            name = raw[4:].strip()
+            if name.startswith("b/"):
+                name = name[2:]
+            path = None if name == "/dev/null" else name
+            new_line = None
+            continue
+        if raw.startswith("@@"):
+            parts = raw.split()
+            if len(parts) < 3 or not parts[2].startswith("+"):
+                new_line = None
+                continue
+            start = parts[2][1:].split(",", 1)[0]
+            new_line = int(start)
+            continue
+        if path is None or new_line is None:
+            continue
+        if raw.startswith("+"):
+            found.add((path, new_line))
+            new_line += 1
+        elif raw.startswith("-") or raw.startswith("\\"):
+            continue
+        else:
+            new_line += 1
+    return found
+
+
+def gate_go_change(path: str) -> bool:
+    """Non-test Go under internal/ or cmd/ is in the changed-line gate."""
+    if not path.endswith(".go") or path.endswith("_test.go"):
+        return False
+    return path.startswith("internal/") or path.startswith("cmd/")
+
+
+def repo_path(prefix: str, name: str) -> str:
+    name = name.replace("\\", "/").lstrip("./")
+    prefix = prefix.strip("./")
+    if prefix and not (name == prefix or name.startswith(prefix + "/")):
+        return f"{prefix}/{name}"
+    return name
+
+
+def iter_sites(data: dict) -> list[MutantSite]:
+    sites: list[MutantSite] = []
+    for src in data.get("files") or []:
+        name = str(src.get("file_name", ""))
+        for mutation in src.get("mutations") or []:
+            sites.append(
+                MutantSite(
+                    file=name,
+                    line=int(mutation.get("line") or 0),
+                    column=int(mutation.get("column") or 0),
+                    operator=str(mutation.get("type", "")),
+                    status=str(mutation.get("status", "")),
+                )
+            )
+    return sites
+
+
+def load_compile_sites(logdir: Path) -> set[tuple[str, int]]:
+    sites: set[tuple[str, int]] = set()
+    if not logdir.is_dir():
+        return sites
+    for path in logdir.iterdir():
+        if not path.is_file() or not path.name.startswith("compile."):
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        if len(lines) >= 2 and lines[1].isdigit():
+            sites.add((lines[0].lstrip("./"), int(lines[1])))
+    return sites
+
+
+def _compile_hit(site: MutantSite, prefix: str, compile_sites: set[tuple[str, int]]) -> bool:
+    names = {site.file.replace("\\", "/").lstrip("./"), repo_path(prefix, site.file)}
+    return any((name, site.line) in compile_sites for name in names)
+
+
+@dataclass(frozen=True)
+class ChangedDecision:
+    killed: int
+    lived: int
+    not_covered: int
+    timed_out: int
+    excluded: int
+    blockers: tuple[MutantSite, ...]
+
+    @property
+    def ok(self) -> bool:
+        return not self.blockers
+
+    def message(self, label: str) -> str:
+        lines = [
+            f"{label}: killed={self.killed} lived={self.lived} "
+            f"not_covered={self.not_covered} timed_out={self.timed_out} "
+            f"excluded_uncompilable={self.excluded} "
+            "(timeouts are not kills; not covered in a changed file fails; "
+            "mutants that do not compile are excluded)"
+        ]
+        if self.ok:
+            lines.append(f"OK: {label} every generated mutant in a changed file was killed")
+        else:
+            lines.append(
+                f"FAIL: {label} changed-file mutation is strict: "
+                "every generated mutant must be KILLED"
+            )
+        for site in self.blockers:
+            lines.append(f"{repo_path('', site.file)}:{site.line} {site.operator} {site.status}")
+        return "\n".join(lines)
+
+
+def changed_files(diff_text: str) -> set[str]:
+    """Repo-relative non-test Go files with at least one added line."""
+    return {path for path, _line in changed_lines(diff_text) if gate_go_change(path)}
+
+
+def exclude_regexp(rel_path: str) -> str:
+    """Anchor a package-relative path so only that file is excluded."""
+    escaped = re.escape(rel_path)
+    return f"^{escaped}$"
+
+
+def assess_changed(
+    data: dict,
+    files: set[str],
+    prefix: str,
+    compile_sites: set[tuple[str, int]],
+) -> ChangedDecision:
+    """Score every mutant in a changed file.
+
+    A mutant whose file is not in `files` is not part of the gate. That is the
+    scoping rule: an unchanged file cannot contribute a killed, lived, timed
+    out, or not-covered mutant, because it is not generated into the scored set.
+    """
+    killed = lived = not_covered = timed_out = excluded = 0
+    blockers: list[MutantSite] = []
+    for site in iter_sites(data):
+        full = repo_path(prefix, site.file)
+        if full not in files:
+            continue
+        if site.status == "NOT VIABLE" or _compile_hit(site, prefix, compile_sites):
+            excluded += 1
+            continue
+        if site.status == "KILLED":
+            killed += 1
+            continue
+        if site.status == "LIVED":
+            lived += 1
+        elif site.status == "NOT COVERED":
+            not_covered += 1
+        elif site.status == "TIMED OUT":
+            timed_out += 1
+        blockers.append(
+            MutantSite(
+                file=full,
+                line=site.line,
+                column=site.column,
+                operator=site.operator,
+                status=site.status,
+            )
+        )
+    blockers.sort(key=lambda s: (s.file, s.line, s.operator, s.status))
+    return ChangedDecision(
+        killed=killed,
+        lived=lived,
+        not_covered=not_covered,
+        timed_out=timed_out,
+        excluded=excluded,
+        blockers=tuple(blockers),
+    )
+
+
+def check_log(logdir: Path) -> int:
+    decision = assess_invocations(load_invocations(logdir))
+    print(decision.message)
+    return 0 if decision.ok else 1
+
+
+def check_baseline(report_path: Path, label: str) -> int:
+    """Print a full-tree measurement. Baselining does not apply a percent floor."""
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    decision = assess_report(data, 0)
+    print(
+        f"{label}: killed={decision.killed} lived={decision.lived} "
+        f"not_covered={decision.not_covered} timed_out={decision.timed_out} "
+        f"gremlins_efficacy={decision.gremlins_efficacy:.2f}% "
+        f"gate_efficacy={decision.gate_efficacy:.2f}% "
+        "(baseline; timeouts are not kills and this target does not fail on a percent floor)"
+    )
+    for site in decision.sites:
+        if site.status == "LIVED":
+            print(f"LIVED {site.operator} {site.file}:{site.line}:{site.column}")
+    return 0
+
+
+def check_diff(report_path: Path, label: str, diff_path: Path, prefix: str, logdir: Path) -> int:
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    files = changed_files(diff_path.read_text(encoding="utf-8"))
+    decision = assess_changed(data, files, prefix, load_compile_sites(logdir))
+    # List blockers with the repo path. assess_changed already rewrites file.
+    text = decision.message(label)
+    # message() runs repo_path('', site.file) which leaves the path unchanged.
+    print(text)
+    return 0 if decision.ok else 1
+
+
+def main(argv: list[str]) -> int:
+    usage = (
+        "usage: mutate_guard.py check-log <dir> | "
+        "check-baseline <report.json> <label> | "
+        "check-diff <report.json> <label> <diff> <prefix> <logdir>"
+    )
+    if len(argv) < 2:
+        print(usage, file=sys.stderr)
+        return 2
+    cmd = argv[1]
+    if cmd == "check-log" and len(argv) == 3:
+        return check_log(Path(argv[2]))
+    if cmd == "check-baseline" and len(argv) == 4:
+        return check_baseline(Path(argv[2]), argv[3])
+    if cmd == "check-diff" and len(argv) == 7:
+        return check_diff(Path(argv[2]), argv[3], Path(argv[4]), argv[5], Path(argv[6]))
+    print(usage, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

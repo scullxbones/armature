@@ -14,6 +14,10 @@ scripts/check-commit-subjects.sh
 scripts/check-fast.sh
 scripts/check-mock-ban.sh
 scripts/coverage-check.sh
+scripts/mutate-tree.sh
+scripts/mutate-changed.sh
+scripts/mutate_go_guard.sh
+scripts/test_mutate_scope.sh
 scripts/assert-git-min.sh
 scripts/install-git-from-source.sh
 scripts/install-verified-github-release.sh

@@ -60,25 +60,17 @@ This measures line execution. It is a floor, not a quality signal — see C5 for
 
 ### C4 — Mutation testing (R6)
 
-**Status: ACTIVE**
+**Status: ACTIVE on changed lines**
 
-`gremlins unleash` on `./internal` and `./cmd`, configured in `.gremlins.yaml`:
+`make mutate` (and the CI `mutate` job) runs gremlins on non-test Go files under `internal/` and `cmd/` that have a line added versus the merge base (`origin/main`, or the PR base in CI). `package main` in `cmd/armature` is included. The rule is strict, not a percent: every generated mutant in those files must be **KILLED**. Zero lived, zero timed out, and zero not covered. A timeout is not a kill. A mutant that does not compile is excluded, not a failure. The output lists every blocking mutant as `file:line OPERATOR STATUS`.
 
-| Threshold | Value | Meaning |
-|---|---|---|
-| `threshold-mutant-coverage` | 92% | ≥92% of mutation sites must be reachable by tests |
-| `threshold-efficacy` | 99% | ≥99% of executed mutants must be killed |
+Gremlins v0.6.0 `--diff` is not the scope. It treats the added lines of a hunk as one contiguous span (`NewPosition + LeadingContext` for `LinesAdded` lines), so a context line between two edits is mutated and a later edit in the same hunk is skipped. Changed files are the scope that does not depend on that span.
 
-These thresholds are ratchets, amended by ADR 0015 Decision 3
-(docs/adr/0015-recalibrate-mutation-and-coverage-gates.md): statement-coverage
-thresholds are seeded a point or so below each tree's measured value and
-ratchet upward from there; `mutant-coverage` is a secondary reachability
-proxy held at a single repo-wide 92 after the one-time Decision 2 correction
-(removal of an unintended double gate with per-tree statement coverage), and
-ratchets upward from there. `efficacy` remains ratchet-only-up, unamended.
-Lowering any threshold requires a new ADR.
+Whole-repo mutation is `make mutate-full`. It is a manual baseline. CI and `make check` do not call it.
 
-Gremlins is the end-to-end check on test quality. If fakes plus state-based assertions genuinely verify behavior, mutants die. High coverage + low efficacy is the fingerprint of tautological or interaction-theater tests.
+An unchanged file is excluded from the unleash, so it produces no mutants. A bad `go test` invocation (the old `-cpu 1` single-argv bug, or `package main` tested as the module path) cannot count as a kill: if the baseline `go test` for a changed package fails, or every mutant dies with the same invocation error, the target fails before it reports efficacy. `cmd/armature` TestMain rebuilds `arm` from the module root it walks up to. Under gremlins that root is the mutated copy. The go shim copies that build to `bin/arm` in the same copy, and the gate does not set `ARM_BIN`, so tests that shell out through PATH or `bin/arm` both see the mutant. A prebuilt binary from the unmutated checkout is not consulted.
+
+Statement-coverage floors stay as in ADR 0015. The old whole-repo efficacy of 99 is not this gate. It was measured while those bad invocations were scored as kills.
 
 ### C5 — Build (R5)
 
@@ -160,7 +152,7 @@ The `internal/traceability` package is the right home for that interim check, an
 | C1 Lint | R3, R4, R5, R1 | ACTIVE (R3 clock via forbidigo; R1 mock ban; source-manifest decode ownership) | `make lint` |
 | C2 Tests + fakes | R1, R2, R7 | PARTIAL | `make test` |
 | C3 Coverage (per-tree: cmd ≥83%, internal ≥86%) | R6 | ACTIVE | `make coverage-check` |
-| C4 Mutation (gremlins) | R6 | ACTIVE | `make mutate` |
+| C4 Mutation (changed lines, strict) | R6 | ACTIVE | `make mutate` |
 | C5 Build / type system | R5 | ACTIVE | `make build` |
 | C6 Clock purity in domain | R3 | ACTIVE | `make lint` (`forbidigo`) |
 | C7 Architecture conformance | R4 | ACTIVE | `make lint` (`depguard`) |
