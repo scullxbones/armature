@@ -12,6 +12,8 @@
 # from the first added line. internal/ is strict. cmd/ is advisory and stops
 # after ARMATURE_MUTATE_CMD_CAP_SEC (default 600): SIGTERM to the gremlins
 # process group, then SIGKILL after ARMATURE_MUTATE_KILL_GRACE_SEC (default 5).
+# internal/ fails (it is not skipped) when ARMATURE_MUTATE_INTERNAL_BUDGET_SEC
+# (default 900) elapses. The message names the package and mutants done/left.
 
 set -eu
 
@@ -96,9 +98,12 @@ fail=0
 # 600s is just above the 490s diff-mode ceiling measured on this 4-core VM.
 cmd_cap=${ARMATURE_MUTATE_CMD_CAP_SEC:-600}
 kill_grace=${ARMATURE_MUTATE_KILL_GRACE_SEC:-5}
+internal_budget=${ARMATURE_MUTATE_INTERNAL_BUDGET_SEC:-900}
 cmd_origin=""
+internal_origin=""
+gremlins_out=""
 
-# A zombie still answers kill -0. A dead gremlins must not burn the rest of the cap.
+# kill -0 is true for a zombie. A dead gremlins must not burn the rest of the cap.
 proc_live() {
 	_stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
 	_rest=${_stat##*) }
@@ -127,13 +132,23 @@ run_gremlins() {
 	shift
 	_pidfile=$guarddir/gpid
 	rm -f "$_pidfile"
-	python3 - "$_pidfile" "$@" << 'PY' &
+	if [ -n "$gremlins_out" ]; then
+		python3 - "$_pidfile" "$@" >"$gremlins_out" 2>&1 << 'PY' &
 import os, sys
 os.setpgid(0, 0)
 with open(sys.argv[1], "w", encoding="utf-8") as fh:
     fh.write(str(os.getpid()))
 os.execvp(sys.argv[2], sys.argv[2:])
 PY
+	else
+		python3 - "$_pidfile" "$@" << 'PY' &
+import os, sys
+os.setpgid(0, 0)
+with open(sys.argv[1], "w", encoding="utf-8") as fh:
+    fh.write(str(os.getpid()))
+os.execvp(sys.argv[2], sys.argv[2:])
+PY
+	fi
 	_child=$!
 	_spins=0
 	while [ ! -s "$_pidfile" ]; do
@@ -222,16 +237,68 @@ print(" ".join(args))
 	export ARMATURE_MUTATE_PKG=$pkg
 	if [ "$advisory" -eq 1 ]; then
 		deadline=$(( $(date +%s) + remain ))
+		gremlins_out=""
+		run_gremlins "$deadline" \
+			gremlins --config "$config" --silent unleash \
+			--diff "$base" \
+			--threshold-efficacy 0 --threshold-mcover 0 \
+			--output "$report" \
+			$excludes \
+			"./$pkg"
 	else
-		deadline=""
+		now=$(date +%s)
+		if [ -z "$internal_origin" ]; then
+			internal_origin=$now
+		fi
+		used=$((now - internal_origin))
+		if [ "$used" -ge "$internal_budget" ]; then
+			echo "FAIL: internal mutation budget ${internal_budget}s exceeded on ${pkg}: mutants done=0 left=0" >&2
+			exit 1
+		fi
+		deadline=$((internal_origin + internal_budget))
+		dry="$guarddir/dry.json"
+		rm -f "$dry"
+		gremlins_out="$guarddir/gremlins.out"
+		: >"$gremlins_out"
+		run_gremlins "$deadline" \
+			gremlins --config "$config" unleash --dry-run \
+			--diff "$base" \
+			--threshold-efficacy 0 --threshold-mcover 0 \
+			--output "$dry" \
+			$excludes \
+			"./$pkg"
+		if [ "$timed_out" -eq 1 ]; then
+			echo "FAIL: internal mutation budget ${internal_budget}s exceeded on ${pkg}: mutants done=0 left=unknown" >&2
+			exit 1
+		fi
+		if [ "$status" -ne 0 ]; then
+			echo "FAIL: ${pkg}: gremlins dry-run exited ${status}" >&2
+			fail=1
+			continue
+		fi
+		if [ -f "$dry" ]; then
+			total=$(python3 "$root/scripts/mutate_guard.py" count-mutants "$dry")
+		else
+			total=0
+		fi
+		: >"$gremlins_out"
+		run_gremlins "$deadline" \
+			gremlins --config "$config" unleash \
+			--diff "$base" \
+			--threshold-efficacy 0 --threshold-mcover 0 \
+			--output "$report" \
+			$excludes \
+			"./$pkg"
+		if [ "$timed_out" -eq 1 ]; then
+			done=$(python3 "$root/scripts/mutate_guard.py" count-log "$gremlins_out")
+			left=$((total - done))
+			if [ "$left" -lt 0 ]; then
+				left=0
+			fi
+			echo "FAIL: internal mutation budget ${internal_budget}s exceeded on ${pkg}: mutants done=${done} left=${left}" >&2
+			exit 1
+		fi
 	fi
-	run_gremlins "$deadline" \
-		gremlins --config "$config" --silent unleash \
-		--diff "$base" \
-		--threshold-efficacy 0 --threshold-mcover 0 \
-		--output "$report" \
-		$excludes \
-		"./$pkg"
 	set -e
 	if [ "$status" -eq 124 ]; then
 		echo "cmd mutation skipped: wall-clock cap ${cmd_cap}s"

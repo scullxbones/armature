@@ -594,6 +594,25 @@ def check_baseline(report_path: Path, label: str) -> int:
     return 0
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_MUTANT_LINE = re.compile(
+    r"^\s*(?:KILLED|LIVED|NOT COVERED|TIMED OUT|SKIPPED|NOT VIABLE|RUNNABLE)\s+\S+\s+at\s+\S+"
+)
+
+
+def count_report_mutants(data: dict) -> int:
+    """Mutants in a gremlins JSON report, including skipped."""
+    total = 0
+    for src in data.get("files") or []:
+        total += len(src.get("mutations") or [])
+    return total
+
+
+def count_mutant_log(text: str) -> int:
+    """Mutant result lines gremlins prints while a run is in progress."""
+    return sum(1 for line in text.splitlines() if _MUTANT_LINE.match(_ANSI.sub("", line)))
+
+
 def check_diff(report_path: Path, label: str, diff_path: Path, prefix: str, logdir: Path) -> int:
     data = json.loads(report_path.read_text(encoding="utf-8"))
     changed = {
@@ -613,7 +632,8 @@ def main(argv: list[str]) -> int:
     usage = (
         "usage: mutate_guard.py check-log <dir> | "
         "check-baseline <report.json> <label> | "
-        "check-diff <report.json> <label> <diff> <prefix> <logdir>"
+        "check-diff <report.json> <label> <diff> <prefix> <logdir> | "
+        "count-mutants <report.json> | count-log <file>"
     )
     if len(argv) < 2:
         print(usage, file=sys.stderr)
@@ -625,6 +645,13 @@ def main(argv: list[str]) -> int:
         return check_baseline(Path(argv[2]), argv[3])
     if cmd == "check-diff" and len(argv) == 7:
         return check_diff(Path(argv[2]), argv[3], Path(argv[4]), argv[5], Path(argv[6]))
+    if cmd == "count-mutants" and len(argv) == 3:
+        data = json.loads(Path(argv[2]).read_text(encoding="utf-8"))
+        print(count_report_mutants(data))
+        return 0
+    if cmd == "count-log" and len(argv) == 3:
+        print(count_mutant_log(Path(argv[2]).read_text(encoding="utf-8")))
+        return 0
     print(usage, file=sys.stderr)
     return 2
 

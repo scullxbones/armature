@@ -464,3 +464,88 @@ print("OK: TERM-ignoring process group was killed within cap+grace")
 PY
 rm -rf "$term_repo" "$term_bin"
 
+# A tiny internal budget fails the gate. It names the package and the
+# mutants done/left, and it does not skip internal.
+bud_repo=$(mktemp -d)
+git -C "$bud_repo" init -q
+git -C "$bud_repo" config user.email scope@example.com
+git -C "$bud_repo" config user.name scope
+mkdir -p "$bud_repo/internal/budgetprobe"
+printf 'module example.com/probe\n\ngo 1.22\n' >"$bud_repo/go.mod"
+printf 'package budgetprobe\nfunc F(x int) int {\n\treturn x + 1\n}\n' >"$bud_repo/internal/budgetprobe/a.go"
+git -C "$bud_repo" add .
+git -C "$bud_repo" commit -q -m init
+printf 'package budgetprobe\nfunc F(x int) int {\n\treturn x + 2\n}\n' >"$bud_repo/internal/budgetprobe/a.go"
+git -C "$bud_repo" add .
+git -C "$bud_repo" commit -q -m change
+bud_base=$(git -C "$bud_repo" rev-parse HEAD~1)
+bud_bin=$(mktemp -d)
+bud_child=$bud_repo/child.pid
+cat >"$bud_bin/gremlins" << 'EOF'
+#!/bin/sh
+dry=0
+out=""
+prev=""
+for arg in "$@"; do
+	if [ "$arg" = "--dry-run" ]; then
+		dry=1
+	fi
+	if [ "$prev" = "--output" ]; then
+		out=$arg
+	fi
+	prev=$arg
+done
+if [ "$dry" -eq 1 ]; then
+	printf '%s\n' '{"files":[{"file_name":"a.go","mutations":[{},{},{}]}]}' >"$out"
+	exit 0
+fi
+printf '%s\n' "      KILLED CONDITIONALS_BOUNDARY at a.go:1:1"
+trap '' TERM INT
+python3 - << 'PY' &
+import os, signal, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+open(os.environ["ARMATURE_TEST_CHILD_PID"], "w").write(str(os.getpid()))
+time.sleep(300)
+PY
+wait
+EOF
+chmod +x "$bud_bin/gremlins"
+bud_start=$(date +%s)
+if PATH="$bud_bin:$PATH" \
+	ARMATURE_MUTATE_BASE="$bud_base" \
+	ARMATURE_MUTATE_INTERNAL_BUDGET_SEC=2 \
+	ARMATURE_MUTATE_KILL_GRACE_SEC=1 \
+	ARMATURE_TEST_CHILD_PID="$bud_child" \
+	timeout 20 "$script_root/scripts/mutate-changed.sh" "$bud_repo" >"$bud_repo/out" 2>&1; then
+	echo "FAIL: internal budget must exit non-zero" >&2
+	cat "$bud_repo/out" >&2
+	exit 1
+fi
+bud_elapsed=$(( $(date +%s) - bud_start ))
+if ! grep -q "FAIL: internal mutation budget 2s exceeded on internal/budgetprobe: mutants done=1 left=2" "$bud_repo/out"; then
+	echo "FAIL: internal budget message missing" >&2
+	cat "$bud_repo/out" >&2
+	exit 1
+fi
+if grep -q "internal mutation skipped" "$bud_repo/out"; then
+	echo "FAIL: internal budget must not skip the phase" >&2
+	exit 1
+fi
+if [ "$bud_elapsed" -gt 12 ]; then
+	echo "FAIL: internal budget did not stop the run (${bud_elapsed}s)" >&2
+	exit 1
+fi
+python3 - "$bud_child" << 'PY'
+import os, sys
+pid = open(sys.argv[1], encoding="utf-8").read().strip()
+stat = f"/proc/{pid}/stat"
+if not os.path.exists(stat):
+    raise SystemExit(0)
+data = open(stat, encoding="utf-8", errors="replace").read()
+state = data[data.rfind(")") + 2 :].split()[0]
+if state not in ("Z", "X"):
+    raise SystemExit(f"FAIL: budget child still alive ({state})")
+PY
+echo "OK: internal budget fails closed and names mutants done/left (${bud_elapsed}s)"
+rm -rf "$bud_repo" "$bud_bin"

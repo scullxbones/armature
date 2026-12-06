@@ -517,6 +517,19 @@ class ReportCommandTest(unittest.TestCase):
             self.assertIn("LIVED", buf.getvalue())
 
 
+class MutantProgressTest(unittest.TestCase):
+    def test_counts_report_and_log_lines(self):
+        data = {"files": [{"file_name": "a.go", "mutations": [{}, {}, {}]}]}
+        self.assertEqual(mutate_guard.count_report_mutants(data), 3)
+        text = (
+            "Starting...\n"
+            "      KILLED CONDITIONALS_BOUNDARY at a.go:1:1\n"
+            "      NOT COVERED CONDITIONALS_NEGATION at a.go:2:1\n"
+            "Killed: 1, Lived: 0, Not covered: 1\n"
+        )
+        self.assertEqual(mutate_guard.count_mutant_log(text), 2)
+
+
 class RelativizeDiffTest(unittest.TestCase):
     def test_keeps_only_the_package_and_strips_its_prefix(self):
         text = (

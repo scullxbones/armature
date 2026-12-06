@@ -29,6 +29,7 @@ env:
 
 jobs:
   test-os:
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -104,6 +105,7 @@ jobs:
   # is the fail-closed proof (bash -n + mutations). Host Bash 4+ must make
   # each mutation fixture exit 0; Bash 3.2 must make each exit non-zero.
   check-bash32:
+    timeout-minutes: 15
     if: ${{ !inputs.os-matrix-only }}
     runs-on: ubuntu-latest
     permissions:
@@ -140,6 +142,7 @@ jobs:
               && bash scripts/ci-bash32.sh /src'
 
   check-core:
+    timeout-minutes: 15
     if: ${{ !inputs.os-matrix-only }}
     runs-on: ubuntu-latest
     permissions:
@@ -227,6 +230,7 @@ jobs:
           scripts/pr-coverage-quote-check.sh /tmp/pr-body.md coverage-check.log
 
   check-static:
+    timeout-minutes: 25
     if: ${{ !inputs.os-matrix-only }}
     runs-on: ubuntu-latest
     permissions:
@@ -271,6 +275,7 @@ jobs:
           CHECK_INSTALL_TOOLS: "1"
 
   mutate:
+    timeout-minutes: 30
     if: ${{ !inputs.os-matrix-only }}
     runs-on: ubuntu-latest
     permissions:
@@ -302,6 +307,7 @@ jobs:
           ARMATURE_MUTATE_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
 
   check-git-2-34:
+    timeout-minutes: 40
     if: ${{ !inputs.os-matrix-only }}
     runs-on: ubuntu-latest
     permissions:
@@ -367,6 +373,7 @@ jobs:
   # automated path for make validate-graph; it materializes the ops branch
   # because a PR checkout has no .armature worktree.
   validate-graph:
+    timeout-minutes: 15
     if: ${{ !inputs.os-matrix-only }}
     runs-on: ubuntu-latest
     permissions:
@@ -398,6 +405,7 @@ jobs:
         run: make validate-graph
 
   e2eharness:
+    timeout-minutes: 15
     if: ${{ !inputs.os-matrix-only }}
     runs-on: ubuntu-latest
     permissions:
@@ -426,6 +434,7 @@ jobs:
         run: make test-e2eharness
 
   quickstart:
+    timeout-minutes: 15
     if: ${{ !inputs.os-matrix-only }}
     runs-on: ubuntu-latest
     permissions:
@@ -459,6 +468,7 @@ jobs:
   # github.event.pull_request.head.sha (the delivery tip). On push, head.sha
   # is empty and github.sha is the commit that was pushed; the script reports N/A.
   promotion-ready:
+    timeout-minutes: 15
     if: ${{ !inputs.os-matrix-only }}
     runs-on: ubuntu-latest
     permissions:
@@ -495,6 +505,7 @@ jobs:
   # ADR 0026 N1 (#481): hermetic arm land --pr fixture proof (post-merge
   # Action lives in arm-land.yml).
   arm-land-proof:
+    timeout-minutes: 15
     if: ${{ !inputs.os-matrix-only }}
     runs-on: ubuntu-latest
     permissions:
@@ -524,6 +535,7 @@ jobs:
 
   # ADR 0026 N1 (#483): full fixture-repo squash-merge proof bar (480–483).
   n1-proof:
+    timeout-minutes: 15
     if: ${{ !inputs.os-matrix-only }}
     runs-on: ubuntu-latest
     permissions:
@@ -552,6 +564,7 @@ jobs:
         run: bash scripts/n1-proof.sh
 
   govulncheck:
+    timeout-minutes: 15
     if: ${{ !inputs.os-matrix-only }}
     runs-on: ubuntu-latest
     permissions:
