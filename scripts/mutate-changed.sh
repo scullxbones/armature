@@ -5,14 +5,13 @@
 # Base:  ARMATURE_MUTATE_BASE (CI push uses the pre-push SHA), else
 #        origin/$GITHUB_BASE_REF, else origin/main.
 #
-# Gremlins v0.6.0 --diff treats the added lines of one hunk as a contiguous
-# span, so a context line between two edits is mutated and a later edit in
-# that hunk is skipped. This gate still unleashes each changed file, then
-# scores only lines added in `git diff -U0`. An old survivor on an untouched
-# line does not count. internal/ is strict. cmd/ is advisory and stops after
-# ARMATURE_MUTATE_CMD_CAP_SEC (default 600). That cap sits just above the
-# 490s diff-mode ceiling measured on this 4-core VM, so a normal cmd diff
-# finishes and a multi-file cmd run cannot occupy CI for an hour.
+# Execution is the added lines of `git diff -U0 --find-renames --find-copies`.
+# A move counts as added unless that detection says the line was unchanged.
+# Gremlins is given that diff with paths relative to the unleashed package,
+# because its default diff keeps hunk context and then spans LinesAdded lines
+# from the first added line. internal/ is strict. cmd/ is advisory and stops
+# after ARMATURE_MUTATE_CMD_CAP_SEC (default 600): SIGTERM to the gremlins
+# process group, then SIGKILL after ARMATURE_MUTATE_KILL_GRACE_SEC (default 5).
 
 set -eu
 
@@ -57,7 +56,7 @@ finish() {
 trap finish EXIT INT TERM
 
 diff_file="$guarddir/diff.txt"
-git diff -U0 --merge-base "$base" -- internal cmd >"$diff_file"
+git diff -U0 --find-renames --find-copies --merge-base "$base" -- internal cmd >"$diff_file"
 packages=$(python3 -c '
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -74,12 +73,17 @@ if [ -z "$packages" ]; then
 fi
 
 real_go=$(command -v go)
+real_git=$(command -v git)
 module_path=$(awk 'NR==1 && $1=="module" { print $2; exit }' "$code_root/go.mod")
 cp "$root/scripts/mutate_go_guard.sh" "$guarddir/go"
-chmod +x "$guarddir/go"
+cp "$root/scripts/mutate_git_diff.sh" "$guarddir/git"
+chmod +x "$guarddir/go" "$guarddir/git"
 export ARMATURE_REAL_GO="$real_go"
+export ARMATURE_REAL_GIT="$real_git"
 export ARMATURE_MODULE_PATH="$module_path"
 export ARMATURE_MUTATE_GUARD_DIR="$guarddir/log"
+export ARMATURE_SCRIPTS="$root/scripts"
+export ARMATURE_MUTATE_DIFF_FILE="$diff_file"
 mkdir -p "$guarddir/log" "$code_root/mutesting-report"
 export PATH="$guarddir:$PATH"
 
@@ -91,7 +95,80 @@ unset ARM_BIN || true
 fail=0
 # 600s is just above the 490s diff-mode ceiling measured on this 4-core VM.
 cmd_cap=${ARMATURE_MUTATE_CMD_CAP_SEC:-600}
+kill_grace=${ARMATURE_MUTATE_KILL_GRACE_SEC:-5}
 cmd_origin=""
+
+# A zombie still answers kill -0. A dead gremlins must not burn the rest of the cap.
+proc_live() {
+	_stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+	_rest=${_stat##*) }
+	case ${_rest%% *} in
+	Z|X) return 1 ;;
+	esac
+	return 0
+}
+
+stop_group() {
+	_pid=$1
+	kill -TERM "-$_pid" 2>/dev/null || true
+	_deadline=$(( $(date +%s) + kill_grace ))
+	while proc_live "$_pid"; do
+		if [ "$(date +%s)" -ge "$_deadline" ]; then
+			kill -KILL "-$_pid" 2>/dev/null || true
+			break
+		fi
+		sleep 0.2
+	done
+	wait "$_pid" 2>/dev/null || true
+}
+
+run_gremlins() {
+	_deadline=$1
+	shift
+	_pidfile=$guarddir/gpid
+	rm -f "$_pidfile"
+	python3 - "$_pidfile" "$@" << 'PY' &
+import os, sys
+os.setpgid(0, 0)
+with open(sys.argv[1], "w", encoding="utf-8") as fh:
+    fh.write(str(os.getpid()))
+os.execvp(sys.argv[2], sys.argv[2:])
+PY
+	_child=$!
+	_spins=0
+	while [ ! -s "$_pidfile" ]; do
+		if ! proc_live "$_child"; then
+			wait "$_child" 2>/dev/null || true
+			status=$?
+			timed_out=0
+			return 0
+		fi
+		_spins=$((_spins + 1))
+		if [ "$_spins" -gt 100 ]; then
+			echo "FAIL: gremlins process group did not start" >&2
+			kill -KILL "$_child" 2>/dev/null || true
+			wait "$_child" 2>/dev/null || true
+			status=1
+			timed_out=0
+			return 0
+		fi
+		sleep 0.05
+	done
+	gpid=$(cat "$_pidfile")
+	timed_out=0
+	while proc_live "$gpid"; do
+		if [ -n "$_deadline" ] && [ "$(date +%s)" -ge "$_deadline" ]; then
+			stop_group "$gpid"
+			timed_out=1
+			status=124
+			return 0
+		fi
+		sleep 0.2
+	done
+	wait "$gpid"
+	status=$?
+}
+
 for pkg in $packages; do
 	label=$(printf '%s' "$pkg" | tr '/' '-')
 	report="$code_root/mutesting-report/changed-${label}.json"
@@ -142,38 +219,19 @@ print(" ".join(args))
 	set +e
 	# Word-splitting is the argument list printed above. Patterns have no spaces.
 	# shellcheck disable=SC2086
+	export ARMATURE_MUTATE_PKG=$pkg
 	if [ "$advisory" -eq 1 ]; then
-		gremlins --config "$config" --silent unleash \
-			--threshold-efficacy 0 --threshold-mcover 0 \
-			--output "$report" \
-			$excludes \
-			"./$pkg" &
-		gpid=$!
 		deadline=$(( $(date +%s) + remain ))
-		timed_out=0
-		while kill -0 "$gpid" 2>/dev/null; do
-			if [ "$(date +%s)" -ge "$deadline" ]; then
-				kill "$gpid" 2>/dev/null || true
-				wait "$gpid" 2>/dev/null || true
-				timed_out=1
-				break
-			fi
-			sleep 1
-		done
-		if [ "$timed_out" -eq 0 ]; then
-			wait "$gpid"
-			status=$?
-		else
-			status=124
-		fi
 	else
-		gremlins --config "$config" --silent unleash \
-			--threshold-efficacy 0 --threshold-mcover 0 \
-			--output "$report" \
-			$excludes \
-			"./$pkg"
-		status=$?
+		deadline=""
 	fi
+	run_gremlins "$deadline" \
+		gremlins --config "$config" --silent unleash \
+		--diff "$base" \
+		--threshold-efficacy 0 --threshold-mcover 0 \
+		--output "$report" \
+		$excludes \
+		"./$pkg"
 	set -e
 	if [ "$status" -eq 124 ]; then
 		echo "cmd mutation skipped: wall-clock cap ${cmd_cap}s"

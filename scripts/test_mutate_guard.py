@@ -517,5 +517,57 @@ class ReportCommandTest(unittest.TestCase):
             self.assertIn("LIVED", buf.getvalue())
 
 
+class RelativizeDiffTest(unittest.TestCase):
+    def test_keeps_only_the_package_and_strips_its_prefix(self):
+        text = (
+            "diff --git a/internal/probe/a.go b/internal/probe/a.go\n"
+            "--- a/internal/probe/a.go\n"
+            "+++ b/internal/probe/a.go\n"
+            "@@ -7 +7 @@\n"
+            "-	if x > 0 {\n"
+            "+	if x >= 0 {\n"
+            "diff --git a/internal/other/b.go b/internal/other/b.go\n"
+            "--- a/internal/other/b.go\n"
+            "+++ b/internal/other/b.go\n"
+            "@@ -1 +1 @@\n"
+            "-	return 1\n"
+            "+	return 2\n"
+        )
+        got = mutate_guard.relativize_package_diff(text, "internal/probe")
+        self.assertIn("+++ b/a.go\n", got)
+        self.assertIn("diff --git a/a.go b/a.go\n", got)
+        self.assertNotIn("internal/other", got)
+        self.assertNotIn("internal/probe", got)
+
+    def test_rename_into_the_package_strips_only_the_new_path(self):
+        text = (
+            "diff --git a/internal/old/a.go b/internal/new/a.go\n"
+            "similarity index 81%\n"
+            "rename from internal/old/a.go\n"
+            "rename to internal/new/a.go\n"
+            "--- a/internal/old/a.go\n"
+            "+++ b/internal/new/a.go\n"
+            "@@ -6 +6 @@\n"
+            "-	return x + 1\n"
+            "+	return x + 2\n"
+        )
+        got = mutate_guard.relativize_package_diff(text, "internal/new")
+        self.assertIn("rename to a.go\n", got)
+        self.assertIn("rename from internal/old/a.go\n", got)
+        self.assertIn("+++ b/a.go\n", got)
+        self.assertIn("--- a/internal/old/a.go\n", got)
+        self.assertNotIn("rename to internal/new/a.go", got)
+
+    def test_prefix_does_not_match_a_longer_directory_name(self):
+        text = (
+            "diff --git a/internal/probeextra/a.go b/internal/probeextra/a.go\n"
+            "--- a/internal/probeextra/a.go\n"
+            "+++ b/internal/probeextra/a.go\n"
+            "@@ -1 +1 @@\n"
+            "+	return 1\n"
+        )
+        self.assertEqual(mutate_guard.relativize_package_diff(text, "internal/probe"), "")
+
+
 if __name__ == "__main__":
     unittest.main()

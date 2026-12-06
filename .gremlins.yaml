@@ -32,11 +32,11 @@ unleash:
     - "_windows\\.go$"
     - "filelock_other\\.go$"
 
-  # Percent thresholds are off. `make mutate` (CI and make check) scores
-  # only lines added versus the merge base. internal/ requires every mutant
-  # on those lines to be KILLED: zero lived, zero timed out, zero not
-  # covered. cmd/ prints the same counts and does not fail the gate. A
-  # mutant that does not compile is excluded, not a failure.
+  # Percent thresholds are off. `make mutate` (CI and make check) executes
+  # and scores only lines added versus the merge base. internal/ requires
+  # every mutant on those lines to be KILLED: zero lived, zero timed out,
+  # zero not covered. cmd/ prints the same counts and does not fail the
+  # gate. A mutant that does not compile is excluded, not a failure.
   # `make mutate-full` is the manual whole-repo measurement and is not a gate.
   # The old whole-repo efficacy of 99 scored `go test` exit 1 as killed, which
   # made a bad invocation look like 100%. It is not the changed-line rule.
