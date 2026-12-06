@@ -1,7 +1,10 @@
 package harness_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,37 +18,81 @@ import (
 // Black-box helpers drive only the built arm binary plus git and the filesystem.
 // They do not import package main.
 
-func armHuman(h *harness.Harness, dir string, args ...string) harness.RunResult {
+func armHuman(h *harness.Harness, dir string, args ...string) RunResult {
 	return armFormat(h, dir, "human", args...)
 }
 
-func armFormat(h *harness.Harness, dir, format string, args ...string) harness.RunResult {
+func armFormat(h *harness.Harness, dir, format string, args ...string) RunResult {
 	full := make([]string, 0, len(args)+4)
 	full = append(full, "--format", format, "--repo", dir)
 	full = append(full, args...)
-	return h.ExecIn(dir, full...)
+	return execArm(dir, h.ArmBinPath, full...)
 }
 
-func requireExit(t *testing.T, res harness.RunResult, code int) {
+// RunResult is one arm invocation as a user sees it.
+type RunResult struct {
+	Stdout   string
+	Stderr   string
+	ExitCode int
+}
+
+func (r RunResult) Combined() string {
+	return r.Stdout + r.Stderr
+}
+
+func execArm(dir, binPath string, args ...string) RunResult {
+	cmd := exec.CommandContext(context.Background(), binPath, args...)
+	cmd.Dir = dir
+	cmd.Env = envWithoutLogSlot()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	code := 0
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			code = exitErr.ExitCode()
+		} else {
+			code = -1
+			stderr.WriteString(err.Error())
+		}
+	}
+	return RunResult{Stdout: stdout.String(), Stderr: stderr.String(), ExitCode: code}
+}
+
+func envWithoutLogSlot() []string {
+	env := os.Environ()
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "ARM_LOG_SLOT=") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
+func requireExit(t *testing.T, res RunResult, code int) {
 	t.Helper()
 	if res.ExitCode != code {
 		t.Fatalf("exit %d, want %d\nstdout:\n%s\nstderr:\n%s", res.ExitCode, code, res.Stdout, res.Stderr)
 	}
 }
 
-func requireOK(t *testing.T, res harness.RunResult) {
+func requireOK(t *testing.T, res RunResult) {
 	t.Helper()
 	requireExit(t, res, 0)
 }
 
-func requireFail(t *testing.T, res harness.RunResult) {
+func requireFail(t *testing.T, res RunResult) {
 	t.Helper()
 	if res.ExitCode == 0 {
 		t.Fatalf("expected non-zero exit\nstdout:\n%s\nstderr:\n%s", res.Stdout, res.Stderr)
 	}
 }
 
-func requireText(t *testing.T, res harness.RunResult, substr string) {
+func requireText(t *testing.T, res RunResult, substr string) {
 	t.Helper()
 	if !strings.Contains(res.Combined(), substr) {
 		t.Fatalf("output missing %q\nstdout:\n%s\nstderr:\n%s", substr, res.Stdout, res.Stderr)
