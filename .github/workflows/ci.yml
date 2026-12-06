@@ -287,14 +287,19 @@ jobs:
         run: bash scripts/ci-path-shadow-engines.sh
       - name: PATH-shadow self-check
         run: bash scripts/ci-path-shadow-selfcheck.sh
-      - name: Fetch origin/main for the changed-file mutation base
-        run: git fetch --no-tags origin "${GITHUB_BASE_REF:-main}:refs/remotes/origin/${GITHUB_BASE_REF:-main}"
+      - name: Fetch PR base for changed-file mutation
+        if: github.event_name == 'pull_request'
+        run: git fetch --no-tags origin "${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: ${{ env.GO_VERSION }}
       - run: make check-job JOB=mutate
         env:
           CHECK_INSTALL_TOOLS: "1"
+          # A main push fetches origin/main only after that ref is the new tip,
+          # so diffing it skips the push. Compare against the pre-push SHA.
+          # Pull requests leave this empty and use origin/$GITHUB_BASE_REF.
+          ARMATURE_MUTATE_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
 
   check-git-2-34:
     if: ${{ !inputs.os-matrix-only }}

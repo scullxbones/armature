@@ -398,6 +398,12 @@ def changed_files(diff_text: str) -> set[str]:
     return {path for path, _line in changed_lines(diff_text) if gate_go_change(path)}
 
 
+# One backslash before the dot. Gremlins CLI flags replace the yaml list, and
+# a second backslash makes the pattern look for a literal "\.go" that never
+# matches. These files do not build on the Linux mutation runner.
+PLATFORM_EXCLUDE = (r"_windows\.go$", r"filelock_other\.go$")
+
+
 def exclude_regexp(rel_path: str) -> str:
     """Anchor a package-relative path so only that file is excluded."""
     escaped = re.escape(rel_path)

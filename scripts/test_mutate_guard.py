@@ -330,6 +330,15 @@ DIFF = """diff --git a/internal/oporder/locate.go b/internal/oporder/locate.go
 """
 
 
+class PlatformExcludeTest(unittest.TestCase):
+    def test_platform_patterns_match_unbuilt_files(self):
+        windows, other = mutate_guard.PLATFORM_EXCLUDE
+        self.assertRegex("net_windows.go", windows)
+        self.assertRegex("filelock_other.go", other)
+        self.assertNotRegex("net_windows.go", r"_windows\\.go$")
+        self.assertNotRegex("filelock_other.go", r"filelock_other\\.go$")
+
+
 class ChangedFileScopeTest(unittest.TestCase):
     def test_parser_keeps_added_lines_only(self):
         lines = mutate_guard.changed_lines(DIFF)

@@ -2,7 +2,8 @@
 # Changed-line mutation gate for internal/ and cmd/.
 #
 # Usage: scripts/mutate-changed.sh [code-root]
-# Base:  ARMATURE_MUTATE_BASE, else origin/$GITHUB_BASE_REF, else origin/main.
+# Base:  ARMATURE_MUTATE_BASE (CI push uses the pre-push SHA), else
+#        origin/$GITHUB_BASE_REF, else origin/main.
 #
 # Gremlins v0.6.0 --diff treats the added lines of one hunk as a contiguous
 # span, so a context line between two edits is mutated and a later edit in
@@ -17,7 +18,8 @@ root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 code_root=$(CDPATH= cd -- "$code_root" && pwd)
 config=${ARMATURE_MUTATE_CONFIG:-$root/.gremlins.yaml}
 
-if [ -n "${ARMATURE_MUTATE_BASE:-}" ]; then
+zero_sha=0000000000000000000000000000000000000000
+if [ -n "${ARMATURE_MUTATE_BASE:-}" ] && [ "$ARMATURE_MUTATE_BASE" != "$zero_sha" ]; then
 	base=$ARMATURE_MUTATE_BASE
 elif [ -n "${GITHUB_BASE_REF:-}" ]; then
 	base="origin/${GITHUB_BASE_REF}"
@@ -89,13 +91,14 @@ for pkg in $packages; do
 	excludes=$(python3 -c '
 import os, sys
 sys.path.insert(0, sys.argv[1])
-from mutate_guard import changed_files, exclude_regexp
+from mutate_guard import PLATFORM_EXCLUDE, changed_files, exclude_regexp
 root, pkg, diff_path = sys.argv[2], sys.argv[3], sys.argv[4]
 changed = changed_files(open(diff_path, encoding="utf-8").read())
 prefix = pkg.strip("./")
-# Patterns already in .gremlins.yaml. Repeating them keeps them if the CLI
-# replaces the config list.
-args = ["--exclude-files", r"_windows\\.go$", "--exclude-files", r"filelock_other\\.go$"]
+# CLI --exclude-files replaces the yaml list, so repeat the platform patterns.
+args = []
+for pattern in PLATFORM_EXCLUDE:
+    args.extend(["--exclude-files", pattern])
 for dirpath, _dirs, names in os.walk(os.path.join(root, prefix)):
     for name in names:
         if not name.endswith(".go") or name.endswith("_test.go"):
