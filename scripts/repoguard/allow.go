@@ -239,6 +239,42 @@ func gitNetAllows() []gitNetAllow {
 			Reason:  "absolute bundle file into refs/armature-tmp; origin fetch stays on networkCmd",
 		},
 		{
+			RelPath: "internal/gittest/bundle.go",
+			Func:    "BundleCreateAdvertised",
+			Site:    "gittest-bundle-create-push",
+			Reason:  "local bare path, not a named remote",
+		},
+		{
+			RelPath: "internal/gittest/bundle.go",
+			Func:    "BundleVerifyRestorable",
+			Site:    "gittest-bundle-verify-fetch",
+			Reason:  "absolute bundle file into a throwaway local bare",
+		},
+		{
+			RelPath: "internal/gittest/bundle.go",
+			Func:    "RestoreEvidence",
+			Site:    "gittest-restore-bundle-fetch",
+			Reason:  "absolute bundle file into a temp ref",
+		},
+		{
+			RelPath: "internal/gittest/bundle.go",
+			Func:    "RestoreEvidence",
+			Site:    "gittest-restore-ls-remote",
+			Reason:  "test double of the adapter origin probe",
+		},
+		{
+			RelPath: "internal/gittest/bundle.go",
+			Func:    "RestoreEvidence",
+			Site:    "gittest-restore-origin-fetch",
+			Reason:  "test double of the adapter origin fetch",
+		},
+		{
+			RelPath: "internal/gittest/gitport.go",
+			Func:    "FetchBranchToRef",
+			Site:    "gittest-fetch-branch-to-ref",
+			Reason:  "test double of the adapter origin fetch",
+		},
+		{
 			RelPath: "internal/e2e/harness/harness.go",
 			Func:    "New",
 			Site:    "e2e-local-origin-push",

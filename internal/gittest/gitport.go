@@ -256,6 +256,7 @@ func (r *Repo) FetchBranchToRef(branch, dstRef string) error {
 		return fmt.Errorf("fetch branch to ref: branch and destination ref are required")
 	}
 	spec := "+refs/heads/" + branch + ":" + dstRef
+	// gitnetallow: gittest-fetch-branch-to-ref test double of the adapter origin fetch
 	out, err := r.cmd("fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", spec).CombinedOutput()
 	if err != nil {
 		wrapped := fmt.Errorf("git fetch origin %s: %w\n%s", branch, err, out)

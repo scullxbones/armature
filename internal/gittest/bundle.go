@@ -141,6 +141,7 @@ func (r *Repo) BundleCreateAdvertised(outputPath, tipSHA, advertiseRef string) e
 		return fmt.Errorf("git init bare: %w: %s", err, out)
 	}
 	spec := tipSHA + ":" + advertiseRef
+	// gitnetallow: gittest-bundle-create-push local bare path, not a named remote
 	if out, err := r.cmd("push", bare, spec).CombinedOutput(); err != nil {
 		return fmt.Errorf("git push bare %s: %w\n%s", spec, err, out)
 	}
@@ -199,6 +200,7 @@ func (r *Repo) BundleVerifyRestorable(bundlePath, wantRef string) error {
 		return fmt.Errorf("git init bare: %w: %s", err, out)
 	}
 	spec := "+" + wantRef + ":" + wantRef
+	// gitnetallow: gittest-bundle-verify-fetch absolute bundle file into a throwaway local bare
 	fetch := exec.CommandContext(context.Background(), "git", "-C", bare, "fetch", "--no-tags", abs, spec) //nolint:gosec // G204: git is constant
 	if out, err := fetch.CombinedOutput(); err != nil {
 		return fmt.Errorf("git fetch bundle into verify bare %s: %w\n%s", spec, err, out)
@@ -224,6 +226,7 @@ func (r *Repo) RestoreEvidence(bundlePath, advertiseRef, opsBranch string) (bool
 	defer release()
 	bundleTmp := ref + "/bundle"
 	spec := "+" + advertiseRef + ":" + bundleTmp
+	// gitnetallow: gittest-restore-bundle-fetch absolute bundle file into a temp ref
 	if out, fetchErr := r.cmd("fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", abs, spec).CombinedOutput(); fetchErr != nil {
 		return false, "", "", false, false, fmt.Errorf("restore evidence: load bundle: %w\n%s", fetchErr, out)
 	}
@@ -232,6 +235,7 @@ func (r *Repo) RestoreEvidence(bundlePath, advertiseRef, opsBranch string) (bool
 		return false, "", "", false, false, fmt.Errorf("restore evidence: resolve recovered tip: %w", err)
 	}
 	remoteRef := "refs/heads/" + opsBranch
+	// gitnetallow: gittest-restore-ls-remote test double of the adapter origin probe
 	ls, lsErr := r.cmd("ls-remote", "--refs", "origin", remoteRef).CombinedOutput()
 	if lsErr != nil {
 		return false, "", "", false, false, fmt.Errorf("restore evidence: ls-remote origin failed (fail-closed): %w\n%s", lsErr, ls)
@@ -241,6 +245,7 @@ func (r *Repo) RestoreEvidence(bundlePath, advertiseRef, opsBranch string) (bool
 	}
 	originTmp := ref + "/origin"
 	originSpec := "+" + remoteRef + ":" + originTmp
+	// gitnetallow: gittest-restore-origin-fetch test double of the adapter origin fetch
 	if out, fetchErr := r.cmd("fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", originSpec).CombinedOutput(); fetchErr != nil {
 		return false, "", "", false, false, fmt.Errorf("restore evidence: fetch origin: %w\n%s", fetchErr, out)
 	}
