@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestSourceManifest_omitemptyRawMessageBypass_REQ_REPOGUARD(t *testing.T) {
@@ -1797,6 +1800,95 @@ func TestGitHermetic_byteNameRequiresIsolation_REQ_REPOGUARD(t *testing.T) {
 	if !strings.Contains(errOut, "without TestMain isolation") {
 		t.Fatalf("got %s", errOut)
 	}
+}
+
+func TestClockPurityDocMatchesForbidigo_REQ_QLTYCNTRL_S2(t *testing.T) {
+	t.Parallel()
+	root := repoRoot(t)
+	doc, err := os.ReadFile(filepath.Join(root, "docs/design/quality-controls.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	yml, err := os.ReadFile(filepath.Join(root, ".golangci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := forbidigoTimeNowEnabled(yml); err != nil {
+		t.Fatal(err)
+	}
+	disabled := []byte(`version: "2"
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    forbidigo:
+      forbid:
+        - pattern: '^time\.Now$'
+          msg: use injected clock parameters instead of time.Now()
+`)
+	if err := forbidigoTimeNowEnabled(disabled); err == nil {
+		t.Fatal("pattern left under settings must not pass when forbidigo is off linters.enable")
+	}
+	if bytes.Contains(doc, []byte("internal/decompose/apply.go:160")) ||
+		bytes.Contains(doc, []byte("No lint rule currently bans `time.Now()`")) {
+		t.Fatal("C6 still says time.Now is unbanned in decompose; forbidigo already rejects it. Delete the GAP claim.")
+	}
+}
+
+func asMap(v any) (map[string]any, bool) {
+	m, ok := v.(map[string]any)
+	return m, ok
+}
+
+func forbidigoTimeNowEnabled(yml []byte) error {
+	var root map[string]any
+	if err := yaml.Unmarshal(yml, &root); err != nil {
+		return err
+	}
+	linters, ok := asMap(root["linters"])
+	if !ok {
+		return fmt.Errorf("linters block missing")
+	}
+	if linters["default"] != "none" {
+		return fmt.Errorf("linters.default must stay none so enable is the whole set")
+	}
+	list, ok := linters["enable"].([]any)
+	if !ok {
+		return fmt.Errorf("linters.enable missing")
+	}
+	enabled := false
+	for _, item := range list {
+		if item == "forbidigo" {
+			enabled = true
+		}
+	}
+	if !enabled {
+		return fmt.Errorf("forbidigo is not in linters.enable; a leftover pattern does not run under default: none")
+	}
+	settings, ok := asMap(linters["settings"])
+	if !ok {
+		return fmt.Errorf("linters.settings missing")
+	}
+	forbidigo, ok := asMap(settings["forbidigo"])
+	if !ok {
+		return fmt.Errorf("forbidigo settings missing")
+	}
+	rules, ok := forbidigo["forbid"].([]any)
+	if !ok {
+		return fmt.Errorf("forbidigo.forbid missing")
+	}
+	for _, rule := range rules {
+		item, ok := asMap(rule)
+		if !ok || item["pattern"] != `^time\.Now$` {
+			continue
+		}
+		msg, ok := item["msg"].(string)
+		if ok && strings.Contains(msg, "use injected clock parameters instead of time.Now()") {
+			return nil
+		}
+	}
+	return fmt.Errorf("enabled forbidigo has no time.Now ban that names the injected clock")
 }
 
 func legacyIgnoreSubstring(src string) bool {
