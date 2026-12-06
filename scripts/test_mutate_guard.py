@@ -215,7 +215,7 @@ class ShimGuardTest(unittest.TestCase):
             )
             self.assertEqual(
                 seen.read_text(encoding="utf-8").splitlines(),
-                ["test", "-timeout", "1s", "-failfast", "."],
+                ["test", "-count=1", "-timeout", "1s", "-failfast", "."],
             )
 
     def test_shim_rewrites_module_path_to_cmd_armature_at_module_root(self):

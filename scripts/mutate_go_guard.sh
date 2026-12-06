@@ -84,6 +84,29 @@ errfile=$(mktemp)
 if [ -z "${GOMAXPROCS:-}" ]; then
 	export GOMAXPROCS=1
 fi
+# A cached `go test` returns in milliseconds. Gremlins then sets the mutant
+# context timeout to that duration times the coefficient, which is shorter
+# than process startup, so every mutant is timed out. -count=1 forces the
+# coverage run and the mutant run to execute.
+has_count=0
+for arg in "$@"; do
+	case "$arg" in
+	-count | -count=*) has_count=1 ;;
+	esac
+done
+if [ "$has_count" -eq 0 ]; then
+	_count_args=$(mktemp)
+	printf '%s\n' "$1" "-count=1" >"$_count_args"
+	shift
+	for arg in "$@"; do
+		printf '%s\n' "$arg" >>"$_count_args"
+	done
+	set --
+	while IFS= read -r arg; do
+		set -- "$@" "$arg"
+	done <"$_count_args"
+	rm -f "$_count_args"
+fi
 "$real" "$@" >"$outfile" 2>"$errfile"
 status=$?
 cat "$outfile"
