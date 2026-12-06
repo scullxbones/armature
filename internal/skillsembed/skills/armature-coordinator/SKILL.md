@@ -900,8 +900,7 @@ fi
 gate**. Per the story-lifecycle rule, the full gate runs mandatorily at each
 task's **current** final head (worker's responsibility, see the
 armature-worker skill) and once cumulatively at story integration (this
-step). Workers iterate against the cheaper fast gate (`make check-fast` when
-that target exists; otherwise targeted existing checks — see the
+step). Workers iterate against the cheaper fast gate (`make check-fast`; see the
 armature-worker skill) and MUST NOT run the full gate on **intermediate**
 remediations. After the
 **last** remediation commit on a task — before the hard-scoped confirmation

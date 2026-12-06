@@ -23,7 +23,7 @@ showed up.
 
 Competitive detail in the market analysis is point-in-time (March 2026) and
 lives in `docs/archive/ai-context-management-market-analysis.md`. Prefer the
-architectural columns above over star counts when the landscape moves.
+architectural columns above when the landscape moves.
 
 ## Where Armature is the fit
 
@@ -53,8 +53,8 @@ bootstrap → worker-init → sources add/sync/verify
 ad-hoc nodes. It is not a shortcut past grounding:
 
 - Birth confidence is always **`draft`**.
-- Tasks need `--acceptance` (JSON array). Synopsis docs that omit it will fail
-  Graph Finding on create.
+- Tasks need `--acceptance` (a JSON array). `arm create` refuses a task that
+  omits it: the write is missing a required field.
 - `create --source` is not the same flag as `sources link --source-id`.
 - Until you **cite** (`sources link` or accept-citation) and **`arm dag
   transition`** the draft subgraph to verified, `arm ready` stays empty even
@@ -74,7 +74,7 @@ This was the sharpest foreign-repo footgun.
 | --- | --- | --- |
 | `arm list` | Shows open issues | Shows open issues |
 | `arm ready` | Empty | Lists claimable verified leaves |
-| `arm ready --explain` | Can report that nothing is excluded while drafts are skipped | Explains real blockers for open verified issues |
+| `arm ready --explain` | Omits drafts, so an all-draft queue prints no lines | Lists each open verified issue that is not ready, with its blocker or inactive parent |
 | `arm claim <id>` | Often still works by id | Normal ready → claim path |
 
 `ComputeReady` skips `provenance.confidence == draft`. Empty ready plus empty

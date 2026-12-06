@@ -4,6 +4,7 @@
 
 set -euo pipefail
 
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT="${1:-.}"
 cd "$REPO_ROOT"
 
@@ -117,7 +118,9 @@ if [[ $HAS_GO -eq 1 ]]; then
 
         if command -v golangci-lint >/dev/null 2>&1; then
             echo "==> golangci-lint run $TEST_DIR_PATTERNS"
-            XDG_CACHE_HOME=/tmp/golangci-lint-cache golangci-lint run $TEST_DIR_PATTERNS
+            # The pin lives in this checkout's Makefile, not the repo-root argument's.
+            lint_version=$(sed -n 's/^GOLANGCI_LINT_VERSION[[:space:]]*:=[[:space:]]*//p' "$SCRIPT_DIR/../Makefile")
+            "$SCRIPT_DIR/run-golangci-lint.sh" "$lint_version" $TEST_DIR_PATTERNS
         else
             echo "golangci-lint not found; skipping lint step (install to enforce locally)" >&2
         fi

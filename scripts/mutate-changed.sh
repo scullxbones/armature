@@ -9,9 +9,11 @@
 # A move counts as added unless that detection says the line was unchanged.
 # Gremlins is given that diff with paths relative to the unleashed package,
 # because its default diff keeps hunk context and then spans LinesAdded lines
-# from the first added line. internal/ is strict. cmd/ is advisory and stops
-# after ARMATURE_MUTATE_CMD_CAP_SEC (default 600): SIGTERM to the gremlins
-# process group, then SIGKILL after ARMATURE_MUTATE_KILL_GRACE_SEC (default 5).
+# from the first added line. internal/ is strict. Only the cmd mutant verdict
+# is advisory: a red cmd baseline or a gremlins invocation error still fails
+# the gate. cmd/ stops after ARMATURE_MUTATE_CMD_CAP_SEC (default 600):
+# SIGTERM to the gremlins process group, then SIGKILL after
+# ARMATURE_MUTATE_KILL_GRACE_SEC (default 5).
 # internal/ fails (it is not skipped) when ARMATURE_MUTATE_INTERNAL_BUDGET_SEC
 # (default 900) elapses. The message names the package and mutants done/left.
 

@@ -309,7 +309,7 @@ lint: adr-principles
 		echo "Then ensure ~/go/bin is on your PATH."; \
 		exit 1; \
 	}
-	XDG_CACHE_HOME=/tmp/golangci-lint-cache golangci-lint run ./...
+	@scripts/run-golangci-lint.sh "$(GOLANGCI_LINT_VERSION)" ./...
 	@scripts/check-bash32-scripts.sh .
 	@scripts/check-guard-no-ambient-tools.sh .
 	@scripts/check-porcelain-failclosed.sh .
