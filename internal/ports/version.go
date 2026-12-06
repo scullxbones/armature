@@ -1,7 +1,7 @@
 package ports
 
 import (
-	"fmt"
+	"errors"
 	"strconv"
 	"strings"
 	"unicode"
@@ -19,7 +19,7 @@ type Version struct {
 
 // String renders X.Y.Z. Prereleases append "-pre".
 func (v Version) String() string {
-	s := fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch)
+	s := strconv.Itoa(v.Major) + "." + strconv.Itoa(v.Minor) + "." + strconv.Itoa(v.Patch)
 	if v.PreRelease {
 		return s + "-pre"
 	}
@@ -53,26 +53,26 @@ func ParseGitVersionOutput(out string) (Version, error) {
 	lower := strings.ToLower(line)
 	const prefix = "git version "
 	if !strings.HasPrefix(lower, prefix) {
-		return Version{}, fmt.Errorf("unrecognized git --version output %q", line)
+		return Version{}, errors.New("unrecognized git --version output " + strconv.Quote(line))
 	}
 	rest := strings.TrimSpace(line[len(prefix):])
 	if rest == "" {
-		return Version{}, fmt.Errorf("unrecognized git --version output %q", line)
+		return Version{}, errors.New("unrecognized git --version output " + strconv.Quote(line))
 	}
 	if i := strings.IndexByte(rest, ' '); i >= 0 {
 		rest = rest[:i]
 	}
 	parts := strings.Split(rest, ".")
 	if len(parts) < 2 {
-		return Version{}, fmt.Errorf("unrecognized git version %q", rest)
+		return Version{}, errors.New("unrecognized git version " + strconv.Quote(rest))
 	}
 	major, err := strconv.Atoi(parts[0])
 	if err != nil {
-		return Version{}, fmt.Errorf("unrecognized git version %q", rest)
+		return Version{}, errors.New("unrecognized git version " + strconv.Quote(rest))
 	}
 	minor, err := strconv.Atoi(parts[1])
 	if err != nil {
-		return Version{}, fmt.Errorf("unrecognized git version %q", rest)
+		return Version{}, errors.New("unrecognized git version " + strconv.Quote(rest))
 	}
 	patch := 0
 	pre := false
@@ -83,11 +83,11 @@ func ParseGitVersionOutput(out string) (Version, error) {
 			digits++
 		}
 		if digits == 0 {
-			return Version{}, fmt.Errorf("unrecognized git version %q", rest)
+			return Version{}, errors.New("unrecognized git version " + strconv.Quote(rest))
 		}
 		patch, err = strconv.Atoi(patchPart[:digits])
 		if err != nil {
-			return Version{}, fmt.Errorf("unrecognized git version %q", rest)
+			return Version{}, errors.New("unrecognized git version " + strconv.Quote(rest))
 		}
 		if digits < len(patchPart) {
 			pre = true
