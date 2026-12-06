@@ -6,6 +6,8 @@
 
 set -eu
 
+script_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+
 if ! command -v gremlins >/dev/null 2>&1; then
 	echo "FAIL: gremlins is required for the scope proof" >&2
 	exit 1
@@ -78,3 +80,26 @@ if "a.go" not in files:
     raise SystemExit(f"FAIL: changed file produced no mutants: {sorted(files)}")
 print("OK: an unchanged file is not generated into the mutation set")
 PY
+
+# check-git-floor does not fetch origin/main. Missing base skips only when
+# asked; otherwise it fails before any mutant is scored.
+skip_repo=$(mktemp -d)
+git -C "$skip_repo" init -q
+git -C "$skip_repo" config user.email scope@example.com
+git -C "$skip_repo" config user.name scope
+git -C "$skip_repo" commit -q --allow-empty -m init
+if ARMATURE_MUTATE_SKIP_WITHOUT_BASE=1 "$script_root/scripts/mutate-changed.sh" "$skip_repo" >"$skip_repo/out" 2>&1; then
+	grep -q "base origin/main is absent; skipping" "$skip_repo/out"
+else
+	echo "FAIL: missing origin/main should skip when ARMATURE_MUTATE_SKIP_WITHOUT_BASE=1" >&2
+	cat "$skip_repo/out" >&2
+	exit 1
+fi
+if ARMATURE_MUTATE_SKIP_WITHOUT_BASE= "$script_root/scripts/mutate-changed.sh" "$skip_repo" >"$skip_repo/out" 2>&1; then
+	echo "FAIL: missing origin/main must fail when the skip flag is unset" >&2
+	cat "$skip_repo/out" >&2
+	exit 1
+fi
+grep -q "mutation base origin/main is not in this repo" "$skip_repo/out"
+rm -rf "$skip_repo"
+echo "OK: missing mutation base fails closed unless check-git-floor skips it"

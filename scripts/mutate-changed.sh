@@ -27,15 +27,21 @@ else
 	base=origin/main
 fi
 
-if ! command -v gremlins >/dev/null 2>&1; then
-	echo "gremlins not found. Install with:" >&2
-	echo "  go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0" >&2
+cd "$code_root"
+if ! git rev-parse --verify --quiet "$base" >/dev/null; then
+	# check-git-floor runs on a checkout that does not fetch origin/main.
+	# The mutate CI job fetches its base and must not set this.
+	if [ "${ARMATURE_MUTATE_SKIP_WITHOUT_BASE:-}" = "1" ]; then
+		echo "changed-code mutation: base ${base} is absent; skipping"
+		exit 0
+	fi
+	echo "FAIL: mutation base ${base} is not in this repo. Fetch it before make mutate." >&2
 	exit 1
 fi
 
-cd "$code_root"
-if ! git rev-parse --verify --quiet "$base" >/dev/null; then
-	echo "FAIL: mutation base ${base} is not in this repo. Fetch it before make mutate." >&2
+if ! command -v gremlins >/dev/null 2>&1; then
+	echo "gremlins not found. Install with:" >&2
+	echo "  go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0" >&2
 	exit 1
 fi
 
