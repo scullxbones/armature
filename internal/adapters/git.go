@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/ports"
 	"github.com/scullxbones/armature/internal/redact"
 )
 
@@ -337,13 +338,6 @@ func (c *Client) IsWorkingTreeDirty() (bool, error) {
 		}
 	}
 	return false, nil
-}
-
-type DirtyEntry struct {
-	Path      string
-	OldPath   string
-	Untracked bool
-	Ignored   bool
 }
 
 func (c *Client) DirtyEntries() ([]DirtyEntry, error) {
@@ -854,28 +848,8 @@ func safeNetworkErr(cause error, format string, args ...any) error {
 	}
 }
 
-// ErrRemoteRefMissing reports that origin was reachable but the requested
-// branch/ref is not advertised. Distinct from transport/unreachable failures.
-var ErrRemoteRefMissing = errors.New("couldn't find remote ref")
-
-// IsRemoteRefMissing reports whether err (or its chain/text) is an absent
-// advertised remote ref rather than an unreachable origin / other fetch failure.
-func IsRemoteRefMissing(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, ErrRemoteRefMissing) {
-		return true
-	}
-	return remoteRefMissingText(err.Error())
-}
-
 func remoteRefMissingText(s string) bool {
-	lower := strings.ToLower(s)
-	return strings.Contains(lower, "couldn't find remote ref") ||
-		strings.Contains(lower, "does not exist in remote") ||
-		strings.Contains(lower, "no such ref") ||
-		(strings.Contains(lower, "remote ref") && strings.Contains(lower, "not found"))
+	return ports.IsRemoteRefMissing(errors.New(s))
 }
 
 // FetchTrackingRefWithoutMovingHEAD updates refs/remotes/origin/<branch> from origin without
@@ -1103,26 +1077,6 @@ func (c *Client) RevListCount(rangeSpec string) (int, error) {
 	return n, nil
 }
 
-type LogEntry struct {
-	SHA     string
-	Subject string
-	Author  string
-	Date    string
-	// Parents holds the SHAs of this commit's parent commits, from git log's
-	// %P. Empty for the repository's root commit, one entry for an ordinary
-	// commit, two or more for a genuine merge commit.
-	Parents []string
-}
-
-// ParentCount returns the number of parent commits this entry has. A
-// genuine merge commit has 2 or more; an ordinary commit has exactly 1; a
-// root commit has 0. Used to distinguish a real merge commit from an
-// ordinary commit whose subject merely happens to look like one (e.g. a
-// hand-written "merge: ID description" subject on a single-parent commit).
-func (e LogEntry) ParentCount() int {
-	return len(e.Parents)
-}
-
 const gitLogPretty = "%H%x00%s%x00%ae%x00%ai%x00%P"
 
 // LogRange returns log entries reachable from head but not from base
@@ -1249,17 +1203,6 @@ func (c *Client) RemovePartiallyProvisionedWorktree(path string) error {
 		return fmt.Errorf("force-remove partial worktree %s: %w\n%s", path, err, out)
 	}
 	return nil
-}
-
-// DiffStatusEntry represents one line of `git diff --name-status` output.
-// Status is the raw git status code (e.g. "A", "M", "D", or "R100" for a
-// rename with a 100% similarity score). For renames, OldPath is the source
-// path and Path is the destination path; for all other statuses OldPath is
-// empty.
-type DiffStatusEntry struct {
-	Status  string
-	Path    string
-	OldPath string
 }
 
 // DiffNameStatusRange returns file changes between baseSHA and head, with
@@ -1521,30 +1464,6 @@ func (c *Client) CommitterUnixRange(rangeSpec string) ([]int64, error) {
 	return outUnix, nil
 }
 
-// CommitWalkEntry is one commit from CommitWalkReverse: identity, committer
-// time, first parent (empty for roots), and paths changed vs that parent
-// (full tree for roots). Matches DiffNameOnlyRange(firstParent, sha) /
-// ListFilesAtCommit for roots.
-type CommitWalkEntry struct {
-	SHA           string
-	CommitterUnix int64
-	FirstParent   string
-	ChangedFiles  []string
-}
-
-// BlobRef names a tree path at a revision for a cat-file batch Read (`rev:path`).
-type BlobRef struct {
-	Rev  string
-	Path string
-}
-
-// BlobResult is one cat-file batch Read response. OK is false when the path is
-// missing at Rev (cat-file "missing"); that is not an error.
-type BlobResult struct {
-	Content []byte
-	OK      bool
-}
-
 // commitWalkFormat is TAB-separated sha/ct/parents so -z can NUL-delimit
 // headers from paths. Avoids embedding %x00 in --format (ambiguous with -z).
 const commitWalkFormat = "%H%x09%ct%x09%P"
@@ -1623,7 +1542,7 @@ type FilesBatchSession struct {
 }
 
 // BeginFilesBatch starts a Git 2.25+ `cat-file --batch` session.
-func (c *Client) BeginFilesBatch() (*FilesBatchSession, error) {
+func (c *Client) BeginFilesBatch() (ports.BlobBatch, error) {
 	cmd := c.cmd("cat-file", "--batch")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

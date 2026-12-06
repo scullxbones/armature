@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -30,12 +30,13 @@ func TestReplayCostBoundedWithNOneRunLogs_REQ_CLAIMORD_W14(t *testing.T) { //nol
 		gittest.Git(t, dir, "commit", "-m", "log "+wid)
 	}
 	stateDir := t.TempDir()
-	first, firstRes, err := Run(stateDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	first, firstRes, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	assert.True(t, firstRes.FullReplay)
 	assert.Equal(t, n, firstRes.OpsProcessed)
 	assert.Equal(t, n, len(first.Issues))
-	cp, err := LoadCheckpoint(filepath.Join(stateDir, "checkpoint.json"))
+	cp, err := LoadCheckpoint(portfake.IO(), filepath.Join(stateDir, "checkpoint.json"))
 	require.NoError(t, err)
 	require.NotEmpty(t, cp.LastCommitSHA)
 
@@ -48,14 +49,16 @@ func TestReplayCostBoundedWithNOneRunLogs_REQ_CLAIMORD_W14(t *testing.T) { //nol
 	gittest.Git(t, dir, "add", "ops/cattle-a.log")
 	gittest.Git(t, dir, "commit", "-m", "one new op")
 
-	second, secondRes, err := Run(stateDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	second, secondRes, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	assert.False(t, secondRes.FullReplay)
 	assert.Equal(t, 1, secondRes.OpsProcessed, "incremental must apply only the new line, not N cattle logs")
 	assert.Equal(t, "new", second.Issues["task-01"].Notes[0].Msg)
 
 	coldDir := t.TempDir()
-	cold, coldRes, err := Run(coldDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	cold, coldRes, err := Run(coldDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	assert.True(t, coldRes.FullReplay)
 	assert.Greater(t, coldRes.OpsProcessed, n)
@@ -88,7 +91,7 @@ func TestRebuildCost_PendingMeetsNewCommits_REQ_HOSTREF_S1_T2(t *testing.T) { //
 	require.True(t, firstRes.FullReplay)
 	require.Equal(t, n, firstRes.OpsProcessed)
 
-	require.NoError(t, ops.AppendOp(filepath.Join(dir, "ops", "cattle-a.log"), ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), filepath.Join(dir, "ops", "cattle-a.log"), ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 200, WorkerID: "cattle-a",
 		Payload: ops.Payload{ExternalRef: hostURLA, ExternalRole: "engineering"},
 	}))
@@ -97,7 +100,7 @@ func TestRebuildCost_PendingMeetsNewCommits_REQ_HOSTREF_S1_T2(t *testing.T) { //
 	require.False(t, pendingRes.FullReplay)
 	require.Equal(t, 1, pendingRes.OpsProcessed, "pending alone stays incremental")
 
-	require.NoError(t, ops.AppendOp(filepath.Join(dir, "ops", "cattle-b.log"), ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), filepath.Join(dir, "ops", "cattle-b.log"), ops.Op{
 		Type: ops.OpNote, TargetID: "task-02", Timestamp: 201, WorkerID: "cattle-b",
 		Payload: ops.Payload{Msg: "other"},
 	}))
@@ -129,22 +132,25 @@ func TestIncrementalReplayAppliesUncommittedDiskOps_REQ_CLAIMORD_W14(t *testing.
 	gittest.Git(t, dir, "commit", "-m", "create")
 
 	stateDir := t.TempDir()
-	_, _, err := Run(stateDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	_, _, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 
-	require.NoError(t, ops.AppendOp(filepath.Join(dir, "ops", "cattle-a.log"), ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), filepath.Join(dir, "ops", "cattle-a.log"), ops.Op{
 		Type: ops.OpNote, TargetID: "task-01", Timestamp: 200, WorkerID: "cattle-a",
 		Payload: ops.Payload{Msg: "disk-only"},
 	}))
 
-	second, secondRes, err := Run(stateDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	second, secondRes, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	assert.False(t, secondRes.FullReplay)
 	assert.Equal(t, 1, secondRes.OpsProcessed)
 	require.NotEmpty(t, second.Issues["task-01"].Notes)
 	assert.Equal(t, "disk-only", second.Issues["task-01"].Notes[0].Msg)
 
-	third, thirdRes, err := Run(stateDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	third, thirdRes, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	assert.Equal(t, 0, thirdRes.OpsProcessed, "already-applied disk ops must not replay every run")
 	assert.Equal(t, "disk-only", third.Issues["task-01"].Notes[0].Msg)
@@ -163,21 +169,23 @@ func TestIncremental_PendingExternalRefThenCommitMatchesCold_REQ_HOSTREF_S1_T2(t
 	gittest.Git(t, dir, "commit", "-m", "create")
 
 	stateDir := t.TempDir()
-	_, firstRes, err := Run(stateDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	_, firstRes, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	assert.True(t, firstRes.FullReplay)
 
 	logPath := filepath.Join(dir, "ops", "cattle-a.log")
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 200, WorkerID: "cattle-a",
 		Payload: ops.Payload{ExternalRef: hostURLA, ExternalRole: "engineering"},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 201, WorkerID: "cattle-a",
 		Payload: ops.Payload{ExternalRef: hostURLA, ExternalRole: "engineering"},
 	}))
 
-	pending, pendingRes, err := Run(stateDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	pending, pendingRes, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	assert.False(t, pendingRes.FullReplay)
 	assert.Equal(t, 2, pendingRes.OpsProcessed)
@@ -189,13 +197,15 @@ func TestIncremental_PendingExternalRefThenCommitMatchesCold_REQ_HOSTREF_S1_T2(t
 	gittest.Git(t, dir, "add", "ops/cattle-a.log")
 	gittest.Git(t, dir, "commit", "-m", "external-ref")
 
-	afterCommit, afterRes, err := Run(stateDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	afterCommit, afterRes, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	assert.True(t, afterRes.FullReplay,
 		"pending-derived cache that meets newly committed events rebuilds from committed history")
 
 	coldDir := t.TempDir()
-	cold, coldRes, err := Run(coldDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	cold, coldRes, err := Run(coldDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	assert.True(t, coldRes.FullReplay)
 
@@ -204,9 +214,9 @@ func TestIncremental_PendingExternalRefThenCommitMatchesCold_REQ_HOSTREF_S1_T2(t
 	assert.Equal(t, coldRes.OpsProcessed, afterRes.OpsProcessed,
 		"rebuild cost is a full committed walk, not a second apply of pending lines")
 
-	incIdx, err := LoadIndex(filepath.Join(stateDir, "index.json"))
+	incIdx, err := LoadIndex(portfake.IO(), filepath.Join(stateDir, "index.json"))
 	require.NoError(t, err)
-	coldIdx, err := LoadIndex(filepath.Join(coldDir, "index.json"))
+	coldIdx, err := LoadIndex(portfake.IO(), filepath.Join(coldDir, "index.json"))
 	require.NoError(t, err)
 	assert.Equal(t, coldIdx["task-01"].CurrentHostURL, incIdx["task-01"].CurrentHostURL)
 	assert.Equal(t, coldIdx["task-01"].LiveHostURLs, incIdx["task-01"].LiveHostURLs)
@@ -225,7 +235,8 @@ func TestCommitIncremental_MissingCheckpointSHAForcesColdReplay_REQ_CLAIMORD_W14
 	gittest.Git(t, dir, "commit", "-m", "create")
 
 	stateDir := t.TempDir()
-	_, firstRes, err := Run(stateDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	_, firstRes, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	assert.True(t, firstRes.FullReplay)
 
@@ -238,14 +249,16 @@ func TestCommitIncremental_MissingCheckpointSHAForcesColdReplay_REQ_CLAIMORD_W14
 	gittest.Git(t, dir, "add", "ops/cattle-a.log")
 	gittest.Git(t, dir, "commit", "-m", "rename src to src2")
 
-	second, secondRes, err := Run(stateDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	second, secondRes, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	assert.False(t, secondRes.FullReplay)
 	require.Equal(t, []string{"src2/foo.go"}, second.Issues["task-01"].Scope)
 
 	gittest.Git(t, dir, "commit", "--amend", "-m", "rename src to src2 amended")
 
-	third, thirdRes, err := Run(stateDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	third, thirdRes, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	assert.True(t, thirdRes.FullReplay, "absent checkpoint SHA must force a cold replay")
 	require.Equal(t, []string{"src2/foo.go"}, third.Issues["task-01"].Scope,
@@ -269,7 +282,7 @@ func writeMaterializeOpLog(t *testing.T, repo, rel string, log []ops.Op) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, nil, 0o644))
 	for _, op := range log {
-		require.NoError(t, ops.AppendOp(path, op))
+		require.NoError(t, ops.AppendOp(portfake.IO(), path, op))
 	}
 }
 
@@ -381,7 +394,7 @@ func FuzzTwoWorkerHostRefInterleavingMatchesCold_REQ_HOSTREF_S1_T2(f *testing.F)
 
 func TestIncremental_V1CheckpointWithoutHostRefsRebuilds_REQ_HOSTREF_S1_T2(t *testing.T) { //nolint:paralleltest // gittest.IsolateGit
 	dir, stateDir := twoWorkerHostRefFixture(t)
-	require.NoError(t, ops.AppendOp(filepath.Join(dir, "ops", "cattle-a.log"), ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), filepath.Join(dir, "ops", "cattle-a.log"), ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 200, WorkerID: "cattle-a",
 		Payload: ops.Payload{ExternalRef: hostURLA, ExternalRole: "engineering"},
 	}))
@@ -393,13 +406,13 @@ func TestIncremental_V1CheckpointWithoutHostRefsRebuilds_REQ_HOSTREF_S1_T2(t *te
 	require.True(t, firstRes.FullReplay)
 
 	issuePath := filepath.Join(stateDir, "issues", "task-01.json")
-	issue, err := LoadIssue(issuePath)
+	issue, err := LoadIssue(portfake.IO(), issuePath)
 	require.NoError(t, err)
 	require.NotEmpty(t, issue.HostRefs)
 	issue.HostRefs = nil
-	require.NoError(t, WriteIssue(filepath.Join(stateDir, "issues"), issue))
+	require.NoError(t, WriteIssue(portfake.IO(), filepath.Join(stateDir, "issues"), issue))
 
-	cp, err := LoadCheckpoint(filepath.Join(stateDir, "checkpoint.json"))
+	cp, err := LoadCheckpoint(portfake.IO(), filepath.Join(stateDir, "checkpoint.json"))
 	require.NoError(t, err)
 	raw, err := json.Marshal(checkpoint{
 		LastCommitSHA: cp.LastCommitSHA,
@@ -431,12 +444,13 @@ func twoWorkerHostRefFixture(t *testing.T) (dir, stateDir string) {
 }
 
 func hostRefRunOpts(dir string) Options {
-	return Options{WriteStateFiles: true, OpsWorktree: dir}
+	return Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir}
 }
 
 func pinOporderCutoverAtHEAD(t *testing.T, worktree string) {
 	t.Helper()
-	sha, err := adapters.New(worktree).HeadSHA()
+	sha, err := gittest.Open(worktree).HeadSHA()
 	require.NoError(t, err)
 	require.NotEmpty(t, sha)
 	require.NoError(t, gittest.SetLocalConfig(worktree, "armature.oporder-cutover", sha))
@@ -457,9 +471,9 @@ func requireHostRefIncEqualsCold(t *testing.T, dir, stateDir string) result {
 	coldCur, coldOK := CurrentHostRef(cold.Issues[id].HostRefs)
 	require.Equal(t, coldOK, incOK, "CurrentHostRef presence")
 	require.Equal(t, coldCur, incCur, "CurrentHostRef")
-	incIdx, err := LoadIndex(filepath.Join(stateDir, "index.json"))
+	incIdx, err := LoadIndex(portfake.IO(), filepath.Join(stateDir, "index.json"))
 	require.NoError(t, err)
-	coldIdx, err := LoadIndex(filepath.Join(coldDir, "index.json"))
+	coldIdx, err := LoadIndex(portfake.IO(), filepath.Join(coldDir, "index.json"))
 	require.NoError(t, err)
 	require.Equal(t, coldIdx[id].CurrentHostURL, incIdx[id].CurrentHostURL, "index current_host_url")
 	require.Equal(t, coldIdx[id].LiveHostURLs, incIdx[id].LiveHostURLs, "index live_host_urls")
@@ -502,7 +516,7 @@ func driveTwoWorkerHostRefScript(t *testing.T, script []byte) {
 				op.Payload.ExternalRef = url
 				op.Payload.ExternalRole = "engineering"
 			}
-			require.NoError(t, ops.AppendOp(filepath.Join(dir, "ops", workers[workerIdx]+".log"), op))
+			require.NoError(t, ops.AppendOp(portfake.IO(), filepath.Join(dir, "ops", workers[workerIdx]+".log"), op))
 			dirty[workerIdx] = true
 		case hostRefActACommit, hostRefActBCommit:
 			workerIdx := 0
@@ -602,29 +616,29 @@ func TestCutoverEpochPreservesTimestampOverCrossFileLine_REQ_HOSTREF_S1(t *testi
 
 	planner := filepath.Join(dir, "ops", "planner.log")
 	finisher := filepath.Join(dir, "ops", "finisher.log")
-	require.NoError(t, ops.AppendOp(planner, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), planner, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "planner",
 		Payload: ops.Payload{Title: "T", NodeType: "task"},
 	}))
 	for i := 0; i < 20; i++ {
-		require.NoError(t, ops.AppendOp(planner, ops.Op{
+		require.NoError(t, ops.AppendOp(portfake.IO(), planner, ops.Op{
 			Type: ops.OpNote, TargetID: "task-01", Timestamp: int64(101 + i), WorkerID: "planner",
 			Payload: ops.Payload{Msg: "pad"},
 		}))
 	}
-	require.NoError(t, ops.AppendOp(planner, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), planner, ops.Op{
 		Type: ops.OpTransition, TargetID: "task-01", Timestamp: 150, WorkerID: "planner",
 		Payload: ops.Payload{To: ops.StatusCancelled},
 	}))
-	require.NoError(t, ops.AppendOp(planner, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), planner, ops.Op{
 		Type: ops.OpTransition, TargetID: "task-01", Timestamp: 160, WorkerID: "planner",
 		Payload: ops.Payload{To: ops.StatusOpen},
 	}))
-	require.NoError(t, ops.AppendOp(finisher, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), finisher, ops.Op{
 		Type: ops.OpTransition, TargetID: "task-01", Timestamp: 300, WorkerID: "finisher",
 		Payload: ops.Payload{To: ops.StatusDone, Outcome: "shipped"},
 	}))
-	require.NoError(t, ops.AppendOp(finisher, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), finisher, ops.Op{
 		Type: ops.OpTransition, TargetID: "task-01", Timestamp: 310, WorkerID: "finisher",
 		Payload: ops.Payload{To: ops.StatusMerged},
 	}))
@@ -632,7 +646,8 @@ func TestCutoverEpochPreservesTimestampOverCrossFileLine_REQ_HOSTREF_S1(t *testi
 	gittest.Git(t, dir, "commit", "-m", "cutover dump")
 
 	stateDir := t.TempDir()
-	got, _, err := Run(stateDir, nil, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	got, _, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	require.Equal(t, ops.StatusMerged, got.Issues["task-01"].Status,
 		"epoch-0 LocateOps must keep timestamp order so merged wins over earlier open")
@@ -652,26 +667,27 @@ func TestCommitOrderIgnoresClockSkewWhenAllOpsPassed_REQ_HOSTREF_S1(t *testing.T
 	gittest.Git(t, dir, "commit", "-m", "create")
 
 	logPath := filepath.Join(dir, "ops", "cattle-a.log")
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 300, WorkerID: "cattle-a",
 		Payload: ops.Payload{ExternalRef: hostURLA, ExternalRole: "engineering"},
 	}))
 	gittest.Git(t, dir, "add", "ops/cattle-a.log")
 	gittest.Git(t, dir, "commit", "-m", "add A")
 
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 200, WorkerID: "cattle-a",
 		Payload: ops.Payload{WithdrawExternalRef: hostURLA},
 	}))
 	gittest.Git(t, dir, "add", "ops/cattle-a.log")
 	gittest.Git(t, dir, "commit", "-m", "withdraw A")
 
-	diskOps, err := ops.ReadLog(logPath)
+	diskOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.Len(t, diskOps, 3)
 
 	stateDir := t.TempDir()
-	got, _, err := Run(stateDir, diskOps, nil, Options{WriteStateFiles: true, OpsWorktree: dir})
+	got, _, err := Run(stateDir, diskOps, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir})
 	require.NoError(t, err)
 	require.Equal(t, []HostRef{
 		{URL: hostURLA, Role: "engineering", At: 300, WorkerID: "cattle-a"},
@@ -695,14 +711,14 @@ func TestPendingWithdrawAfterCommittedAddMatchesPublishedCold_REQ_HOSTREF_S1(t *
 	gittest.Git(t, dir, "commit", "-m", "create")
 
 	logPath := filepath.Join(dir, "ops", "cattle-a.log")
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 300, WorkerID: "cattle-a",
 		Payload: ops.Payload{ExternalRef: hostURLA, ExternalRole: "engineering"},
 	}))
 	gittest.Git(t, dir, "add", "ops/cattle-a.log")
 	gittest.Git(t, dir, "commit", "-m", "add A ts300")
 
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 200, WorkerID: "cattle-a",
 		Payload: ops.Payload{WithdrawExternalRef: hostURLA},
 	}))
@@ -783,7 +799,8 @@ func TestRunWriteFreeDoesNotTouchStateTree_REQ_HOSTREF_S1(t *testing.T) { //noli
 		return nil
 	}))
 
-	_, _, err := Run(stateDir, nil, nil, Options{WriteStateFiles: false, OpsWorktree: dir})
+	_, _, err := Run(stateDir, nil, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: false, OpsWorktree: dir})
 	require.NoError(t, err)
 
 	after := map[string]struct{}{}
@@ -817,7 +834,7 @@ func TestPendingReplayNotDuplicatedOnSecondLoad_REQ_HOSTREF_S1(t *testing.T) { /
 	gittest.Git(t, dir, "commit", "-m", "create")
 
 	logPath := filepath.Join(dir, "ops", "cattle-a.log")
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 300, WorkerID: "cattle-a",
 		Payload: ops.Payload{ExternalRef: hostURLA, ExternalRole: "engineering"},
 	}))

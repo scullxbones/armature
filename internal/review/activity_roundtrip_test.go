@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/portfake"
 
 	"github.com/scullxbones/armature/internal/harnesshook"
 	"github.com/stretchr/testify/assert"
@@ -42,7 +43,7 @@ func TestActivityWriterParserRoundTrip_REQ_EXECEV(t *testing.T) {
 	tail := strings.Repeat("T", 1200)
 	output := []byte(head + middle + tail)
 
-	require.NoError(t, harnesshook.AppendActivity(gitDir, command, 7, true, output))
+	require.NoError(t, harnesshook.AppendActivity(portfake.IO(), gitDir, command, 7, true, output))
 
 	logPath := filepath.Join(gitDir, "armature-activity.log")
 	entries := loadActivityEntries(t, logPath)
@@ -67,7 +68,7 @@ func TestActivityWriterParserRoundTrip_UnknownExitCode_REQ_EXECEV(t *testing.T) 
 	headSHA := gitoid.PadSHA1("abcdef1234567890")
 	require.NoError(t, os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte(headSHA+"\n"), 0o600))
 
-	require.NoError(t, harnesshook.AppendActivity(gitDir, "go test ./...", 0, false, []byte("FAIL")))
+	require.NoError(t, harnesshook.AppendActivity(portfake.IO(), gitDir, "go test ./...", 0, false, []byte("FAIL")))
 
 	logPath := filepath.Join(gitDir, "armature-activity.log")
 	entries := loadActivityEntries(t, logPath)
@@ -86,7 +87,7 @@ func TestActivityWriterParserRoundTrip_MultipleEntriesHeadSHA_REQ_EXECEV(t *test
 	require.NoError(t, os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte(headSHA+"\n"), 0o600))
 
 	for i := 0; i < 3; i++ {
-		require.NoError(t, harnesshook.AppendActivity(gitDir, fmt.Sprintf("command-%d", i), i, true, []byte("ok")))
+		require.NoError(t, harnesshook.AppendActivity(portfake.IO(), gitDir, fmt.Sprintf("command-%d", i), i, true, []byte("ok")))
 	}
 
 	logPath := filepath.Join(gitDir, "armature-activity.log")
@@ -120,7 +121,7 @@ func TestAppendActivity_EverythingWrittenRoundTripsThroughParser_REQ_NOCOMMENTS(
 		{command: "printf héllo", exit: 0, known: true, output: []byte("héllo")},
 	}
 	for _, w := range writes {
-		require.NoError(t, harnesshook.AppendActivity(gitDir, w.command, w.exit, w.known, w.output))
+		require.NoError(t, harnesshook.AppendActivity(portfake.IO(), gitDir, w.command, w.exit, w.known, w.output))
 	}
 
 	logPath := filepath.Join(gitDir, "armature-activity.log")

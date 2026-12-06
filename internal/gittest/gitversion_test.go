@@ -5,12 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 func TestConfigValuesSkipMessage_RemergeGate_REQ_OPORDER_LOCATE(t *testing.T) {
 	t.Parallel()
-	cur34 := adapters.Version{Major: 2, Minor: 34, Patch: 0}
+	cur34 := ports.Version{Major: 2, Minor: 34, Patch: 0}
 	if msg, skip := configValuesSkipMessage(cur34, [][2]string{{"log.diffMerges", "combined"}}); skip {
 		t.Fatalf("combined must not skip on 2.34: %s", msg)
 	}
@@ -19,7 +19,7 @@ func TestConfigValuesSkipMessage_RemergeGate_REQ_OPORDER_LOCATE(t *testing.T) {
 	} else if msg == "" {
 		t.Fatal("remerge skip message must be non-empty")
 	}
-	cur36 := adapters.Version{Major: 2, Minor: 36, Patch: 0}
+	cur36 := ports.Version{Major: 2, Minor: 36, Patch: 0}
 	if msg, skip := configValuesSkipMessage(cur36, [][2]string{{"log.diffMerges", "remerge"}}); skip {
 		t.Fatalf("remerge must run on 2.36: %s", msg)
 	}
@@ -36,12 +36,12 @@ func TestConfigValueMinGit_RemergeRequires236_REQ_OPORDER_LOCATE(t *testing.T) {
 	if !ok {
 		t.Fatal("log.diffMerges=remerge must be in configValueMinGit() (drop-gate mutation would miss 2.34 red)")
 	}
-	want := adapters.Version{Major: 2, Minor: 36, Patch: 0}
+	want := ports.Version{Major: 2, Minor: 36, Patch: 0}
 	if min != want {
 		t.Fatalf("remerge floor=%s want %s", min.String(), want.String())
 	}
-	// adapters.Version.AtLeast is the comparison authority (#414).
-	cur34 := adapters.Version{Major: 2, Minor: 34, Patch: 0}
+	// ports.Version.AtLeast is the comparison authority (#414).
+	cur34 := ports.Version{Major: 2, Minor: 34, Patch: 0}
 	if cur34.AtLeast(min) {
 		t.Fatal("2.34 must not AtLeast remerge floor 2.36")
 	}
@@ -49,11 +49,11 @@ func TestConfigValueMinGit_RemergeRequires236_REQ_OPORDER_LOCATE(t *testing.T) {
 
 func TestRemergeConfigPoisonsGitBelow236_REQ_OPORDER_LOCATE(t *testing.T) {
 	t.Parallel()
-	cur, err := adapters.DetectGitVersion(nil)
+	cur, err := detectGitVersion()
 	if err != nil {
 		t.Fatalf("DetectGitVersion: %v", err)
 	}
-	if cur.AtLeast(adapters.Version{Major: 2, Minor: 36, Patch: 0}) {
+	if cur.AtLeast(ports.Version{Major: 2, Minor: 36, Patch: 0}) {
 		t.Skipf("mutation proof for drop-gate: need Git <2.36 to observe poison (have %s)", cur.String())
 	}
 	repo := t.TempDir()
@@ -72,7 +72,7 @@ func TestRemergeConfigPoisonsGitBelow236_REQ_OPORDER_LOCATE(t *testing.T) {
 
 func TestInitSHA256Repo_SucceedsOnSupportedGit_REQ_OPORDER_LOCATE(t *testing.T) {
 	t.Parallel()
-	cur, err := adapters.DetectGitVersion(nil)
+	cur, err := detectGitVersion()
 	if err != nil {
 		t.Fatalf("DetectGitVersion: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestInitSHA256Repo_SucceedsOnSupportedGit_REQ_OPORDER_LOCATE(t *testing.T) 
 
 func TestSkipUnlessConfigValuesSupported_RemergeOnLiveGit_REQ_OPORDER_LOCATE(t *testing.T) {
 	t.Parallel()
-	cur, err := adapters.DetectGitVersion(nil)
+	cur, err := detectGitVersion()
 	if err != nil {
 		t.Fatalf("DetectGitVersion: %v", err)
 	}

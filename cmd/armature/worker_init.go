@@ -26,7 +26,7 @@ func newWorkerInitCmd() *cobra.Command {
 			}
 
 			if check {
-				ok, id := worker.CheckWorkerID(repoPath)
+				ok, id := worker.CheckWorkerID(armIO(), repoPath)
 				if !ok {
 					return fmt.Errorf("no worker ID configured — run 'arm worker-init'")
 				}
@@ -35,10 +35,10 @@ func newWorkerInitCmd() *cobra.Command {
 			}
 
 			issuesDir := ""
-			if ctx, err := config.ResolveContext(repoPath); err == nil {
+			if ctx, err := config.ResolveContext(armIO(), repoPath); err == nil {
 				issuesDir = ctx.IssuesDir
 			}
-			ident, err := worker.Init(worker.InitWorkerInput{
+			ident, err := worker.Init(armIO(), worker.InitWorkerInput{
 				RepoPath:  repoPath,
 				IssuesDir: issuesDir,
 				ID:        explicitID,

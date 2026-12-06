@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/portfake"
 
 	"github.com/scullxbones/armature/internal/ops"
 	"github.com/stretchr/testify/assert"
@@ -22,7 +23,7 @@ func attachFromIssuesDir(t *testing.T, bundle *ReviewBundle, issuesDir string) e
 	if issuesDir == "" || bundle.Delivery.HeadSHA == "" {
 		return nil
 	}
-	evs, err := ops.ReadAllGateEvidence(filepath.Join(issuesDir, "ops"))
+	evs, err := ops.ReadAllGateEvidence(portfake.IO(), filepath.Join(issuesDir, "ops"))
 	if err != nil {
 		return fmt.Errorf("read gate evidence: %w", err)
 	}
@@ -49,7 +50,7 @@ func TestReviewBundleIncludesGateEvidence_REQ_LNGHZN_S10_T3(t *testing.T) {
 		End:     101,
 		Exit:    0,
 	}
-	require.NoError(t, ops.AppendGateEvidence(filepath.Join(opsDir, "worker.log"), "worker-1", ev))
+	require.NoError(t, ops.AppendGateEvidence(portfake.IO(), filepath.Join(opsDir, "worker.log"), "worker-1", ev))
 
 	bundle := &ReviewBundle{
 		SchemaVersion: SchemaVersion,
@@ -134,7 +135,7 @@ func attachFixture(t *testing.T, ev ops.GateEvidence, deliveryHead string) *Revi
 	issuesDir := t.TempDir()
 	opsDir := filepath.Join(issuesDir, "ops")
 	require.NoError(t, os.MkdirAll(opsDir, 0o755))
-	require.NoError(t, ops.AppendGateEvidence(filepath.Join(opsDir, "worker.log"), "worker-1", ev))
+	require.NoError(t, ops.AppendGateEvidence(portfake.IO(), filepath.Join(opsDir, "worker.log"), "worker-1", ev))
 	bundle := &ReviewBundle{
 		SchemaVersion: SchemaVersion,
 		Issue: IssueInfo{
@@ -234,7 +235,7 @@ func TestAttachGateEvidence_UnrelatedCorruptJSONStillAttaches_REQ_LNGHZN_S10_T3(
 		End:     2,
 		Exit:    0,
 	}
-	require.NoError(t, ops.AppendGateEvidence(filepath.Join(opsDir, "good.log"), "worker-1", ev))
+	require.NoError(t, ops.AppendGateEvidence(portfake.IO(), filepath.Join(opsDir, "good.log"), "worker-1", ev))
 	require.NoError(t, os.WriteFile(filepath.Join(opsDir, "junk.log"),
 		[]byte("not-json\n{broken\n"), 0o644))
 	bundle := &ReviewBundle{

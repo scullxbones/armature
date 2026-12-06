@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 // PublishGateProfile is the reserved name of the publish (acceptance) gate.
@@ -123,12 +123,12 @@ type HookConfig struct {
 // cfg is nil or has no hooks. Each hook is invoked with JSON HookInput on
 // stdin and must emit JSON HookResult on stdout; a non-zero exit or invalid
 // output blocks the transition.
-func RunPreTransition(cfg *Config, input adapters.HookInput) error {
+func RunPreTransition(pio ports.IO, cfg *Config, input ports.HookInput) error {
 	if cfg == nil || len(cfg.Hooks) == 0 {
 		return nil
 	}
 	for _, hook := range cfg.Hooks {
-		if err := adapters.ExecuteHook(hook.Name, hook.Command, input); err != nil {
+		if err := pio.Hooks.Execute(hook.Name, hook.Command, input); err != nil {
 			return err
 		}
 	}
@@ -149,12 +149,12 @@ func ParseGates(data []byte) (map[string]GateConfig, error) {
 	return gates, nil
 }
 
-func WriteConfig(path string, cfg Config) error {
-	return adapters.WriteConfigFile(path, cfg)
+func WriteConfig(pio ports.IO, path string, cfg Config) error {
+	return pio.FS.WriteConfigFile(path, cfg)
 }
 
-func LoadConfig(path string) (Config, error) {
-	data, err := adapters.ReadFile(path)
+func LoadConfig(pio ports.IO, path string) (Config, error) {
+	data, err := pio.FS.ReadFile(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config: %w", err)
 	}
@@ -166,7 +166,7 @@ func LoadConfig(path string) (Config, error) {
 }
 
 // DetectProjectType checks for known project marker files.
-func DetectProjectType(repoPath string) string {
+func DetectProjectType(pio ports.IO, repoPath string) string {
 	markers := []struct {
 		file     string
 		projType string
@@ -178,7 +178,7 @@ func DetectProjectType(repoPath string) string {
 		{"Makefile", "make"},
 	}
 	for _, m := range markers {
-		if adapters.StatFile(filepath.Join(repoPath, m.file)) {
+		if pio.FS.StatFile(filepath.Join(repoPath, m.file)) {
 			return m.projType
 		}
 	}

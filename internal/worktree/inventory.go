@@ -1,25 +1,24 @@
 package worktree
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 // List returns the complete, non-prunable worktree inventory for repoPath.
 // Identity is read from each worktree's binding file; branch and path are
 // observations only. A failed git listing or unreadable binding fails closed.
-func List(repoPath string) ([]Meta, error) {
-	return ListEnv(repoPath, nil)
+func List(pio ports.IO, repoPath string) ([]Meta, error) {
+	return ListEnv(pio, repoPath, nil)
 }
 
 // ListEnv is List with an optional child environment (PATH overlays for tests).
-func ListEnv(repoPath string, environ []string) ([]Meta, error) {
-	blocks, err := listPorcelainBlocks(repoPath, environ)
+func ListEnv(pio ports.IO, repoPath string, environ []string) ([]Meta, error) {
+	blocks, err := listPorcelainBlocks(pio, repoPath, environ)
 	if err != nil {
 		return nil, err
 	}
@@ -46,8 +45,8 @@ func ListEnv(repoPath string, environ []string) ([]Meta, error) {
 // Git clone, including prunable worktrees whose directories are gone. The
 // paths are clone-local evidence: callers must not use replicated issue paths
 // alone to infer ownership in another clone.
-func RegisteredPaths(repoPath string) ([]string, error) {
-	blocks, err := listPorcelainBlocks(repoPath, nil)
+func RegisteredPaths(pio ports.IO, repoPath string) ([]string, error) {
+	blocks, err := listPorcelainBlocks(pio, repoPath, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -141,8 +140,8 @@ func readFileInRoot(dir, name string) ([]byte, error) {
 // the canonical root, so their binding is the ownership signal that makes them
 // lifecycle-visible; unbound arbitrary Git worktrees remain outside the managed
 // inventory.
-func ListManaged(repoPath string) ([]Meta, error) {
-	all, err := List(repoPath)
+func ListManaged(pio ports.IO, repoPath string) ([]Meta, error) {
+	all, err := List(pio, repoPath)
 	if err != nil {
 		return nil, err
 	}
@@ -304,8 +303,8 @@ func boundEntries(items []Meta, id string) []Meta {
 // scoped to the exact path so callers can clear only this registration with an
 // exact-path re-add, never a broad `git worktree prune` that could drop
 // unrelated registrations.
-func HasPrunableRegistration(repoPath, path string) (bool, error) {
-	blocks, err := listPorcelainBlocks(repoPath, nil)
+func HasPrunableRegistration(pio ports.IO, repoPath, path string) (bool, error) {
+	blocks, err := listPorcelainBlocks(pio, repoPath, nil)
 	if err != nil {
 		return false, err
 	}
@@ -324,9 +323,8 @@ type porcelainBlock struct {
 	prunable bool
 }
 
-func listPorcelainBlocks(repoPath string, environ []string) ([]porcelainBlock, error) {
-	cmd := adapters.CommandGit(context.Background(), environ, "-C", repoPath, "worktree", "list", "--porcelain")
-	out, err := cmd.Output()
+func listPorcelainBlocks(pio ports.IO, repoPath string, environ []string) ([]porcelainBlock, error) {
+	out, err := pio.Exec.CommandOutput(environ, "-C", repoPath, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, fmt.Errorf("git worktree list --porcelain: %w", err)
 	}

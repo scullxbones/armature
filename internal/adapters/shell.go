@@ -148,20 +148,6 @@ func GitLog(repoPath string, args ...string) (string, error) {
 	return string(out), nil
 }
 
-// HookInput is the JSON input passed to a hook script.
-type HookInput struct {
-	IssueID    string `json:"issue_id"`
-	FromStatus string `json:"from_status"`
-	ToStatus   string `json:"to_status"`
-	WorkerID   string `json:"worker_id"`
-}
-
-// HookResult is the JSON output expected from a hook script.
-type HookResult struct {
-	Allowed bool   `json:"allowed"`
-	Message string `json:"message"`
-}
-
 // ExecuteHook runs a single hook command with the given input.
 // Returns error if the command fails, output is invalid JSON, or the hook rejects.
 func ExecuteHook(hookName string, hookCommand []string, input HookInput) error {

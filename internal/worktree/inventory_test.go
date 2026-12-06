@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/gittest"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/scullxbones/armature/internal/testexec"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -87,14 +88,14 @@ func TestListManagedUsesCanonicalRootAndMarkerIdentity(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(gitDir, "armature-issue-id"), []byte("team/task-01"), 0644))
 
-	items, err := ListManaged(repo)
+	items, err := ListManaged(portfake.IO(), repo)
 	require.NoError(t, err)
 	require.Len(t, items, 1)
 	// git porcelain on macOS may spell /var as /private/var; compare resolved forms.
 	assert.Equal(t, NormalizePath(managedPath), NormalizePath(items[0].Path))
 	assert.Equal(t, "team/task-01", items[0].Binding)
 
-	_, err = ListManaged(filepath.Join(t.TempDir(), "not-a-repo"))
+	_, err = ListManaged(portfake.IO(), filepath.Join(t.TempDir(), "not-a-repo"))
 	assert.Error(t, err)
 }
 
@@ -206,16 +207,16 @@ func TestHasPrunableRegistration_DetectsExactPath_REQ_LNGHZN_S5(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(wtPath), 0755))
 	runInventoryGit(t, repo, "worktree", "add", "-b", "task/task-01", wtPath)
 
-	got, err := HasPrunableRegistration(repo, wtPath)
+	got, err := HasPrunableRegistration(portfake.IO(), repo, wtPath)
 	require.NoError(t, err)
 	assert.False(t, got)
 
 	require.NoError(t, os.RemoveAll(wtPath))
-	got, err = HasPrunableRegistration(repo, wtPath)
+	got, err = HasPrunableRegistration(portfake.IO(), repo, wtPath)
 	require.NoError(t, err)
 	assert.True(t, got)
 
-	got, err = HasPrunableRegistration(repo, filepath.Join(repo, ".worktrees", "task-02"))
+	got, err = HasPrunableRegistration(portfake.IO(), repo, filepath.Join(repo, ".worktrees", "task-02"))
 	require.NoError(t, err)
 	assert.False(t, got)
 }
@@ -312,25 +313,25 @@ func TestListEnvHonorsPATHOverlay_REQ_PARCLI(t *testing.T) {
 	runInventoryGit(t, repo, "add", "README.md")
 	runInventoryGit(t, repo, "commit", "-q", "-m", "initial")
 
-	viaList, err := List(repo)
+	viaList, err := List(portfake.IO(), repo)
 	require.NoError(t, err)
-	viaEnv, err := ListEnv(repo, nil)
+	viaEnv, err := ListEnv(portfake.IO(), repo, nil)
 	require.NoError(t, err)
 	assert.Equal(t, viaList, viaEnv)
 
 	wrapperDir := t.TempDir()
 	script := "#!/bin/sh\nexit 1\n"
 	testexec.Write(t, filepath.Join(wrapperDir, "git"), []byte(script))
-	_, err = ListEnv(repo, []string{"PATH=" + wrapperDir})
+	_, err = ListEnv(portfake.IO(), repo, []string{"PATH=" + wrapperDir})
 	require.Error(t, err)
 
 	realGit, err := exec.LookPath("git")
 	require.NoError(t, err)
-	mixed, err := ListEnv(repo, []string{"PATH=" + filepath.Dir(realGit) + string(os.PathListSeparator) + wrapperDir})
+	mixed, err := ListEnv(portfake.IO(), repo, []string{"PATH=" + filepath.Dir(realGit) + string(os.PathListSeparator) + wrapperDir})
 	require.NoError(t, err)
 	assert.Equal(t, viaList, mixed)
 
-	_, err = ListEnv(repo, []string{"PATH=/no-such-git-wrapper"})
+	_, err = ListEnv(portfake.IO(), repo, []string{"PATH=/no-such-git-wrapper"})
 	require.Error(t, err, "overlay PATH with no git is not a process-PATH fallback")
 }
 
@@ -343,10 +344,10 @@ func TestListEnvRefusesRelativePATH_REQ_PARCLI(t *testing.T) { //nolint:parallel
 	require.NoError(t, os.Mkdir("bin", 0o755))
 	testexec.Write(t, filepath.Join("bin", "git"), []byte("#!/bin/sh\nexit 0\n"))
 
-	_, err := List(repo)
+	_, err := List(portfake.IO(), repo)
 	require.NoError(t, err, "nil environ uses process PATH, not the relative bin/")
 
-	_, err = ListEnv(repo, []string{"PATH=bin"})
+	_, err = ListEnv(portfake.IO(), repo, []string{"PATH=bin"})
 	require.Error(t, err)
 	require.ErrorIs(t, err, exec.ErrDot)
 }
@@ -355,7 +356,7 @@ func TestPrepareProvisionInput_DestLocationAndNilInventory_REQ_ARCHIMP_S20_T5(t 
 	t.Parallel()
 	repo := gittest.Init(t)
 	canonical := CanonicalPath(repo, "task-1")
-	in, err := PrepareProvisionInput(repo, canonical, "task-1", "", nil, false)
+	in, err := PrepareProvisionInput(portfake.IO(), repo, canonical, "task-1", "", nil, false)
 	require.NoError(t, err)
 	assert.True(t, in.InRepo)
 	assert.True(t, in.UnderCanonical)
@@ -364,7 +365,7 @@ func TestPrepareProvisionInput_DestLocationAndNilInventory_REQ_ARCHIMP_S20_T5(t 
 	assert.Equal(t, canonical, in.Dest)
 
 	custom := filepath.Join(repo, "custom-wt")
-	in, err = PrepareProvisionInput(repo, custom, "task-1", "", nil, false)
+	in, err = PrepareProvisionInput(portfake.IO(), repo, custom, "task-1", "", nil, false)
 	require.NoError(t, err)
 	assert.True(t, in.InRepo)
 	assert.False(t, in.UnderCanonical)

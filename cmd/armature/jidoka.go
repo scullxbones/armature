@@ -72,7 +72,7 @@ func runPromotionStopClear(cmd *cobra.Command, issueID, msg string) error {
 	}
 	graph := promotionGraphFromIssues(snap.Issues)
 
-	history, err := ops.ReadAllPromotionStops(filepath.Join(cfg.IssuesDir, "ops"))
+	history, err := ops.ReadAllPromotionStops(armIO(), filepath.Join(cfg.IssuesDir, "ops"))
 	if err != nil {
 		return fmt.Errorf("read promotion stops: %w", err)
 	}
@@ -98,7 +98,7 @@ func runPromotionStopClear(cmd *cobra.Command, issueID, msg string) error {
 	if err := appendOp(cfg, logPath, noteOp); err != nil {
 		return err
 	}
-	if err := ops.AppendPromotionStop(logPath, workerID, ops.PromotionStop{
+	if err := ops.AppendPromotionStop(armIO(), logPath, workerID, ops.PromotionStop{
 		Action:   ops.PromotionStopClear,
 		TreeRoot: stop.TreeRoot,
 		IssueID:  stop.IssueID,
@@ -157,7 +157,7 @@ func tripJidokaOnFailedRows(
 
 	cfg := currentCtx(cmd)
 	opsDir := filepath.Join(cfg.IssuesDir, "ops")
-	history, err := ops.ReadAllPromotionStops(opsDir)
+	history, err := ops.ReadAllPromotionStops(armIO(), opsDir)
 	if err != nil {
 		return fmt.Errorf("read promotion stops: %w", err)
 	}
@@ -195,7 +195,7 @@ func tripJidokaOnFailedRows(
 		andonURL = created.URL
 	}
 
-	if err := ops.AppendPromotionStop(logPath, workerID, ops.PromotionStop{
+	if err := ops.AppendPromotionStop(armIO(), logPath, workerID, ops.PromotionStop{
 		Action:   ops.PromotionStopTrip,
 		PR:       pr,
 		IssueID:  failed.ID,

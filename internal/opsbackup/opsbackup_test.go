@@ -11,15 +11,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/scullxbones/armature/internal/opsbackup"
+	"github.com/scullxbones/armature/internal/portfake"
+	"github.com/scullxbones/armature/internal/ports"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 type refreshFailGit struct {
-	inner *adapters.Client
+	inner *gittest.Repo
 	err   error
 }
 
@@ -48,7 +49,7 @@ func (g refreshFailGit) RestoreEvidence(bundlePath, advertiseRef, opsBranch stri
 }
 
 type bundleFailGit struct {
-	inner *adapters.Client
+	inner *gittest.Repo
 	err   error
 }
 
@@ -77,7 +78,7 @@ func (g bundleFailGit) RestoreEvidence(bundlePath, advertiseRef, opsBranch strin
 }
 
 type resolveFailGit struct {
-	inner     *adapters.Client
+	inner     *gittest.Repo
 	failRev   string
 	err       error
 	fetchErr  error
@@ -118,7 +119,7 @@ func (g resolveFailGit) RestoreEvidence(bundlePath, advertiseRef, opsBranch stri
 }
 
 type restoreEvidenceFailGit struct {
-	inner *adapters.Client
+	inner *gittest.Repo
 	err   error
 }
 
@@ -148,7 +149,7 @@ func (g restoreEvidenceFailGit) RestoreEvidence(string, string, string) (bool, s
 
 func gitOut(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := adapters.NonInteractiveGitCommand(dir, args...)
+	cmd := gittest.GitCommand(dir, args...)
 	out, err := cmd.CombinedOutput()
 	require.NoErrorf(t, err, "git %v: %s", args, out)
 	return strings.TrimSpace(string(out))
@@ -170,7 +171,7 @@ func setupOpsOrigin(t *testing.T) (repo string, origin string, tip string) {
 func TestSnapshot_RefreshFail_DoesNotWriteBundle_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	out := filepath.Join(t.TempDir(), "should-not-exist.bundle")
 	g := refreshFailGit{inner: c, err: fmt.Errorf("simulated refresh failure")}
 
@@ -184,7 +185,7 @@ func TestSnapshot_RefreshFail_DoesNotWriteBundle_REQ_TOPTIER_S12_T1(t *testing.T
 func TestSnapshot_BundleFail_PreservesPreexistingOutput_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	out := filepath.Join(t.TempDir(), "preexisting.bundle")
 	require.NoError(t, os.WriteFile(out, []byte("keep-me"), 0o600))
 
@@ -201,7 +202,7 @@ func TestSnapshot_BundleFail_PreservesPreexistingOutput_REQ_TOPTIER_S12_T1(t *te
 func TestSnapshot_DoesNotMoveLiveArmature_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 
 	// Divergent local tip so a buggy rewind would be visible.
 	gittest.Git(t, repo, "commit", "--allow-empty", "-m", "local unpublished")
@@ -224,7 +225,7 @@ func TestSnapshot_DoesNotMoveLiveArmature_REQ_TOPTIER_S12_T1(t *testing.T) {
 func TestSnapshot_BundleAdvertisesRestorableTip_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, _, tip := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	out := filepath.Join(t.TempDir(), "armature-ops.bundle")
 
 	res, err := opsbackup.Snapshot(c, out)
@@ -240,7 +241,7 @@ func TestSnapshot_BundleAdvertisesRestorableTip_REQ_TOPTIER_S12_T1(t *testing.T)
 func TestRestorePlan_DivergeAside_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, origin, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "armature-ops.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -266,7 +267,7 @@ func TestRestorePlan_DivergeAside_REQ_TOPTIER_S12_T1(t *testing.T) {
 func TestRestorePlan_AbsentRemoteRef_RealAdapter_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, origin, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "armature-ops.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -286,7 +287,7 @@ func TestRestorePlan_AbsentRemoteRef_RealAdapter_REQ_TOPTIER_S12_T1(t *testing.T
 func TestRestorePlan_UnreachableOrigin_FailClosed_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "armature-ops.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -296,7 +297,7 @@ func TestRestorePlan_UnreachableOrigin_FailClosed_REQ_TOPTIER_S12_T1(t *testing.
 	_, err = opsbackup.PlanRestore(c, bundle)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "fail-closed")
-	assert.False(t, adapters.IsRemoteRefMissing(err), "unreachable origin must not classify as missing")
+	assert.False(t, ports.IsRemoteRefMissing(err), "unreachable origin must not classify as missing")
 }
 
 func TestVerify_TruncatedBundle_RealAdapter_REQ_TOPTIER_S12_T1(t *testing.T) {
@@ -310,7 +311,7 @@ func TestVerify_TruncatedBundle_RealAdapter_REQ_TOPTIER_S12_T1(t *testing.T) {
 	gittest.Git(t, repo, "commit", "-m", "large tip")
 	gittest.Git(t, repo, "push", "origin", "_armature")
 
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	full := filepath.Join(t.TempDir(), "full.bundle")
 	_, err := opsbackup.Snapshot(c, full)
 	require.NoError(t, err)
@@ -321,7 +322,7 @@ func TestVerify_TruncatedBundle_RealAdapter_REQ_TOPTIER_S12_T1(t *testing.T) {
 	headerEnd := strings.Index(string(raw), "\n\n")
 	require.Greater(t, headerEnd, 0)
 	trunc := filepath.Join(t.TempDir(), "truncated.bundle")
-	require.NoError(t, adapters.WriteFile(trunc, raw[:headerEnd+2], 0o600))
+	require.NoError(t, portfake.Disk{}.WriteFile(trunc, raw[:headerEnd+2], 0o600))
 
 	heads, listErr := c.BundleListHeads(trunc)
 	require.NoError(t, listErr, "list-heads alone is the false-green class under test")
@@ -335,7 +336,7 @@ func TestVerify_TruncatedBundle_RealAdapter_REQ_TOPTIER_S12_T1(t *testing.T) {
 func TestRestorePlan_FastForward_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, _, tip := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "armature-ops.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -351,7 +352,7 @@ func TestRestorePlan_FastForward_REQ_TOPTIER_S12_T1(t *testing.T) {
 func TestRestorePlan_FastForwardAncestor_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "newer.bundle")
 
 	gittest.Git(t, repo, "commit", "--allow-empty", "-m", "newer ops tip")
@@ -375,7 +376,7 @@ func TestRestorePlan_FastForwardAncestor_REQ_TOPTIER_S12_T1(t *testing.T) {
 func TestRestorePlan_RecoveredStrictAncestorOfOrigin_AlreadyContained_REQ_TOPTIER_S12_T1G(t *testing.T) {
 	t.Parallel()
 	repo, origin, olderTip := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "older.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -399,7 +400,7 @@ func TestRestorePlan_RecoveredStrictAncestorOfOrigin_AlreadyContained_REQ_TOPTIE
 func TestPlanRestore_RestoreEvidenceOriginResolveFails_NotMissing_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "armature-ops.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -416,7 +417,7 @@ func TestPlanRestore_RestoreEvidenceOriginResolveFails_NotMissing_REQ_TOPTIER_S1
 func TestSnapshot_RequiresOutput(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	_, err := opsbackup.Snapshot(adapters.New(repo), "")
+	_, err := opsbackup.Snapshot(gittest.Open(repo), "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--output")
 }
@@ -424,7 +425,7 @@ func TestSnapshot_RequiresOutput(t *testing.T) {
 func TestSnapshot_ResolveTrackingFail(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	// Fail resolve of any per-run tracking destination under the sibling NS.
 	g := resolveFailGit{inner: c, failRev: "refs/remotes/origin/_armature-run", err: fmt.Errorf("resolve boom")}
 	_, err := opsbackup.Snapshot(g, filepath.Join(t.TempDir(), "x.bundle"))
@@ -435,7 +436,7 @@ func TestSnapshot_ResolveTrackingFail(t *testing.T) {
 func TestVerify_RequiresPathAndAdvertisement(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	require.Error(t, opsbackup.Verify(c, ""))
 
 	other := filepath.Join(t.TempDir(), "other.bundle")
@@ -450,7 +451,7 @@ func TestVerify_RequiresPathAndAdvertisement(t *testing.T) {
 func TestPlanRestore_RequiresFrom(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	_, err := opsbackup.PlanRestore(adapters.New(repo), "")
+	_, err := opsbackup.PlanRestore(gittest.Open(repo), "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--from")
 }
@@ -463,7 +464,7 @@ func TestDispositionString_Unknown(t *testing.T) {
 func TestPlanRestore_RestoreEvidenceFailClosed_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "armature-ops.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -477,7 +478,7 @@ func TestPlanRestore_RestoreEvidenceFailClosed_REQ_TOPTIER_S12_T1(t *testing.T) 
 func TestPlanRestore_RestoreEvidenceLoadBundleFail(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "armature-ops.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -491,7 +492,7 @@ func TestPlanRestore_RestoreEvidenceLoadBundleFail(t *testing.T) {
 func TestPlanRestore_AncestryFail(t *testing.T) {
 	t.Parallel()
 	repo, _, _ := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "armature-ops.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -509,7 +510,7 @@ func TestPlanRestore_AncestryFail(t *testing.T) {
 // tipInjectGit lets concurrent Snapshot calls report distinct tips while using
 // the real BundleCreateAdvertised path on one clone (staging-ref race class).
 type tipInjectGit struct {
-	inner *adapters.Client
+	inner *gittest.Repo
 	tips  []string
 	n     atomic.Uint64
 }
@@ -542,7 +543,7 @@ func (g *tipInjectGit) RestoreEvidence(bundlePath, advertiseRef, opsBranch strin
 
 func listRefs(t *testing.T, repo, pattern string) []string {
 	t.Helper()
-	cmd := adapters.NonInteractiveGitCommand(repo, "for-each-ref", "--format=%(refname)", pattern)
+	cmd := gittest.GitCommand(repo, "for-each-ref", "--format=%(refname)", pattern)
 	out, err := cmd.CombinedOutput()
 	require.NoErrorf(t, err, "for-each-ref %s: %s", pattern, out)
 	var refs []string
@@ -557,7 +558,7 @@ func listRefs(t *testing.T, repo, pattern string) []string {
 
 func bundleTip(t *testing.T, repo, bundle, wantRef string) string {
 	t.Helper()
-	cmd := adapters.NonInteractiveGitCommand(repo, "bundle", "list-heads", bundle)
+	cmd := gittest.GitCommand(repo, "bundle", "list-heads", bundle)
 	out, err := cmd.CombinedOutput()
 	require.NoErrorf(t, err, "bundle list-heads: %s", out)
 	for _, line := range strings.Split(string(out), "\n") {
@@ -573,7 +574,7 @@ func bundleTip(t *testing.T, repo, bundle, wantRef string) string {
 func TestSnapshot_ConcurrentDistinctTips_NoCrossWire_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, _, tipA := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	gittest.Git(t, repo, "commit", "--allow-empty", "-m", "tip B")
 	tipB := gitOut(t, repo, "rev-parse", "HEAD")
 	require.NotEqual(t, tipA, tipB)
@@ -621,7 +622,7 @@ func TestSnapshot_ConcurrentDistinctTips_NoCrossWire_REQ_TOPTIER_S12_T1(t *testi
 func TestVerify_ConcurrentDistinctBundles_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, _, tipA := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	gittest.Git(t, repo, "commit", "--allow-empty", "-m", "tip B")
 	tipB := gitOut(t, repo, "rev-parse", "HEAD")
 
@@ -653,7 +654,7 @@ func TestVerify_ConcurrentDistinctBundles_REQ_TOPTIER_S12_T1(t *testing.T) {
 func TestRestorePlan_OverlappingSameBundle_NoCrossRead_REQ_TOPTIER_S12_T1G(t *testing.T) {
 	t.Parallel()
 	repo, _, tip := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "seed.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -692,7 +693,7 @@ func TestRestorePlan_OverlappingSameBundle_NoCrossRead_REQ_TOPTIER_S12_T1G(t *te
 func TestRestorePlan_ConcurrentDistinctBundles_NoCrossWire_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, _, tipA := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	// tipB is a local fast-forward of origin (still at tipA) so both plans succeed.
 	gittest.Git(t, repo, "commit", "--allow-empty", "-m", "tip B")
 	tipB := gitOut(t, repo, "rev-parse", "HEAD")
@@ -741,7 +742,7 @@ func TestRestorePlan_ConcurrentDistinctBundles_NoCrossWire_REQ_TOPTIER_S12_T1(t 
 func TestRestorePlan_LegacyScratchParentStillWorks_REQ_TOPTIER_S12_T1F(t *testing.T) {
 	t.Parallel()
 	repo, _, tip := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "armature-ops.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -765,7 +766,7 @@ func TestRestorePlan_LegacyScratchParentStillWorks_REQ_TOPTIER_S12_T1F(t *testin
 func TestOpsBackup_CrashLeftoversDoNotBreakNextRun_REQ_TOPTIER_S12_T1F(t *testing.T) {
 	t.Parallel()
 	repo, _, tip := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "armature-ops.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -800,7 +801,7 @@ func TestOpsBackup_CrashLeftoversDoNotBreakNextRun_REQ_TOPTIER_S12_T1F(t *testin
 func TestRestorePlan_DurableOutputResolvesAfterExit_REQ_TOPTIER_S12_T1F(t *testing.T) {
 	t.Parallel()
 	repo, _, tip := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	bundle := filepath.Join(t.TempDir(), "armature-ops.bundle")
 	_, err := opsbackup.Snapshot(c, bundle)
 	require.NoError(t, err)
@@ -822,7 +823,7 @@ func TestRestorePlan_DurableOutputResolvesAfterExit_REQ_TOPTIER_S12_T1F(t *testi
 func TestOpsBackup_ParallelAllVerbsOverlap_REQ_TOPTIER_S12_T1F(t *testing.T) {
 	t.Parallel()
 	repo, _, tip := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	dir := t.TempDir()
 	seed := filepath.Join(dir, "seed.bundle")
 	_, err := opsbackup.Snapshot(c, seed)
@@ -878,7 +879,7 @@ func TestOpsBackup_ParallelAllVerbsOverlap_REQ_TOPTIER_S12_T1F(t *testing.T) {
 func TestOpsBackup_ParallelMovingTip_NoSharedTrackingLock_REQ_TOPTIER_S12_T1(t *testing.T) {
 	t.Parallel()
 	repo, origin, tip0 := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 
 	// Prove the shared tracking tip stays absent: delete the push -u tip and
 	// require FetchBranchToRef (--refmap=) never recreates it under load.
@@ -891,14 +892,14 @@ func TestOpsBackup_ParallelMovingTip_NoSharedTrackingLock_REQ_TOPTIER_S12_T1(t *
 	require.Equal(t, tip0, seedRes.Tip)
 
 	gitQuiet := func(cwd string, args ...string) (string, error) {
-		out, cmdErr := adapters.NonInteractiveGitCommand(cwd, args...).CombinedOutput()
+		out, cmdErr := gittest.GitCommand(cwd, args...).CombinedOutput()
 		if cmdErr != nil {
 			return "", fmt.Errorf("git %v: %w\n%s", args, cmdErr, out)
 		}
 		return strings.TrimSpace(string(out)), nil
 	}
 	bundleTipQuiet := func(bundle string) (string, error) {
-		out, cmdErr := adapters.NonInteractiveGitCommand(repo, "bundle", "list-heads", bundle).CombinedOutput()
+		out, cmdErr := gittest.GitCommand(repo, "bundle", "list-heads", bundle).CombinedOutput()
 		if cmdErr != nil {
 			return "", fmt.Errorf("bundle list-heads: %w\n%s", cmdErr, out)
 		}
@@ -995,7 +996,7 @@ func TestOpsBackup_ParallelMovingTip_NoSharedTrackingLock_REQ_TOPTIER_S12_T1(t *
 		require.NoErrorf(t, e, "parallel moving-tip verb slot %d", i)
 	}
 	finalTip := gitOut(t, origin, "rev-parse", "refs/heads/_armature")
-	oc := adapters.New(origin)
+	oc := gittest.Open(origin)
 	for i, tip := range reportedTips {
 		if tip == "" {
 			continue
@@ -1008,7 +1009,7 @@ func TestOpsBackup_ParallelMovingTip_NoSharedTrackingLock_REQ_TOPTIER_S12_T1(t *
 		require.Truef(t, anc, "snapshot slot %d tip %s must be on the moving origin/_armature history (final=%s)", i, tip, finalTip)
 	}
 
-	_, trackErr := adapters.NonInteractiveGitCommand(repo, "rev-parse", "refs/remotes/origin/_armature").CombinedOutput()
+	_, trackErr := gittest.GitCommand(repo, "rev-parse", "refs/remotes/origin/_armature").CombinedOutput()
 	require.Error(t, trackErr, "refs/remotes/origin/_armature must stay absent before/after")
 	assert.Empty(t, listRefs(t, repo, "refs/remotes/origin/_armature-run"), "per-run tracking cleaned up")
 	assert.Empty(t, listRefs(t, repo, "refs/remotes/backup/_armature-run"), "per-run scratch cleaned up")
@@ -1027,7 +1028,7 @@ func TestSweepAgedOutputTemps_REQ_TOPTIER_S12_T1G(t *testing.T) {
 
 	// Exercise via Snapshot temp path creation (calls sweepAgedOutputTemps).
 	repo, _, tip := setupOpsOrigin(t)
-	c := adapters.New(repo)
+	c := gittest.Open(repo)
 	out := filepath.Join(dir, "final.bundle")
 	res, err := opsbackup.Snapshot(c, out)
 	require.NoError(t, err)

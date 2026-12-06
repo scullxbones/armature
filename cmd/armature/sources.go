@@ -22,9 +22,9 @@ func sourcesDir(ctx *config.Context) string {
 func sourcesLifecycle(appCtx *config.Context, dir string) *sources.Lifecycle {
 	if appCtx.WorktreePath != "" {
 		gc := adapters.New(appCtx.WorktreePath)
-		return sources.NewLifecycleWithCommitter(dir, appCtx.WorktreePath, gc)
+		return sources.NewLifecycleWithCommitter(armIO(), dir, appCtx.WorktreePath, gc)
 	}
-	return sources.NewLifecycle(dir)
+	return sources.NewLifecycle(armIO(), dir)
 }
 
 func newSourcesCmd() *cobra.Command {
@@ -152,7 +152,7 @@ func newSourcesVerifyCmd() *cobra.Command {
 			appCtx := currentCtx(cmd)
 			dir := sourcesDir(appCtx)
 
-			lc := sources.NewLifecycle(dir)
+			lc := sources.NewLifecycle(armIO(), dir)
 
 			entries, err := lc.ListAll()
 			if err != nil {
@@ -215,7 +215,7 @@ func newSourcesLinkCmd() *cobra.Command {
 			ctx := state.ctx
 
 			dir := sourcesDir(ctx)
-			lc := sources.NewLifecycle(dir)
+			lc := sources.NewLifecycle(armIO(), dir)
 
 			entry, err := lc.Get(sourceID)
 			if err != nil {

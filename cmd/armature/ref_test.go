@@ -248,7 +248,7 @@ func TestRefRejectsBrokenReplay_REQ_HOSTREF_S1_T5(t *testing.T) {
 
 	workerID := strings.TrimSpace(runOutput(t, repo, "config", "--get", "armature.worker-id"))
 	logPath := filepath.Join(worktree, "ops", workerID+".log")
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpTransition, TargetID: "ghost-never-created", Timestamp: 999, WorkerID: workerID,
 		Payload: ops.Payload{To: ops.StatusDone},
 	}))
@@ -292,6 +292,7 @@ func requireHostRefsMatchColdCommitted(t *testing.T, repo string) []materialize.
 
 	coldDir := t.TempDir()
 	cold, _, err := materialize.Run(coldDir, nil, nil, materialize.Options{
+		Ports:           armIO(),
 		WriteStateFiles: true,
 		OpsWorktree:     ctx.WorktreePath,
 	})

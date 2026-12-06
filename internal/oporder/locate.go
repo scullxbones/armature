@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/claim"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 var errFromCommitMissing = errors.New("from-commit is not in HEAD history")
@@ -85,15 +85,14 @@ func publishedRef(in LocateInput) string {
 }
 
 // LocateOps loads ops at HEAD and marks those present at the published tip.
-func LocateOps(in LocateInput) ([]LocatedOp, error) {
+func LocateOps(open ports.GitOpener, in LocateInput) ([]LocatedOp, error) {
 	if in.OpsWorktree == "" {
 		return nil, fmt.Errorf("LocateOps: ops worktree is required")
 	}
 	if !hasGitDir(in.OpsWorktree) {
 		return locateAllPublishedFromWorktreeFiles(in)
 	}
-	gc := adapters.New(in.OpsWorktree)
-	located, err := locateByCommitWalk(gc, in)
+	located, err := locateByCommitWalk(open.Open(in.OpsWorktree), in)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +112,7 @@ func locateAllPublishedFromWorktreeFiles(in LocateInput) ([]LocatedOp, error) {
 	return located, nil
 }
 
-func locateByCommitWalk(gc *adapters.Client, in LocateInput) ([]LocatedOp, error) {
+func locateByCommitWalk(gc ports.Git, in LocateInput) ([]LocatedOp, error) {
 	// Flat git budget (independent of commit / op-log-touching commit count):
 	// one CommitWalkReverse, one RevListReverse each for published/cutover
 	// ancestor sets, one cat-file --batch session streamed per log touch.
@@ -168,12 +167,12 @@ func locateByCommitWalk(gc *adapters.Client, in LocateInput) ([]LocatedOp, error
 }
 
 type locateBlobReader interface {
-	Read(ref adapters.BlobRef) (adapters.BlobResult, error)
+	Read(ref ports.BlobRef) (ports.BlobResult, error)
 }
 
 func streamLocateFromWalk(
 	batch locateBlobReader,
-	walk []adapters.CommitWalkEntry,
+	walk []ports.CommitWalkEntry,
 	from string,
 	pastFrom bool,
 	prefs []string,
@@ -210,7 +209,7 @@ func streamLocateFromWalk(
 				if n, ok := lineCounts[parentKey]; ok {
 					oldLines = n
 				} else {
-					oldRes, oldErr := batch.Read(adapters.BlobRef{Rev: e.FirstParent, Path: f})
+					oldRes, oldErr := batch.Read(ports.BlobRef{Rev: e.FirstParent, Path: f})
 					if oldErr != nil {
 						return nil, oldErr
 					}
@@ -220,7 +219,7 @@ func streamLocateFromWalk(
 					}
 				}
 			}
-			neuRes, neuErr := batch.Read(adapters.BlobRef{Rev: e.SHA, Path: f})
+			neuRes, neuErr := batch.Read(ports.BlobRef{Rev: e.SHA, Path: f})
 			if neuErr != nil {
 				return nil, neuErr
 			}
@@ -252,7 +251,7 @@ func blobLineKey(rev, path string) string {
 
 // ancestorSet returns every commit reachable from tip (inclusive) in one
 // rev-list. An empty tip yields a nil map (caller treats membership as false).
-func ancestorSet(gc *adapters.Client, tip string) (map[string]struct{}, error) {
+func ancestorSet(gc ports.Git, tip string) (map[string]struct{}, error) {
 	tip = strings.TrimSpace(tip)
 	if tip == "" {
 		return nil, nil
@@ -270,7 +269,7 @@ func ancestorSet(gc *adapters.Client, tip string) (map[string]struct{}, error) {
 
 const CutoverConfigKey = "armature.oporder-cutover"
 
-func resolveCutover(gc *adapters.Client, in LocateInput) string {
+func resolveCutover(gc ports.Git, in LocateInput) string {
 	if c := strings.TrimSpace(in.Cutover); c != "" {
 		return c
 	}
@@ -354,7 +353,7 @@ func parseLogBytesFromLine(content []byte, filename string, skipNonEmpty int) ([
 	return located, scanner.Err()
 }
 
-func resolvePublishedTip(gc *adapters.Client, in LocateInput) (string, error) {
+func resolvePublishedTip(gc ports.Git, in LocateInput) (string, error) {
 	if in.ExtraPublishedTip != "" {
 		sha, err := gc.ResolveRevision(in.ExtraPublishedTip)
 		if err != nil {

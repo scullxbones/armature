@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 // ProvisionInput is the borrowed, read-only fact set for a proposed
@@ -40,7 +42,7 @@ type ProvisionPlan struct {
 }
 
 // A nil inventory is dest-only and also records nested registration.
-func PrepareProvisionInput(repoPath, dest, issueID, expectedBranch string, inventory []Meta, provenanceOK bool) (ProvisionInput, error) {
+func PrepareProvisionInput(pio ports.IO, repoPath, dest, issueID, expectedBranch string, inventory []Meta, provenanceOK bool) (ProvisionInput, error) {
 	inRepo, underCanonical := destLocationFacts(repoPath, dest)
 	in := ProvisionInput{
 		IssueID:        issueID,
@@ -51,7 +53,7 @@ func PrepareProvisionInput(repoPath, dest, issueID, expectedBranch string, inven
 		ProvenanceOK:   provenanceOK,
 	}
 	if inventory == nil {
-		nestedUnder, err := nestedRegisteredWorktree(repoPath, dest)
+		nestedUnder, err := nestedRegisteredWorktree(pio, repoPath, dest)
 		if err != nil {
 			return ProvisionInput{}, err
 		}
@@ -76,8 +78,8 @@ func destLocationFacts(repoPath, destination string) (inRepo, underCanonical boo
 	return inRepo, underCanonical
 }
 
-func nestedRegisteredWorktree(repoPath, destination string) (string, error) {
-	registeredPaths, err := RegisteredPaths(repoPath)
+func nestedRegisteredWorktree(pio ports.IO, repoPath, destination string) (string, error) {
+	registeredPaths, err := RegisteredPaths(pio, repoPath)
 	if err != nil {
 		return "", fmt.Errorf("inspect registered worktree destinations: %w", err)
 	}
@@ -85,7 +87,7 @@ func nestedRegisteredWorktree(repoPath, destination string) (string, error) {
 	for _, registeredPath := range registeredPaths {
 		normalizedRegisteredPath := NormalizePathAllowingMissing(registeredPath)
 		if normalizedDestination == normalizedRegisteredPath {
-			prunable, err := HasPrunableRegistration(repoPath, registeredPath)
+			prunable, err := HasPrunableRegistration(pio, repoPath, registeredPath)
 			if err != nil {
 				return "", fmt.Errorf("inspect registered worktree %s: %w", registeredPath, err)
 			}

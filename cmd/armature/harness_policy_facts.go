@@ -21,11 +21,11 @@ func newIssuePolicyLoader(stateDir, sourcesDir string) issuePolicyLoader {
 
 func (l issuePolicyLoader) Resolve(taskID string) (harnesspolicy.IssuePolicy, error) {
 	issuePath := filepath.Join(l.stateDir, "issues", taskID+".json")
-	issue, err := materialize.LoadIssue(issuePath)
+	issue, err := materialize.LoadIssue(armIO(), issuePath)
 	if err != nil {
 		return harnesspolicy.IssuePolicy{}, fmt.Errorf("task %s not found: %w", taskID, err)
 	}
-	entries, err := sources.NewLifecycle(l.sourcesDir).ListAll()
+	entries, err := sources.NewLifecycle(armIO(), l.sourcesDir).ListAll()
 	if err != nil {
 		return harnesspolicy.IssuePolicy{}, fmt.Errorf("read sources: %w", err)
 	}

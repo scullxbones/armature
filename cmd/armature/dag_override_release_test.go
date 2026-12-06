@@ -30,7 +30,7 @@ func setupRepoWithDirtyDraftNode(t *testing.T) string {
 	ctx := getTestContext(t, repo)
 	workerID, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpCreate,
 		TargetID:  "draft-task-01",
 		Timestamp: nowEpoch(),
@@ -53,7 +53,7 @@ func TestOverrideReleaseRecordsDeliverySHAsAfterDone_REQ_LNGHZN_S11_T2(t *testin
 	t.Parallel()
 	repo := doneWithoutAssessment(t)
 	issuePath := filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json")
-	issue, err := materialize.LoadIssue(issuePath)
+	issue, err := materialize.LoadIssue(armIO(), issuePath)
 	require.NoError(t, err)
 	require.Equal(t, ops.StatusDone, issue.Status)
 	require.NotEmpty(t, issue.Base)

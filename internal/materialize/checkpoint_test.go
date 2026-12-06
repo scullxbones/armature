@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -18,9 +19,9 @@ func TestCheckpointRoundTrip(t *testing.T) {
 		ByteOffsets:   map[string]int64{"worker-a1.log": 1024, "worker-b2.log": 512},
 	}
 
-	require.NoError(t, writeCheckpoint(path, cp))
+	require.NoError(t, writeCheckpoint(portfake.IO(), path, cp))
 
-	loaded, err := LoadCheckpoint(path)
+	loaded, err := LoadCheckpoint(portfake.IO(), path)
 	require.NoError(t, err)
 	assert.Equal(t, "abc123", loaded.LastCommitSHA)
 	assert.Equal(t, int64(1024), loaded.ByteOffsets["worker-a1.log"])
@@ -28,7 +29,7 @@ func TestCheckpointRoundTrip(t *testing.T) {
 
 func TestLoadCheckpoint_Missing(t *testing.T) {
 	t.Parallel()
-	cp, err := LoadCheckpoint("/nonexistent/checkpoint.json")
+	cp, err := LoadCheckpoint(portfake.IO(), "/nonexistent/checkpoint.json")
 	require.NoError(t, err)
 	assert.Equal(t, "", cp.LastCommitSHA)
 	assert.NotNil(t, cp.ByteOffsets)

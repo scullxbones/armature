@@ -189,7 +189,7 @@ outcome) appends as an amendment at exit 0.`,
 				ToStatus:   to,
 				WorkerID:   workerID,
 			}
-			if err := config.RunPreTransition(&cfg, hookInput); err != nil {
+			if err := config.RunPreTransition(armIO(), &cfg, hookInput); err != nil {
 				return err
 			}
 
@@ -313,7 +313,8 @@ func replayIssueOps(issuesDir, issueID string) (*materialize.Issue, []ops.Op, er
 	if err != nil {
 		return nil, nil, fmt.Errorf("read ops: %w", err)
 	}
-	state, _, err := materialize.Run("", allOps, nil, materialize.Options{WriteStateFiles: false})
+	state, _, err := materialize.Run("", allOps, nil, materialize.Options{
+		Ports: armIO(), WriteStateFiles: false})
 	if err != nil {
 		return nil, allOps, fmt.Errorf("replay ops: %w", err)
 	}
@@ -420,7 +421,7 @@ func worktreeIssueBinding(worktreePath string) (string, error) {
 }
 
 func discoverIssueBoundWorktreeIndependentOfCheckout(repoPath, issueID string) (string, bool, error) {
-	items, err := worktree.List(repoPath)
+	items, err := worktree.List(armIO(), repoPath)
 	if err != nil {
 		return "", false, fmt.Errorf("list worktrees: %w", err)
 	}
@@ -442,17 +443,17 @@ func runDeliveryGateCheck(worktreePath string, issueID string, issueType string,
 	}
 
 	mappedBranch := materialize.DeriveBranchName(issueType, issueID)
-	if err := deliverygate.VerifyIssueBranchBinding(worktreePath, issueID, issueType, claimedBy, mappedBranch); err != nil {
+	if err := deliverygate.VerifyIssueBranchBinding(armIO(), worktreePath, issueID, issueType, claimedBy, mappedBranch); err != nil {
 		return err
 	}
 
 	git := adapters.New(worktreePath)
-	baseCommit, err := deliverygate.GatedBaseCommit(worktreePath, issueID, git)
+	baseCommit, err := deliverygate.GatedBaseCommit(armIO(), worktreePath, issueID, git)
 	if err != nil {
 		return fmt.Errorf("%w. Use --skip-delivery-gate to bypass", err)
 	}
 
-	result := deliverygate.DeliveryGate(worktreePath, issueID, baseCommit, scope)
+	result := deliverygate.DeliveryGate(armIO(), worktreePath, issueID, baseCommit, scope)
 
 	failedChecks := []string{}
 	if !result.CleanTree.Pass {
@@ -567,7 +568,7 @@ func fillDoneSnapshot(appCtx *config.Context, issueID string, live *materialize.
 		return &delivery.MissingSnapshotError{IssueID: issueID}
 	}
 	git := adapters.New(wt)
-	snap, err := delivery.ComputeFromWorktree(git, wt, issueID, liveIssueType(live), appCtx.Config.IntegrationBranchOrDefault())
+	snap, err := delivery.ComputeFromWorktree(armIO(), git, wt, issueID, liveIssueType(live), appCtx.Config.IntegrationBranchOrDefault())
 	if err != nil {
 		return err
 	}
@@ -592,7 +593,7 @@ func writeDeliverySnapshot(repoPath, issueID, issueType string, payload *ops.Pay
 		worktreePath = wt
 	}
 	git := adapters.New(gitPath)
-	snap, err := delivery.Record(git, delivery.Request{
+	snap, err := delivery.Record(armIO(), git, delivery.Request{
 		IssueID:           issueID,
 		IssueType:         issueType,
 		Base:              payload.Base,

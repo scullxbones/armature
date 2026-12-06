@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,7 +23,7 @@ func TestAppendAndCommit_SingleBranch_NoCommit(t *testing.T) {
 	op := ops.Op{Type: ops.OpNote, TargetID: "T1", Timestamp: 1000, WorkerID: "abc",
 		Payload: ops.Payload{Msg: "hello"}}
 
-	err := ops.AppendAndCommit(logPath, "", op, fc)
+	err := ops.AppendAndCommit(portfake.IO(), logPath, "", op, fc)
 	require.NoError(t, err)
 
 	data, err := os.ReadFile(logPath)
@@ -41,7 +42,7 @@ func TestAppendAndCommitIf_OverlappingIdenticalSkip_REQ_AOC_S4_T1(t *testing.T) 
 	op := ops.Op{Type: ops.OpTransition, TargetID: "T1", Timestamp: 1000, WorkerID: "abc",
 		Payload: ops.Payload{To: "blocked", Outcome: "Waiting on the upstream review to finish"}}
 	proceed := func() (bool, error) {
-		all, err := ops.ReadLog(logPath)
+		all, err := ops.ReadLog(portfake.IO(), logPath)
 		if err != nil {
 			if os.IsNotExist(err) {
 				return true, nil
@@ -62,7 +63,7 @@ func TestAppendAndCommitIf_OverlappingIdenticalSkip_REQ_AOC_S4_T1(t *testing.T) 
 	for range 2 {
 		wg.Go(func() {
 			<-start
-			wrote, err := ops.AppendAndCommitIf(logPath, "", op, nil, proceed)
+			wrote, err := ops.AppendAndCommitIf(portfake.IO(), logPath, "", op, nil, proceed)
 			errs <- err
 			wroteCh <- wrote
 		})
@@ -82,7 +83,7 @@ func TestAppendAndCommitIf_OverlappingIdenticalSkip_REQ_AOC_S4_T1(t *testing.T) 
 	}
 	assert.Equal(t, 1, wroteTrue)
 
-	got, err := ops.ReadLog(logPath)
+	got, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 }
@@ -98,14 +99,14 @@ func TestAppendAndCommitIf_SkipDoesNotCommit_REQ_AOC_S4_T1(t *testing.T) {
 	op := ops.Op{Type: ops.OpTransition, TargetID: "T1", Timestamp: 1000, WorkerID: "abc",
 		Payload: ops.Payload{To: "blocked", Outcome: "Waiting on the upstream review to finish"}}
 
-	wrote, err := ops.AppendAndCommitIf(logPath, worktreePath, op, fc, func() (bool, error) {
+	wrote, err := ops.AppendAndCommitIf(portfake.IO(), logPath, worktreePath, op, fc, func() (bool, error) {
 		return false, nil
 	})
 	require.NoError(t, err)
 	assert.False(t, wrote)
 	assert.Len(t, fc.Calls, 0)
 	if _, statErr := os.Stat(logPath); statErr == nil {
-		got, readErr := ops.ReadLog(logPath)
+		got, readErr := ops.ReadLog(portfake.IO(), logPath)
 		require.NoError(t, readErr)
 		assert.Empty(t, got)
 	}
@@ -125,10 +126,10 @@ func TestAppendOpsAndCommit_DualBranch_OneCommit(t *testing.T) {
 		{Type: ops.OpTransition, TargetID: "T2", Timestamp: 1001, WorkerID: "abc",
 			Payload: ops.Payload{To: "cancelled"}},
 	}
-	require.NoError(t, ops.AppendOpsAndCommit(logPath, worktreePath, proposed, fc))
+	require.NoError(t, ops.AppendOpsAndCommit(portfake.IO(), logPath, worktreePath, proposed, fc))
 	require.Len(t, fc.Calls, 1)
 	assert.Contains(t, fc.Calls[0].Message, "append 2 ops")
-	got, err := ops.ReadLog(logPath)
+	got, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.Len(t, got, 2)
 }
@@ -136,7 +137,7 @@ func TestAppendOpsAndCommit_DualBranch_OneCommit(t *testing.T) {
 func TestAppendOpsAndCommit_Empty_NoCommit(t *testing.T) {
 	t.Parallel()
 	fc := &FakeCommitter{}
-	require.NoError(t, ops.AppendOpsAndCommit("unused.log", "unused", nil, fc))
+	require.NoError(t, ops.AppendOpsAndCommit(portfake.IO(), "unused.log", "unused", nil, fc))
 	assert.Empty(t, fc.Calls)
 }
 
@@ -151,7 +152,7 @@ func TestAppendAndCommit_DualBranch_Commits(t *testing.T) {
 	op := ops.Op{Type: ops.OpClaim, TargetID: "T1", Timestamp: 1000, WorkerID: "abc-def-ghi-jkl",
 		Payload: ops.Payload{TTL: 60}}
 
-	err := ops.AppendAndCommit(logPath, worktreePath, op, fc)
+	err := ops.AppendAndCommit(portfake.IO(), logPath, worktreePath, op, fc)
 	require.NoError(t, err)
 
 	require.Len(t, fc.Calls, 1)
@@ -172,7 +173,7 @@ func TestAppendAndCommit_ShortWorkerID(t *testing.T) {
 		Payload: ops.Payload{Msg: "hi"}}
 
 	assert.NotPanics(t, func() {
-		if err := ops.AppendAndCommit(logPath, worktreePath, op, fc); err != nil {
+		if err := ops.AppendAndCommit(portfake.IO(), logPath, worktreePath, op, fc); err != nil {
 			t.Fatal(err)
 		}
 	})

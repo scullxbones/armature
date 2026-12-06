@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 type OpItem struct {
@@ -145,13 +145,13 @@ func foldScannedFile(entry *fileEntry, lines []physicalLine, quarantined map[str
 	return items, warnings, nil
 }
 
-func LoadFromDirValidated(opsDir string) (loadResult, error) {
+func LoadFromDirValidated(pio ports.IO, opsDir string) (loadResult, error) {
 	empty := loadResult{
 		Items:       []OpItem{},
 		PhysicalEOF: map[string]int64{},
 		Warnings:    []string{},
 	}
-	logFiles, err := adapters.ListLogFiles(opsDir)
+	logFiles, err := pio.FS.ListLogFiles(opsDir)
 	if err != nil {
 		return loadResult{}, err
 	}

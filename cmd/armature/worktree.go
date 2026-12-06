@@ -32,13 +32,13 @@ func newWorktreeListCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := currentCtx(cmd)
 
-			worktrees, err := worktree.ListManaged(ctx.RepoPath)
+			worktrees, err := worktree.ListManaged(armIO(), ctx.RepoPath)
 			if err != nil {
 				return worktreeLifecycleError(
 					"read managed worktrees", "git inventory unavailable",
 					"verify --repo points at a git checkout, run `git worktree list --porcelain`, then retry `arm worktree list`", err)
 			}
-			registeredPaths, err := worktree.RegisteredPaths(ctx.RepoPath)
+			registeredPaths, err := worktree.RegisteredPaths(armIO(), ctx.RepoPath)
 			if err != nil {
 				return worktreeLifecycleError(
 					"read registered worktree paths", "git inventory evidence is unavailable",
@@ -125,13 +125,13 @@ func newWorktreeGCCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := currentCtx(cmd)
 
-			worktrees, err := worktree.ListManaged(ctx.RepoPath)
+			worktrees, err := worktree.ListManaged(armIO(), ctx.RepoPath)
 			if err != nil {
 				return worktreeLifecycleError(
 					"read managed worktrees", "git inventory unavailable",
 					"verify --repo points at a git checkout, run `git worktree list --porcelain`, then retry `arm worktree gc`", err)
 			}
-			registeredPaths, err := worktree.RegisteredPaths(ctx.RepoPath)
+			registeredPaths, err := worktree.RegisteredPaths(armIO(), ctx.RepoPath)
 			if err != nil {
 				return worktreeLifecycleError(
 					"read registered worktree paths", "git inventory evidence is unavailable",

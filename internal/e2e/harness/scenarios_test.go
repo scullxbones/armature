@@ -10,6 +10,7 @@ import (
 
 	"github.com/scullxbones/armature/internal/e2e/harness"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -161,14 +162,14 @@ func seedExpiredClaim(t *testing.T, h *harness.Harness, issueID string) {
 	t.Helper()
 	opsWorktree := filepath.Join(h.WorkDir, ".armature")
 	logPath := filepath.Join(opsWorktree, "ops", "abandoned-worker.log")
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type:      ops.OpCreate,
 		TargetID:  issueID,
 		Timestamp: 1,
 		WorkerID:  "abandoned-worker",
 		Payload:   ops.Payload{NodeType: "task", Title: issueID + " expired-claim fixture"},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type:      ops.OpClaim,
 		TargetID:  issueID,
 		Timestamp: 2,

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -13,7 +14,7 @@ import (
 func TestClaudeAdapterWritesConfigCallingArmHarnessHook(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newClaudeAdapter()
+	adapter := newClaudeAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 
@@ -27,7 +28,7 @@ func TestClaudeAdapterWritesConfigCallingArmHarnessHook(t *testing.T) {
 func TestCodexAdapterWritesConfigCallingArmHarnessHook(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 
@@ -41,7 +42,7 @@ func TestCodexAdapterWritesConfigCallingArmHarnessHook(t *testing.T) {
 func TestDevinAdapterWritesConfigCallingArmHarnessHook(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newDevinAdapter()
+	adapter := newDevinAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 
@@ -54,7 +55,7 @@ func TestDevinAdapterWritesConfigCallingArmHarnessHook(t *testing.T) {
 
 func TestClaudeAdapterEncodesPreToolUseBlockWithPermissionDenial(t *testing.T) {
 	t.Parallel()
-	adapter := newClaudeAdapter()
+	adapter := newClaudeAdapter(portfake.IO())
 	event := Event{Kind: EventPreToolUse}
 
 	out, code, err := adapter.Encode(event, Decision{Action: decisionBlock, Message: "blocked"})
@@ -71,7 +72,7 @@ func TestClaudeAdapterEncodesPreToolUseBlockWithPermissionDenial(t *testing.T) {
 
 func TestClaudeAdapterEncodesStopBlockWithDecisionBlock(t *testing.T) {
 	t.Parallel()
-	adapter := newClaudeAdapter()
+	adapter := newClaudeAdapter(portfake.IO())
 	event := Event{Kind: EventStop}
 
 	out, code, err := adapter.Encode(event, Decision{Action: decisionBlock, Message: "stop blocked"})
@@ -87,7 +88,7 @@ func TestClaudeAdapterEncodesStopBlockWithDecisionBlock(t *testing.T) {
 
 func TestCodexAdapterEncodesBlockDecisionWithBlockNotDeny(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	event := Event{Kind: EventPreToolUse}
 
 	out, _, err := adapter.Encode(event, Decision{Action: decisionBlock, Message: "out of scope"})
@@ -106,7 +107,7 @@ func TestClaudeAdapterWriteConfigPreservesExistingSettings(t *testing.T) {
 	existing := `{"permissions":{"allow":["Bash(git status)"]},"hooks":{}}`
 	require.NoError(t, os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte(existing), 0o644))
 
-	adapter := newClaudeAdapter()
+	adapter := newClaudeAdapter(portfake.IO())
 	require.NoError(t, adapter.WriteConfig(dir))
 
 	data, err := os.ReadFile(filepath.Join(claudeDir, "settings.json"))
@@ -117,7 +118,7 @@ func TestClaudeAdapterWriteConfigPreservesExistingSettings(t *testing.T) {
 
 func TestAdaptersExposeCapabilities(t *testing.T) {
 	t.Parallel()
-	adapters := []platformAdapter{newClaudeAdapter(), newCodexAdapter(), newDevinAdapter()}
+	adapters := []platformAdapter{newClaudeAdapter(portfake.IO()), newCodexAdapter(portfake.IO()), newDevinAdapter(portfake.IO())}
 	for _, adapter := range adapters {
 		caps := adapter.Capabilities()
 		assert.True(t, caps.PreToolUse, adapter.Name())
@@ -128,7 +129,7 @@ func TestAdaptersExposeCapabilities(t *testing.T) {
 
 func TestCodexAdapterDecodesApplyPatchPath(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	input := map[string]any{
 		"hook_event_name": "PreToolUse",
 		"tool_name":       "apply_patch",
@@ -148,7 +149,7 @@ func TestCodexAdapterDecodesApplyPatchPath(t *testing.T) {
 
 func TestAdapterRegistryReturnsclaudeAdapterForEmptyPlatform(t *testing.T) {
 	t.Parallel()
-	adapter, err := NewAdapterForPlatform("")
+	adapter, err := NewAdapterForPlatform(portfake.IO(), "")
 	require.NoError(t, err)
 	assert.Equal(t, "claude", adapter.Name())
 	assert.IsType(t, (*claudeAdapter)(nil), adapter)
@@ -156,7 +157,7 @@ func TestAdapterRegistryReturnsclaudeAdapterForEmptyPlatform(t *testing.T) {
 
 func TestAdapterRegistryReturnsclaudeAdapterForClaudePlatform(t *testing.T) {
 	t.Parallel()
-	adapter, err := NewAdapterForPlatform("claude")
+	adapter, err := NewAdapterForPlatform(portfake.IO(), "claude")
 	require.NoError(t, err)
 	assert.Equal(t, "claude", adapter.Name())
 	assert.IsType(t, (*claudeAdapter)(nil), adapter)
@@ -164,7 +165,7 @@ func TestAdapterRegistryReturnsclaudeAdapterForClaudePlatform(t *testing.T) {
 
 func TestAdapterRegistryReturnscodexAdapterForCodexPlatform(t *testing.T) {
 	t.Parallel()
-	adapter, err := NewAdapterForPlatform("codex")
+	adapter, err := NewAdapterForPlatform(portfake.IO(), "codex")
 	require.NoError(t, err)
 	assert.Equal(t, "codex", adapter.Name())
 	assert.IsType(t, (*codexAdapter)(nil), adapter)
@@ -172,7 +173,7 @@ func TestAdapterRegistryReturnscodexAdapterForCodexPlatform(t *testing.T) {
 
 func TestAdapterRegistryReturnsdevinAdapterForDevinPlatform(t *testing.T) {
 	t.Parallel()
-	adapter, err := NewAdapterForPlatform("devin")
+	adapter, err := NewAdapterForPlatform(portfake.IO(), "devin")
 	require.NoError(t, err)
 	assert.Equal(t, "devin", adapter.Name())
 	assert.IsType(t, (*devinAdapter)(nil), adapter)
@@ -180,7 +181,7 @@ func TestAdapterRegistryReturnsdevinAdapterForDevinPlatform(t *testing.T) {
 
 func TestAdapterRegistryErrorsOnUnknownPlatform(t *testing.T) {
 	t.Parallel()
-	adapter, err := NewAdapterForPlatform("unknown-platform")
+	adapter, err := NewAdapterForPlatform(portfake.IO(), "unknown-platform")
 	require.Error(t, err)
 	assert.Nil(t, adapter)
 	assert.Contains(t, err.Error(), "unknown harness hook platform")
@@ -225,7 +226,7 @@ func TestClaudeAdapterWriteConfigPreservesUserManagedHooks(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(claudeDir, "settings.json"), existingBytes, 0o644))
 
-	adapter := newClaudeAdapter()
+	adapter := newClaudeAdapter(portfake.IO())
 	require.NoError(t, adapter.WriteConfig(dir))
 
 	data, err := os.ReadFile(filepath.Join(claudeDir, "settings.json"))
@@ -281,7 +282,7 @@ func TestClaudeAdapterWriteConfigPreservesUserManagedHooks(t *testing.T) {
 func TestClaudeAdapterWriteConfigDeduplicates(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newClaudeAdapter()
+	adapter := newClaudeAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 
@@ -386,7 +387,7 @@ func TestClaudeAdapterWriteConfigDeduplicatesWithUserHooks(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(claudeDir, "settings.json"), existingBytes, 0o644))
 
-	adapter := newClaudeAdapter()
+	adapter := newClaudeAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 
@@ -456,7 +457,7 @@ func TestClaudeAdapterWriteConfigDeduplicatesWithUserHooks(t *testing.T) {
 func TestClaudeAdapterOwnsConfigAlwaysTrue(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newClaudeAdapter()
+	adapter := newClaudeAdapter(portfake.IO())
 
 	owns, err := adapter.OwnsConfig(dir)
 
@@ -472,7 +473,7 @@ func TestCodexAdapterOwnsConfigWhenMarkerPresent(t *testing.T) {
 	content := "# armature:managed\n[[hooks.PreToolUse]]\n"
 	require.NoError(t, os.WriteFile(filepath.Join(codexDir, "config.toml"), []byte(content), 0o600))
 
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	owns, err := adapter.OwnsConfig(dir)
 
 	require.NoError(t, err)
@@ -487,7 +488,7 @@ func TestCodexAdapterOwnsConfigWhenMarkerAbsent(t *testing.T) {
 	content := "[hooks]\npre_tool_use = \"arm harness-hook\"\nstop = \"arm harness-hook\"\n"
 	require.NoError(t, os.WriteFile(filepath.Join(codexDir, "config.toml"), []byte(content), 0o600))
 
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	owns, err := adapter.OwnsConfig(dir)
 
 	require.NoError(t, err)
@@ -500,7 +501,7 @@ func TestCodexAdapterIgnoresLegacyRootCodexToml(t *testing.T) {
 	content := "[hooks]\npre_tool_use = \"arm harness-hook\"\nstop = \"arm harness-hook\"\n"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "codex.toml"), []byte(content), 0o600))
 
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	owns, err := adapter.OwnsConfig(dir)
 
 	require.NoError(t, err)
@@ -515,7 +516,7 @@ func TestCodexAdapterOwnsConfigWhenUserManaged(t *testing.T) {
 	content := "[hooks]\npre_tool_use = \"some-other-hook\"\n"
 	require.NoError(t, os.WriteFile(filepath.Join(codexDir, "config.toml"), []byte(content), 0o600))
 
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	owns, err := adapter.OwnsConfig(dir)
 
 	require.NoError(t, err)
@@ -525,7 +526,7 @@ func TestCodexAdapterOwnsConfigWhenUserManaged(t *testing.T) {
 func TestCodexAdapterOwnsConfigWhenFileDoesNotExist(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 
 	owns, err := adapter.OwnsConfig(dir)
 
@@ -541,7 +542,7 @@ func TestDevinAdapterOwnsConfigWhenMarkerPresent(t *testing.T) {
 	content := `{"_armature:managed": true, "hooks": {}}`
 	require.NoError(t, os.WriteFile(filepath.Join(devinDir, "hooks.json"), []byte(content), 0o600))
 
-	adapter := newDevinAdapter()
+	adapter := newDevinAdapter(portfake.IO())
 	owns, err := adapter.OwnsConfig(dir)
 
 	require.NoError(t, err)
@@ -556,7 +557,7 @@ func TestDevinAdapterOwnsConfigWhenMarkerAbsent(t *testing.T) {
 	content := `{"hooks": {}}`
 	require.NoError(t, os.WriteFile(filepath.Join(devinDir, "hooks.json"), []byte(content), 0o600))
 
-	adapter := newDevinAdapter()
+	adapter := newDevinAdapter(portfake.IO())
 	owns, err := adapter.OwnsConfig(dir)
 
 	require.NoError(t, err)
@@ -571,7 +572,7 @@ func TestDevinAdapterDoesNotOwnPreMarkerConfig(t *testing.T) {
 	content := `{"hooks": {"PreToolUse": [{"matcher": "edit|exec", "command": "arm harness-hook"}]}}`
 	require.NoError(t, os.WriteFile(filepath.Join(devinDir, "hooks.json"), []byte(content), 0o600))
 
-	adapter := newDevinAdapter()
+	adapter := newDevinAdapter(portfake.IO())
 	owns, err := adapter.OwnsConfig(dir)
 
 	require.NoError(t, err)
@@ -581,7 +582,7 @@ func TestDevinAdapterDoesNotOwnPreMarkerConfig(t *testing.T) {
 func TestDevinAdapterOwnsConfigWhenFileDoesNotExist(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newDevinAdapter()
+	adapter := newDevinAdapter(portfake.IO())
 
 	owns, err := adapter.OwnsConfig(dir)
 
@@ -592,7 +593,7 @@ func TestDevinAdapterOwnsConfigWhenFileDoesNotExist(t *testing.T) {
 func TestCodexAdapterWriteConfigIncludesMarker(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 
@@ -606,7 +607,7 @@ func TestCodexAdapterWriteConfigIncludesMarker(t *testing.T) {
 func TestDevinAdapterWriteConfigIncludesMarker(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newDevinAdapter()
+	adapter := newDevinAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 
@@ -621,7 +622,7 @@ func TestDevinAdapterWriteConfigIncludesMarker(t *testing.T) {
 func TestCodexAdapterWriteConfigLeavesLegacyRootFileAlone(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 
 	legacyBody := "[hooks]\npre_tool_use = \"arm harness-hook\"\nstop = \"arm harness-hook\"\n"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "codex.toml"), []byte(legacyBody), 0o600))
@@ -638,7 +639,7 @@ func TestCodexAdapterWriteConfigLeavesLegacyRootFileAlone(t *testing.T) {
 
 func TestCodexAdapterEncodeApproveDecision(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	event := Event{Kind: EventPreToolUse}
 
 	out, code, err := adapter.Encode(event, Decision{Action: decisionAllow})
@@ -649,7 +650,7 @@ func TestCodexAdapterEncodeApproveDecision(t *testing.T) {
 
 func TestCodexAdapterNormalizeEventPostToolUse(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	payload := []byte(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{}}`)
 
 	evt, err := adapter.Decode(payload)
@@ -659,7 +660,7 @@ func TestCodexAdapterNormalizeEventPostToolUse(t *testing.T) {
 
 func TestCodexAdapterNormalizeEventPostToolUseLower(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	payload := []byte(`{"hook_event_name":"post_tool_use","tool_name":"Bash","tool_input":{}}`)
 
 	evt, err := adapter.Decode(payload)
@@ -669,7 +670,7 @@ func TestCodexAdapterNormalizeEventPostToolUseLower(t *testing.T) {
 
 func TestClaudeAdapterDecodePropagatesExitCodeAndOutputFromToolResponse(t *testing.T) {
 	t.Parallel()
-	adapter := newClaudeAdapter()
+	adapter := newClaudeAdapter(portfake.IO())
 	payload := []byte(`{
 		"hook_event_name": "PostToolUse",
 		"tool_name": "Bash",
@@ -685,7 +686,7 @@ func TestClaudeAdapterDecodePropagatesExitCodeAndOutputFromToolResponse(t *testi
 
 func TestCodexAdapterDecodePropagatesExitCodeAndOutputFromToolResponse(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	payload := []byte(`{
 		"hook_event_name": "post_tool_use",
 		"tool_name": "shell",
@@ -701,7 +702,7 @@ func TestCodexAdapterDecodePropagatesExitCodeAndOutputFromToolResponse(t *testin
 
 func TestDecodePreToolUseHasZeroExitCodeAndNilOutput(t *testing.T) {
 	t.Parallel()
-	adapter := newClaudeAdapter()
+	adapter := newClaudeAdapter(portfake.IO())
 	payload := []byte(`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo hi"}}`)
 
 	evt, err := adapter.Decode(payload)
@@ -712,7 +713,7 @@ func TestDecodePreToolUseHasZeroExitCodeAndNilOutput(t *testing.T) {
 
 func TestCodexAdapterNormalizeEventStop(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	payload := []byte(`{"hook_event_name":"Stop","tool_name":"","tool_input":{}}`)
 
 	evt, err := adapter.Decode(payload)
@@ -722,7 +723,7 @@ func TestCodexAdapterNormalizeEventStop(t *testing.T) {
 
 func TestCodexAdapterNormalizeEventStopLower(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	payload := []byte(`{"hook_event_name":"stop","tool_name":"","tool_input":{}}`)
 
 	evt, err := adapter.Decode(payload)
@@ -732,7 +733,7 @@ func TestCodexAdapterNormalizeEventStopLower(t *testing.T) {
 
 func TestCodexAdapterNormalizeEventUnknown(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	payload := []byte(`{"hook_event_name":"CustomEvent","tool_name":"","tool_input":{}}`)
 
 	evt, err := adapter.Decode(payload)
@@ -742,7 +743,7 @@ func TestCodexAdapterNormalizeEventUnknown(t *testing.T) {
 
 func TestCodexAdapterExtractPathsWithPathKey(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	payload := []byte(`{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"path":"/some/file.go"}}`)
 
 	evt, err := adapter.Decode(payload)
@@ -752,7 +753,7 @@ func TestCodexAdapterExtractPathsWithPathKey(t *testing.T) {
 
 func TestCodexAdapterExtractPathsWithChangesArray(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	payload := []byte(`{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"changes":[{"path":"a.go"},{"path":"b.go"}]}}`)
 
 	evt, err := adapter.Decode(payload)
@@ -762,7 +763,7 @@ func TestCodexAdapterExtractPathsWithChangesArray(t *testing.T) {
 
 func TestCodexAdapterExtractCommandWithCmdKey(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	payload := []byte(`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"cmd":"ls -la"}}`)
 
 	evt, err := adapter.Decode(payload)
@@ -772,7 +773,7 @@ func TestCodexAdapterExtractCommandWithCmdKey(t *testing.T) {
 
 func TestCodexAdapterExtractCommandFallback(t *testing.T) {
 	t.Parallel()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 	payload := []byte(`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"input":"something"}}`)
 
 	evt, err := adapter.Decode(payload)
@@ -782,7 +783,7 @@ func TestCodexAdapterExtractCommandFallback(t *testing.T) {
 
 func TestDevinAdapterDecode_PreToolUse(t *testing.T) {
 	t.Parallel()
-	adapter := newDevinAdapter()
+	adapter := newDevinAdapter(portfake.IO())
 	payload := []byte(`{"hook_event_name":"PreToolUse","tool_name":"edit","tool_input":{}}`)
 
 	evt, err := adapter.Decode(payload)
@@ -792,7 +793,7 @@ func TestDevinAdapterDecode_PreToolUse(t *testing.T) {
 
 func TestDevinAdapterEncode_ApproveDecision(t *testing.T) {
 	t.Parallel()
-	adapter := newDevinAdapter()
+	adapter := newDevinAdapter(portfake.IO())
 
 	data, exitCode, err := adapter.Encode(Event{}, Decision{Action: decisionAllow})
 	require.NoError(t, err)
@@ -802,7 +803,7 @@ func TestDevinAdapterEncode_ApproveDecision(t *testing.T) {
 
 func TestDevinAdapterEncode_BlockDecision(t *testing.T) {
 	t.Parallel()
-	adapter := newDevinAdapter()
+	adapter := newDevinAdapter(portfake.IO())
 
 	data, exitCode, err := adapter.Encode(Event{}, Decision{Action: decisionBlock, Message: "blocked"})
 	require.NoError(t, err)
@@ -813,7 +814,7 @@ func TestDevinAdapterEncode_BlockDecision(t *testing.T) {
 func TestClaudeAdapterWriteConfigInstallsPostToolUseHooks(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newClaudeAdapter()
+	adapter := newClaudeAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 
@@ -860,7 +861,7 @@ func TestClaudeAdapterWriteConfigInstallsPostToolUseHooks(t *testing.T) {
 func TestCodexAdapterWriteConfigInstallsPostToolUseHooks(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 
@@ -875,7 +876,7 @@ func TestCodexAdapterWriteConfigInstallsPostToolUseHooks(t *testing.T) {
 func TestDevinAdapterWriteConfigInstallsPostToolUseHooks(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newDevinAdapter()
+	adapter := newDevinAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 
@@ -909,7 +910,7 @@ func TestDevinAdapterWriteConfigInstallsPostToolUseHooks(t *testing.T) {
 func TestClaudeAdapterWriteConfigDeduplicatesPostToolUseHooks(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newClaudeAdapter()
+	adapter := newClaudeAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 
@@ -954,7 +955,7 @@ func TestClaudeAdapterWriteConfigDeduplicatesPostToolUseHooks(t *testing.T) {
 func TestCodexAdapterWriteConfigDeduplicatesPostToolUseHooks(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newCodexAdapter()
+	adapter := newCodexAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 
@@ -976,7 +977,7 @@ func TestCodexAdapterWriteConfigDeduplicatesPostToolUseHooks(t *testing.T) {
 func TestDevinAdapterWriteConfigDeduplicatesPostToolUseHooks(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	adapter := newDevinAdapter()
+	adapter := newDevinAdapter(portfake.IO())
 
 	require.NoError(t, adapter.WriteConfig(dir))
 

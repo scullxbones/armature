@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/gittest"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -24,7 +25,7 @@ func TestResolveContext_RequiresOpsWorktree(t *testing.T) {
 	t.Parallel()
 	repo := initTestRepo(t)
 
-	_, err := ResolveContext(repo)
+	_, err := ResolveContext(portfake.IO(), repo)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "armature.ops-worktree-path")
 }
@@ -37,7 +38,7 @@ func TestResolveContext_UsesOpsWorktree(t *testing.T) {
 	issuesDir := filepath.Join(worktreePath, ".armature")
 	require.NoError(t, os.MkdirAll(issuesDir, 0755))
 	cfg := DefaultConfig("go")
-	require.NoError(t, WriteConfig(filepath.Join(issuesDir, "config.json"), cfg))
+	require.NoError(t, WriteConfig(portfake.IO(), filepath.Join(issuesDir, "config.json"), cfg))
 
 	runGit := func(args ...string) {
 		cmd := exec.CommandContext(context.Background(), "git", append([]string{"-C", repo}, args...)...)
@@ -46,7 +47,7 @@ func TestResolveContext_UsesOpsWorktree(t *testing.T) {
 	}
 	runGit("config", "armature.ops-worktree-path", worktreePath)
 
-	ctx, err := ResolveContext(repo)
+	ctx, err := ResolveContext(portfake.IO(), repo)
 	require.NoError(t, err)
 	assert.Equal(t, issuesDir, ctx.IssuesDir)
 	assert.Equal(t, repo, ctx.RepoPath)
@@ -68,11 +69,11 @@ func TestResolveLayout_SurvivesUnreadableConfig(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "git config: %s", out)
 
-	_, err = ResolveContext(repo)
+	_, err = ResolveContext(portfake.IO(), repo)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "mystery_knob")
 
-	layout, err := ResolveLayout(repo)
+	layout, err := ResolveLayout(portfake.IO(), repo)
 	require.NoError(t, err)
 	assert.Equal(t, repo, layout.RepoPath)
 	assert.Equal(t, worktreePath, layout.WorktreePath)
@@ -87,9 +88,9 @@ func TestResolveContext_DualBranchWithStrayConfigJSONStillDetectedAsUnmigrated_R
 	issuesDir := filepath.Join(worktreePath, ".armature")
 	require.NoError(t, os.MkdirAll(issuesDir, 0755))
 	cfg := DefaultConfig("go")
-	require.NoError(t, WriteConfig(filepath.Join(issuesDir, "config.json"), cfg))
+	require.NoError(t, WriteConfig(portfake.IO(), filepath.Join(issuesDir, "config.json"), cfg))
 
-	require.NoError(t, WriteConfig(filepath.Join(worktreePath, "config.json"), cfg))
+	require.NoError(t, WriteConfig(portfake.IO(), filepath.Join(worktreePath, "config.json"), cfg))
 
 	runGit := func(args ...string) {
 		cmd := exec.CommandContext(context.Background(), "git", append([]string{"-C", repo}, args...)...)
@@ -98,7 +99,7 @@ func TestResolveContext_DualBranchWithStrayConfigJSONStillDetectedAsUnmigrated_R
 	}
 	runGit("config", "armature.ops-worktree-path", worktreePath)
 
-	ctx, err := ResolveContext(repo)
+	ctx, err := ResolveContext(portfake.IO(), repo)
 	require.NoError(t, err)
 	assert.Equal(t, issuesDir, ctx.IssuesDir,
 		"nested .armature/ must win over a stray root config.json when detecting dual-branch layout")
@@ -110,7 +111,7 @@ func TestResolveContext_ErrorWhenOpsWorktreePathNotSet_REQ_SB_T5(t *testing.T) {
 	t.Parallel()
 	repo := initTestRepo(t)
 
-	_, err := ResolveContext(repo)
+	_, err := ResolveContext(portfake.IO(), repo)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "armature.ops-worktree-path")
 }
@@ -138,12 +139,12 @@ func TestResolveContext_GitWorktreeResolvedToParent_REQ_SB_T5(t *testing.T) {
 	opsWorktree := filepath.Join(parentRepo, ".arm")
 	opsIssuesDir := filepath.Join(opsWorktree, ".armature")
 	require.NoError(t, os.MkdirAll(opsIssuesDir, 0755))
-	require.NoError(t, WriteConfig(filepath.Join(opsIssuesDir, "config.json"), DefaultConfig("go")))
+	require.NoError(t, WriteConfig(portfake.IO(), filepath.Join(opsIssuesDir, "config.json"), DefaultConfig("go")))
 
 	cmd := exec.CommandContext(context.Background(), "git", "-C", parentRepo, "config", "armature.ops-worktree-path", opsWorktree)
 	require.NoError(t, cmd.Run())
 
-	ctx, err := ResolveContext(worktreeCheckout)
+	ctx, err := ResolveContext(portfake.IO(), worktreeCheckout)
 	require.NoError(t, err)
 	assert.Equal(t, parentRepo, ctx.RepoPath)
 	assert.Equal(t, worktreeCheckout, ctx.InvocationPath)
@@ -154,7 +155,7 @@ func TestResolveContext_GitWorktreeResolvedToParent_REQ_SB_T5(t *testing.T) {
 func TestResolveLayout_NonexistentRepoIsNotMissingLayout_REQ_AOC_S2_T5(t *testing.T) {
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "no-such-repo")
-	_, err := ResolveLayout(missing)
+	_, err := ResolveLayout(portfake.IO(), missing)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "armature.ops-worktree-path must be set",
 		"inaccessible GitConfig failures must not be classified as a missing layout")

@@ -10,9 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/clock"
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 type activityEntry struct {
@@ -86,9 +86,9 @@ func truncateCommand(command string) string {
 	return command[:end]
 }
 
-func getWorktreeHEAD(gitDir string) (string, error) {
+func getWorktreeHEAD(pio ports.IO, gitDir string) (string, error) {
 	headFile := filepath.Join(gitDir, "HEAD")
-	content, err := adapters.ReadFile(headFile)
+	content, err := pio.FS.ReadFile(headFile)
 	if err != nil {
 		return "", fmt.Errorf("read HEAD: %w", err)
 	}
@@ -97,16 +97,15 @@ func getWorktreeHEAD(gitDir string) (string, error) {
 	if headRefLooksLikeSHA(headRef) {
 		return headRef, nil
 	}
-	return fallbackGetHEAD(gitDir)
+	return fallbackGetHEAD(pio, gitDir)
 }
 
 func headRefLooksLikeSHA(headRef string) bool {
 	return gitoid.Valid(headRef)
 }
 
-func fallbackGetHEAD(gitDir string) (string, error) {
-	cmd := adapters.NonInteractiveGitCommand(gitDir, "rev-parse", "HEAD")
-	output, err := cmd.Output()
+func fallbackGetHEAD(pio ports.IO, gitDir string) (string, error) {
+	output, err := pio.Exec.NonInteractiveOutput(gitDir, "rev-parse", "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("git rev-parse HEAD: %w", err)
 	}
@@ -116,16 +115,15 @@ func fallbackGetHEAD(gitDir string) (string, error) {
 
 const activityLoggingConfigKey = "armature.disable-activity-logging"
 
-func shouldCaptureActivity(gitDir string) bool {
-	return !isActivityLoggingDisabledByRepoConfig(gitDir)
+func shouldCaptureActivity(pio ports.IO, gitDir string) bool {
+	return !isActivityLoggingDisabledByRepoConfig(pio, gitDir)
 }
 
-func isActivityLoggingDisabledByRepoConfig(gitDir string) bool {
+func isActivityLoggingDisabledByRepoConfig(pio ports.IO, gitDir string) bool {
 	if gitDir == "" {
 		return false
 	}
-	cmd := adapters.NonInteractiveGitCommand(gitDir, "config", "--local", "--bool", activityLoggingConfigKey)
-	out, err := cmd.Output()
+	out, err := pio.Exec.NonInteractiveOutput(gitDir, "config", "--local", "--bool", activityLoggingConfigKey)
 	if err != nil {
 		return false
 	}
@@ -137,19 +135,19 @@ func isActivityLoggingDisabledByRepoConfig(gitDir string) bool {
 // worktree HEAD sha, timestamp. Respects the repo-level git config kill-switch
 // armature.disable-activity-logging.
 // Fails open on any capture error with stderr warning.
-func AppendActivity(gitDir string, command string, exitCode int, exitCodeKnown bool, output []byte) error {
-	return appendActivity(clock.System, gitDir, command, exitCode, exitCodeKnown, output)
+func AppendActivity(pio ports.IO, gitDir string, command string, exitCode int, exitCodeKnown bool, output []byte) error {
+	return appendActivity(pio, clock.System, gitDir, command, exitCode, exitCodeKnown, output)
 }
 
-func appendActivity(clk clock.Clock, gitDir string, command string, exitCode int, exitCodeKnown bool, output []byte) error {
+func appendActivity(pio ports.IO, clk clock.Clock, gitDir string, command string, exitCode int, exitCodeKnown bool, output []byte) error {
 	if strings.TrimSpace(command) == "" {
 		return nil
 	}
-	if !shouldCaptureActivity(gitDir) {
+	if !shouldCaptureActivity(pio, gitDir) {
 		return nil
 	}
 
-	headSha, err := getWorktreeHEAD(gitDir)
+	headSha, err := getWorktreeHEAD(pio, gitDir)
 	if err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "warning: failed to get worktree HEAD for activity logging: %v\n", err)
 		return nil

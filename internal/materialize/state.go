@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/attestation"
 	claimpkg "github.com/scullxbones/armature/internal/claim"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 // ClaimStale reports whether this issue's claim has expired as of now (Unix seconds).
@@ -177,13 +177,13 @@ type IndexEntry struct {
 
 type Index map[string]IndexEntry
 
-func WriteIssue(issuesDir string, issue Issue) error {
-	return adapters.WriteIssueJSON(issuesDir, issue.ID, issue)
+func WriteIssue(pio ports.IO, issuesDir string, issue Issue) error {
+	return pio.FS.WriteIssueJSON(issuesDir, issue.ID, issue)
 }
 
-func LoadIssue(path string) (Issue, error) {
+func LoadIssue(pio ports.IO, path string) (Issue, error) {
 	var issue Issue
-	err := adapters.LoadIssueJSON(path, &issue)
+	err := pio.FS.LoadIssueJSON(path, &issue)
 	if err != nil {
 		return Issue{}, err
 	}
@@ -194,17 +194,17 @@ func LoadIssue(path string) (Issue, error) {
 
 // LoadAllIssues loads all previously materialized issues from the given directory.
 // Returns a map of issueID -> *Issue and an error if reading fails.
-func LoadAllIssues(issuesDir string) (map[string]*Issue, error) {
+func LoadAllIssues(pio ports.IO, issuesDir string) (map[string]*Issue, error) {
 	issues := make(map[string]*Issue)
 
-	issueIDs, err := adapters.ReadIssuesDir(issuesDir)
+	issueIDs, err := pio.FS.ReadIssuesDir(issuesDir)
 	if err != nil {
 		return nil, err
 	}
 
 	for _, issueID := range issueIDs {
 		issuePath := filepath.Join(issuesDir, issueID+".json")
-		issue, err := LoadIssue(issuePath)
+		issue, err := LoadIssue(pio, issuePath)
 		if err != nil {
 			return nil, fmt.Errorf("load issue %s: %w", issueID, err)
 		}
@@ -214,13 +214,13 @@ func LoadAllIssues(issuesDir string) (map[string]*Issue, error) {
 	return issues, nil
 }
 
-func WriteIndex(path string, index Index) error {
-	return adapters.WriteCheckpointJSON(path, index)
+func WriteIndex(pio ports.IO, path string, index Index) error {
+	return pio.FS.WriteCheckpointJSON(path, index)
 }
 
-func LoadIndex(path string) (Index, error) {
+func LoadIndex(pio ports.IO, path string) (Index, error) {
 	var index Index
-	if err := adapters.LoadCheckpointJSON(path, &index); err != nil {
+	if err := pio.FS.LoadCheckpointJSON(path, &index); err != nil {
 		return nil, err
 	}
 	if index == nil {

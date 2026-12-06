@@ -520,7 +520,7 @@ func attachReviewGateEvidence(bundle *review.ReviewBundle, issuesDir string) err
 	if issuesDir == "" || bundle.Delivery.HeadSHA == "" {
 		return nil
 	}
-	evs, err := ops.ReadAllGateEvidence(filepath.Join(issuesDir, "ops"))
+	evs, err := ops.ReadAllGateEvidence(armIO(), filepath.Join(issuesDir, "ops"))
 	if err != nil {
 		return fmt.Errorf("read gate evidence: %w", err)
 	}

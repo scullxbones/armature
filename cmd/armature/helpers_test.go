@@ -316,7 +316,7 @@ func TestDoctorFixDoesNotConcatenateCommandFailure_REQ_LNGHZN_S6_T1(t *testing.T
 	opsDir := filepath.Join(repo, ".armature", "ops")
 	logPath := filepath.Join(opsDir, "stale-worker.log")
 	staleClaim := time.Now().Add(-2 * time.Hour).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(armIO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "fixconcat-01", Timestamp: staleClaim, WorkerID: "stale-worker",
 			Payload: ops.Payload{Title: "Doctor fix concat test", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "fixconcat-01", Timestamp: staleClaim, WorkerID: "stale-worker",
@@ -606,7 +606,7 @@ func TestIsAbsentArmatureLayout_NonexistentRepo_REQ_AOC_S2_T5(t *testing.T) {
 		"wrapped GitConfig failures for a missing --repo must stay errors")
 
 	outside := t.TempDir()
-	_, err := config.ResolveLayout(outside)
+	_, err := config.ResolveLayout(armIO(), outside)
 	require.Error(t, err)
 	assert.True(t, isAbsentArmatureLayout(outside, err),
 		"a reachable directory with no Armature layout is the empty home")

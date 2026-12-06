@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 // OpPromotionStop records a jidoka tree-scoped promotion stop (ADR 0026).
@@ -39,7 +39,7 @@ type PromotionStop struct {
 }
 
 // AppendPromotionStop writes a promotion-stop op to the invoking worker's log.
-func AppendPromotionStop(logPath, workerID string, stop PromotionStop) error {
+func AppendPromotionStop(pio ports.IO, logPath, workerID string, stop PromotionStop) error {
 	if stop.Action != PromotionStopTrip && stop.Action != PromotionStopClear {
 		return fmt.Errorf("promotion-stop: action must be %q or %q", PromotionStopTrip, PromotionStopClear)
 	}
@@ -57,15 +57,15 @@ func AppendPromotionStop(logPath, workerID string, stop PromotionStop) error {
 	if err != nil {
 		return fmt.Errorf("marshal promotion-stop op: %w", err)
 	}
-	return adapters.NewAppendLog(logPath).Append(append(line, '\n'))
+	return pio.FS.Append(logPath, append(line, '\n'))
 }
 
 // ReadAllPromotionStops loads promotion-stop ops from every worker log under opsDir.
 // Stops are tagged with Seq in deterministic order: sorted log basename, then
 // append order within each file. Callers that fold history (ActiveStops) must
 // sort by At then Seq — never by ReadDir encounter order alone.
-func ReadAllPromotionStops(opsDir string) ([]PromotionStop, error) {
-	files, err := adapters.ListLogFiles(opsDir)
+func ReadAllPromotionStops(pio ports.IO, opsDir string) ([]PromotionStop, error) {
+	files, err := pio.FS.ListLogFiles(opsDir)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func ReadAllPromotionStops(opsDir string) ([]PromotionStop, error) {
 	var out []PromotionStop
 	seq := 0
 	for _, file := range files {
-		stops, err := readPromotionStops(file)
+		stops, err := readPromotionStops(pio, file)
 		if err != nil {
 			return nil, err
 		}
@@ -88,8 +88,8 @@ func ReadAllPromotionStops(opsDir string) ([]PromotionStop, error) {
 	return out, nil
 }
 
-func readPromotionStops(logPath string) ([]PromotionStop, error) {
-	lines, err := adapters.ReadLogFromOffset(logPath, 0)
+func readPromotionStops(pio ports.IO, logPath string) ([]PromotionStop, error) {
+	lines, err := pio.FS.ReadLogFromOffset(logPath, 0)
 	if err != nil {
 		return nil, err
 	}

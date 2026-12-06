@@ -76,7 +76,7 @@ func TestLandPR_AlreadyPromotedDryRunNoOps_REQ_483(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	require.NotEmpty(t, issue.Base)
 	require.NotEmpty(t, issue.Tip)

@@ -15,8 +15,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/gittest"
+	"github.com/scullxbones/armature/internal/portfake"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/clock"
 	"github.com/scullxbones/armature/internal/testexec"
 	"github.com/stretchr/testify/assert"
@@ -82,7 +83,7 @@ func TestActivityGetWorktreeHEAD_REQ_EXECEV_T1(t *testing.T) {
 	require.NoError(t, err)
 	expected := strings.TrimSpace(string(expectedOut))
 
-	sha, err := getWorktreeHEAD(gitDir)
+	sha, err := getWorktreeHEAD(portfake.IO(), gitDir)
 	require.NoError(t, err)
 	assert.Equal(t, expected, sha)
 }
@@ -95,7 +96,7 @@ func TestActivityGetWorktreeHEADDetached_REQ_EXECEV_T1(t *testing.T) {
 	headPath := filepath.Join(gitDir, "HEAD")
 	require.NoError(t, os.WriteFile(headPath, []byte(shaValue+"\n"), 0o600))
 
-	sha, err := getWorktreeHEAD(gitDir)
+	sha, err := getWorktreeHEAD(portfake.IO(), gitDir)
 
 	require.NoError(t, err)
 	assert.Equal(t, shaValue, sha)
@@ -113,7 +114,7 @@ func TestActivityAppendActivityCreatesLog_REQ_EXECEV_T1(t *testing.T) {
 	exitCode := 0
 	output := []byte("hello\n")
 
-	err := AppendActivity(gitDir, command, exitCode, true, output)
+	err := AppendActivity(portfake.IO(), gitDir, command, exitCode, true, output)
 
 	require.NoError(t, err)
 
@@ -143,7 +144,7 @@ func TestActivityAppendActivityMultipleEntries_REQ_EXECEV_T1(t *testing.T) {
 		exitCode := i
 		output := []byte(fmt.Sprintf("output %d", i))
 
-		err := AppendActivity(gitDir, command, exitCode, true, output)
+		err := AppendActivity(portfake.IO(), gitDir, command, exitCode, true, output)
 		require.NoError(t, err)
 	}
 
@@ -175,7 +176,7 @@ func TestActivityEnvVarKillSwitchHasNoEffect_REQ_EXECEV_T1(t *testing.T) {
 
 	t.Setenv("ARMATURE_DISABLE_ACTIVITY_LOGGING", "true")
 
-	err := AppendActivity(gitDir, "echo hello", 0, true, []byte("hello\n"))
+	err := AppendActivity(portfake.IO(), gitDir, "echo hello", 0, true, []byte("hello\n"))
 	require.NoError(t, err)
 
 	logPath := filepath.Join(gitDir, "armature-activity.log")
@@ -199,7 +200,7 @@ func initTestGitRepo(t *testing.T) string {
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "git %v failed: %s", args, out)
 	}
-	require.NoError(t, adapters.GitInitMain(dir, isolated...))
+	require.NoError(t, gittest.GitInitMain(dir, isolated...))
 	runGit("commit", "--allow-empty", "-m", "initial")
 	return filepath.Join(dir, ".git")
 }
@@ -272,11 +273,11 @@ func TestFallbackGetHEADAndKillSwitchIgnoreInheritedGITDir(t *testing.T) {
 
 	t.Setenv("GIT_DIR", other)
 
-	gotSHA, err := fallbackGetHEAD(intended)
+	gotSHA, err := fallbackGetHEAD(portfake.IO(), intended)
 	require.NoError(t, err)
 	assert.Equal(t, intendedSHA, gotSHA)
 
-	assert.True(t, isActivityLoggingDisabledByRepoConfig(intended))
+	assert.True(t, isActivityLoggingDisabledByRepoConfig(portfake.IO(), intended))
 }
 
 func TestActivityRepoConfigKillSwitchDisablesLogging_REQ_EXECEV_T1(t *testing.T) {
@@ -285,7 +286,7 @@ func TestActivityRepoConfigKillSwitchDisablesLogging_REQ_EXECEV_T1(t *testing.T)
 
 	setGitConfigBool(t, gitDir, "true")
 
-	err := AppendActivity(gitDir, "echo hello", 0, true, []byte("hello\n"))
+	err := AppendActivity(portfake.IO(), gitDir, "echo hello", 0, true, []byte("hello\n"))
 	require.NoError(t, err)
 
 	logPath := filepath.Join(gitDir, "armature-activity.log")
@@ -304,7 +305,7 @@ func TestActivityRepoConfigEnabledByDefault_REQ_EXECEV_T1(t *testing.T) {
 	t.Parallel()
 	gitDir := initTestGitRepo(t)
 
-	err := AppendActivity(gitDir, "echo hello", 0, true, []byte("hello\n"))
+	err := AppendActivity(portfake.IO(), gitDir, "echo hello", 0, true, []byte("hello\n"))
 	require.NoError(t, err)
 
 	logPath := filepath.Join(gitDir, "armature-activity.log")
@@ -318,7 +319,7 @@ func TestActivityRepoConfigKillSwitchFalseLeavesEnabled_REQ_EXECEV_T1(t *testing
 
 	setGitConfigBool(t, gitDir, "false")
 
-	err := AppendActivity(gitDir, "echo hello", 0, true, []byte("hello\n"))
+	err := AppendActivity(portfake.IO(), gitDir, "echo hello", 0, true, []byte("hello\n"))
 	require.NoError(t, err)
 
 	logPath := filepath.Join(gitDir, "armature-activity.log")
@@ -340,7 +341,7 @@ func TestActivityFailOpenOnHEADError_REQ_EXECEV_T1(t *testing.T) { //nolint:para
 	exitCode := 0
 	output := []byte("hello\n")
 
-	err = AppendActivity(gitDir, command, exitCode, true, output)
+	err = AppendActivity(portfake.IO(), gitDir, command, exitCode, true, output)
 
 	assert.NoError(t, err)
 
@@ -376,7 +377,7 @@ func TestActivityFailOpenOnLogWriteError_REQ_EXECEV_T1(t *testing.T) { //nolint:
 	exitCode := 0
 	output := []byte("hello\n")
 
-	err = AppendActivity(gitDir, command, exitCode, true, output)
+	err = AppendActivity(portfake.IO(), gitDir, command, exitCode, true, output)
 
 	assert.NoError(t, err)
 
@@ -460,7 +461,7 @@ func TestActivityLogEntryWithTimestamp_REQ_EXECEV_T1(t *testing.T) {
 	exitCode := 0
 	output := []byte("test output")
 
-	err := appendActivity(clk, gitDir, command, exitCode, true, output)
+	err := appendActivity(portfake.IO(), clk, gitDir, command, exitCode, true, output)
 	require.NoError(t, err)
 
 	logPath := filepath.Join(gitDir, "armature-activity.log")
@@ -501,14 +502,14 @@ func TestActivityFallbackGetHEAD_UsesGitDirDirectly_REQ_EXECEV_M7(t *testing.T) 
 	_, statErr := os.Stat(filepath.Join(gitDir, "refs", "heads", "main"))
 	require.True(t, os.IsNotExist(statErr), "loose ref file must be gone after pack-refs for this test to exercise the fallback")
 
-	sha, err := getWorktreeHEAD(gitDir)
+	sha, err := getWorktreeHEAD(portfake.IO(), gitDir)
 	require.NoError(t, err)
 	assert.Equal(t, expected, sha)
 }
 
 func TestActivityFallbackGetHEAD_InvalidGitDir_REQ_EXECEV_M7(t *testing.T) {
 	t.Parallel()
-	_, err := fallbackGetHEAD(t.TempDir())
+	_, err := fallbackGetHEAD(portfake.IO(), t.TempDir())
 	assert.Error(t, err)
 }
 
@@ -519,7 +520,7 @@ func TestActivityAppendActivityCapsOversizedCommand_REQ_EXECEV_M5(t *testing.T) 
 	require.NoError(t, os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte(shaValue+"\n"), 0o600))
 
 	hugeCommand := strings.Repeat("x", maxCommandSize*3)
-	require.NoError(t, AppendActivity(gitDir, hugeCommand, 0, true, []byte("ok")))
+	require.NoError(t, AppendActivity(portfake.IO(), gitDir, hugeCommand, 0, true, []byte("ok")))
 
 	content, err := os.ReadFile(filepath.Join(gitDir, "armature-activity.log"))
 	require.NoError(t, err)
@@ -551,29 +552,29 @@ func TestAppendActivity_EmptyOrMissingCommandWritesNothing_REQ_NOCOMMENTS(t *tes
 	t.Run("empty command string", func(t *testing.T) {
 		t.Parallel()
 		gitDir := newGitDir(t)
-		require.NoError(t, AppendActivity(gitDir, "", 0, true, []byte("unused")))
+		require.NoError(t, AppendActivity(portfake.IO(), gitDir, "", 0, true, []byte("unused")))
 		assertNoLog(t, gitDir)
 	})
 
 	t.Run("event with empty command", func(t *testing.T) {
 		t.Parallel()
 		gitDir := newGitDir(t)
-		adapter := newCodexAdapter()
+		adapter := newCodexAdapter(portfake.IO())
 		evt, err := adapter.Decode([]byte(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":""},"tool_response":{"exit_code":0}}`))
 		require.NoError(t, err)
 		require.Equal(t, "", evt.Command)
-		require.NoError(t, AppendActivity(gitDir, evt.Command, evt.ExitCode, evt.ExitCodeKnown, evt.Output))
+		require.NoError(t, AppendActivity(portfake.IO(), gitDir, evt.Command, evt.ExitCode, evt.ExitCodeKnown, evt.Output))
 		assertNoLog(t, gitDir)
 	})
 
 	t.Run("event with no tool_input", func(t *testing.T) {
 		t.Parallel()
 		gitDir := newGitDir(t)
-		adapter := newCodexAdapter()
+		adapter := newCodexAdapter(portfake.IO())
 		evt, err := adapter.Decode([]byte(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":{"exit_code":0}}`))
 		require.NoError(t, err)
 		require.Equal(t, "", evt.Command)
-		require.NoError(t, AppendActivity(gitDir, evt.Command, evt.ExitCode, evt.ExitCodeKnown, evt.Output))
+		require.NoError(t, AppendActivity(portfake.IO(), gitDir, evt.Command, evt.ExitCode, evt.ExitCodeKnown, evt.Output))
 		assertNoLog(t, gitDir)
 	})
 }

@@ -50,14 +50,14 @@ func TestMaterializeCommand_ExcludesCrossWorkerOps(t *testing.T) {
 			NodeType: "task",
 		},
 	}
-	require.NoError(t, ops.AppendOp(logPath, missingOp))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, missingOp))
 
 	matOut, err := runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
 	assert.Contains(t, matOut, "Materialized", "materialize should complete successfully")
 
-	index, err := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, err := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, err, "should be able to load index.json after materialize")
 
 	assert.Len(t, index, 1, "should have exactly 1 task after exclude")
@@ -96,7 +96,7 @@ func TestValidateCommand_ExcludesCrossWorkerOps(t *testing.T) {
 			NodeType: "task",
 		},
 	}
-	require.NoError(t, ops.AppendOp(logPath, badOp))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, badOp))
 
 	validateOut, err := runTrls(t, repo, "validate", "--format", "json")
 	require.Error(t, err, "default-strict validate must fail when mismatched ops were excluded: %s", validateOut)
@@ -112,7 +112,7 @@ func TestValidateCommand_ExcludesCrossWorkerOps(t *testing.T) {
 	}
 	assert.True(t, foundSnapshot, "validate envelope must include the snapshot mismatch warning")
 
-	index, err := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, err := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, err, "should be able to load index.json after validate")
 
 	assert.Len(t, index, 1, "should have exactly 1 task after validation")
@@ -150,7 +150,7 @@ func TestReadyCommand_ExcludesCrossWorkerOps(t *testing.T) {
 			NodeType: "task",
 		},
 	}
-	require.NoError(t, ops.AppendOp(logPath, crossWorkerOp))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, crossWorkerOp))
 
 	readyOut, err := runTrls(t, repo, "ready", "--format", "json")
 	require.NoError(t, err)
@@ -206,15 +206,15 @@ func TestMaterializeCommand_WarningsVisible(t *testing.T) {
 			NodeType: "task",
 		},
 	}
-	require.NoError(t, ops.AppendOp(logPath, op1))
-	require.NoError(t, ops.AppendOp(logPath, op2))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, op1))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, op2))
 
 	out, err := runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
 	assert.Contains(t, out, "Materialized 1 issue", "materialize should complete successfully")
 
-	index, err := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, err := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, err)
 
 	assert.NotContains(t, index, "mismatch-01", "mismatched op should be excluded")
@@ -236,7 +236,7 @@ func TestReadyCommand_UnknownOpWarningPrintedOnce(t *testing.T) {
 
 	opsDir := filepath.Join(repo, ".armature", "ops")
 	unknownLog := filepath.Join(opsDir, "worker-unknown.log")
-	require.NoError(t, ops.AppendOp(unknownLog, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), unknownLog, ops.Op{
 		Type:      "unknown_future_type",
 		TargetID:  "ready-01",
 		Timestamp: time.Now().Unix(),
@@ -284,8 +284,8 @@ func TestMaterializeOffsetTracking(t *testing.T) {
 			NodeType: "task",
 		},
 	}
-	require.NoError(t, ops.AppendOp(logPath, op1))
-	require.NoError(t, ops.AppendOp(logPath, op2))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, op1))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, op2))
 
 	out1, err := runTrls(t, repo, "materialize")
 	require.NoError(t, err)
@@ -306,14 +306,14 @@ func TestMaterializeOffsetTracking(t *testing.T) {
 			NodeType: "task",
 		},
 	}
-	require.NoError(t, ops.AppendOp(logPath, op3))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, op3))
 
 	out2, err := runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
 	assert.Contains(t, out2, "Materialized 0 issues", "second run should also have 0 issues (new op is also mismatched)")
 
-	loaded, matErr := ops.LoadFromDirValidated(opsDir)
+	loaded, matErr := ops.LoadFromDirValidated(armIO(), opsDir)
 	require.NoError(t, matErr)
 	offsets, warnings := loaded.PhysicalEOF, loaded.Warnings
 

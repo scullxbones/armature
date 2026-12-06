@@ -126,7 +126,7 @@ func newCreateCmd() *cobra.Command {
 }
 
 func resolveCreateSource(ctx *config.Context, sourceRef string) (*sources.SourceEntry, string, error) {
-	lc := sources.NewLifecycle(sourcesDir(ctx))
+	lc := sources.NewLifecycle(armIO(), sourcesDir(ctx))
 	if _, parseErr := uuid.Parse(sourceRef); parseErr == nil {
 		entry, err := lc.Get(sourceRef)
 		if err != nil {

@@ -103,7 +103,7 @@ func TestHookRunPostCommit_SkipsOpsWorktree_REQ_HKDLG_T1(t *testing.T) {
 	ctx := getTestContext(t, repo)
 	_, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	before, err := ops.ReadLog(logPath)
+	before, err := ops.ReadLog(armIO(), logPath)
 	require.NoError(t, err)
 	heartbeatsBefore := 0
 	for _, op := range before {
@@ -116,7 +116,7 @@ func TestHookRunPostCommit_SkipsOpsWorktree_REQ_HKDLG_T1(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, out, "Heartbeat recorded")
 
-	logged, err := ops.ReadLog(logPath)
+	logged, err := ops.ReadLog(armIO(), logPath)
 	require.NoError(t, err)
 	heartbeatsAfter := 0
 	for _, op := range logged {
@@ -268,7 +268,7 @@ func TestHookFindActiveClaimID_UsesLatestHeartbeat(t *testing.T) {
 	t.Parallel()
 	repo := setupRepoWithTask(t)
 
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 
 	issuesDir := filepath.Join(repo, ".armature")
@@ -276,20 +276,20 @@ func TestHookFindActiveClaimID_UsesLatestHeartbeat(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(logPath), 0o755))
 
 	now := time.Now().Unix()
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpClaim,
 		TargetID:  "task-01",
 		Timestamp: now - 30,
 		WorkerID:  workerID,
 		Payload:   ops.Payload{TTL: 60},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpHeartbeat,
 		TargetID:  "task-01",
 		Timestamp: now - 20,
 		WorkerID:  workerID,
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpHeartbeat,
 		TargetID:  "task-01",
 		Timestamp: now - 10,
@@ -309,7 +309,7 @@ func TestHookFindActiveClaimID_IgnoresDoneTransitions(t *testing.T) {
 	t.Parallel()
 	repo := setupRepoWithTask(t)
 
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 
 	issuesDir := filepath.Join(repo, ".armature")
@@ -317,14 +317,14 @@ func TestHookFindActiveClaimID_IgnoresDoneTransitions(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(logPath), 0o755))
 
 	now := time.Now().Unix()
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpClaim,
 		TargetID:  "task-01",
 		Timestamp: now - 30,
 		WorkerID:  workerID,
 		Payload:   ops.Payload{TTL: 60},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpTransition,
 		TargetID:  "task-01",
 		Timestamp: now - 5,
@@ -345,7 +345,7 @@ func TestHookRunPostCommit_HeartbeatsOwnSlotOnly_REQ_CLAIMTTL(t *testing.T) {
 	t.Parallel()
 	repo := setupRepoWithTask(t)
 
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 
 	issuesDir := filepath.Join(repo, ".armature")
@@ -355,14 +355,14 @@ func TestHookRunPostCommit_HeartbeatsOwnSlotOnly_REQ_CLAIMTTL(t *testing.T) {
 	now := time.Now().Unix()
 	slotA := workerID + "~slot-a"
 	slotB := workerID + "~slot-b"
-	require.NoError(t, ops.AppendOp(filepath.Join(opsDir, slotA+".log"), ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), filepath.Join(opsDir, slotA+".log"), ops.Op{
 		Type:      ops.OpClaim,
 		TargetID:  "task-01",
 		Timestamp: now - 40,
 		WorkerID:  slotA,
 		Payload:   ops.Payload{TTL: 60, ClaimToken: "tok-a"},
 	}))
-	require.NoError(t, ops.AppendOp(filepath.Join(opsDir, slotB+".log"), ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), filepath.Join(opsDir, slotB+".log"), ops.Op{
 		Type:      ops.OpClaim,
 		TargetID:  "task-02",
 		Timestamp: now - 5,
@@ -390,7 +390,7 @@ func TestHookRunPostCommit_HeartbeatsOwnSlotOnly_REQ_CLAIMTTL(t *testing.T) {
 
 	heartbeats := func(path string) []ops.Op {
 		t.Helper()
-		logged, readErr := ops.ReadLog(path)
+		logged, readErr := ops.ReadLog(armIO(), path)
 		require.NoError(t, readErr)
 		var hb []ops.Op
 		for _, op := range logged {
@@ -410,7 +410,7 @@ func TestHookRunPostCommit_HeartbeatsOwnSlotOnly_REQ_CLAIMTTL(t *testing.T) {
 func TestHookFindActiveClaimID_IgnoresForgedWorkerID_REQ_CLAIMTTL(t *testing.T) {
 	t.Parallel()
 	repo := setupRepoWithTask(t)
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 
 	issuesDir := filepath.Join(repo, ".armature")
@@ -418,14 +418,14 @@ func TestHookFindActiveClaimID_IgnoresForgedWorkerID_REQ_CLAIMTTL(t *testing.T) 
 	require.NoError(t, os.MkdirAll(opsDir, 0o755))
 	now := time.Now().Unix()
 	slot := workerID + "~slot-a"
-	require.NoError(t, ops.AppendOp(filepath.Join(opsDir, slot+".log"), ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), filepath.Join(opsDir, slot+".log"), ops.Op{
 		Type:      ops.OpClaim,
 		TargetID:  "task-01",
 		Timestamp: now - 40,
 		WorkerID:  slot,
 		Payload:   ops.Payload{TTL: 60, ClaimToken: "tok-real"},
 	}))
-	require.NoError(t, ops.AppendOp(filepath.Join(opsDir, "attacker.log"), ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), filepath.Join(opsDir, "attacker.log"), ops.Op{
 		Type:      ops.OpClaim,
 		TargetID:  "task-02",
 		Timestamp: now - 5,
@@ -491,7 +491,7 @@ func readScopeDriftOps(t *testing.T, repo string) (renames, deletes []ops.Op) {
 	ctx := getTestContext(t, repo)
 	_, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	logged, err := ops.ReadLog(logPath)
+	logged, err := ops.ReadLog(armIO(), logPath)
 	require.NoError(t, err)
 	for _, op := range logged {
 		switch op.Type {

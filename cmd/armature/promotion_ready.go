@@ -84,11 +84,11 @@ func runPromotionReady(cmd *cobra.Command, issueIDs []string, base, head, action
 		}
 	}
 
-	evs, err := ops.ReadAllGateEvidence(filepath.Join(ctx.IssuesDir, "ops"))
+	evs, err := ops.ReadAllGateEvidence(armIO(), filepath.Join(ctx.IssuesDir, "ops"))
 	if err != nil {
 		return fmt.Errorf("read gate evidence: %w", err)
 	}
-	stopHistory, err := ops.ReadAllPromotionStops(filepath.Join(ctx.IssuesDir, "ops"))
+	stopHistory, err := ops.ReadAllPromotionStops(armIO(), filepath.Join(ctx.IssuesDir, "ops"))
 	if err != nil {
 		return fmt.Errorf("read promotion stops: %w", err)
 	}

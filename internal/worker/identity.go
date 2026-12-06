@@ -2,7 +2,6 @@
 package worker
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,9 +9,9 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/claim"
 	"github.com/scullxbones/armature/internal/filelock"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 const gitConfigKey = "armature.worker-id"
@@ -54,8 +53,8 @@ type InitWorkerInput struct {
 }
 
 // GetWorkerID reads the worker UUID from git config (worktree, then clone).
-func GetWorkerID(repoPath string) (string, error) {
-	ident, err := ResolveIdentity(IdentityInput{RepoPath: repoPath})
+func GetWorkerID(pio ports.IO, repoPath string) (string, error) {
+	ident, err := ResolveIdentity(pio, IdentityInput{RepoPath: repoPath})
 	if err != nil {
 		return "", fmt.Errorf("worker ID not configured — run 'arm worker-init': %w", err)
 	}
@@ -63,8 +62,8 @@ func GetWorkerID(repoPath string) (string, error) {
 }
 
 // CheckWorkerID returns whether a worker ID is configured, and if so, what it is.
-func CheckWorkerID(repoPath string) (bool, string) {
-	id, err := GetWorkerID(repoPath)
+func CheckWorkerID(pio ports.IO, repoPath string) (bool, string) {
+	id, err := GetWorkerID(pio, repoPath)
 	if err != nil {
 		return false, ""
 	}
@@ -90,8 +89,8 @@ func ValidateLogSlot(slot string) error {
 }
 
 // ResolveIdentity: flag > worktree config > env > clone config.
-func ResolveIdentity(in IdentityInput) (Identity, error) {
-	gc := adapters.New(in.RepoPath)
+func ResolveIdentity(pio ports.IO, in IdentityInput) (Identity, error) {
+	gc := pio.Git.Open(in.RepoPath)
 	worktreeEnabled := false
 	if v, err := gc.ReadGitConfig("extensions.worktreeConfig"); err == nil {
 		worktreeEnabled = strings.EqualFold(strings.TrimSpace(v), "true")
@@ -141,8 +140,8 @@ func ResolveIdentity(in IdentityInput) (Identity, error) {
 // enableWorktreeConfig turns on extensions.worktreeConfig in the shared repo
 // config and moves core.bare / core.worktree into the main worktree config
 // as git requires.
-func enableWorktreeConfig(repoPath string) error {
-	gc := adapters.New(repoPath)
+func enableWorktreeConfig(pio ports.IO, repoPath string) error {
+	gc := pio.Git.Open(repoPath)
 	if err := gc.SetGitConfig("extensions.worktreeConfig", "true"); err != nil {
 		return err
 	}
@@ -176,7 +175,7 @@ func enableWorktreeConfig(repoPath string) error {
 // Any error or uncertainty (missing main id, read failure, distinct dest
 // init) keeps the existing id (W21). Main path comes from the first entry of
 // `git worktree list --porcelain` (not filepath.Dir of the common dir).
-func SeedWorktreeIdentity(destWorktree, workerID string) error {
+func SeedWorktreeIdentity(pio ports.IO, destWorktree, workerID string) error {
 	destWorktree = strings.TrimSpace(destWorktree)
 	workerID = strings.TrimSpace(workerID)
 	if destWorktree == "" {
@@ -192,20 +191,20 @@ func SeedWorktreeIdentity(destWorktree, workerID string) error {
 	if err := validateWorkerID(id); err != nil {
 		return fmt.Errorf("seed worktree identity: %w", err)
 	}
-	dest := adapters.New(destWorktree)
+	dest := pio.Git.Open(destWorktree)
 	if existing, err := dest.ReadGitConfigWorktree(gitConfigKey); err == nil {
 		existing = strings.TrimSpace(existing)
 		if existing != "" {
 			if existing == id {
 				return nil
 			}
-			mainID, mainErr := mainWorktreeWorkerID(destWorktree)
+			mainID, mainErr := mainWorktreeWorkerID(pio, destWorktree)
 			if !replaceProvenGitCopiedID(existing, mainID, mainErr) {
 				return nil
 			}
 		}
 	}
-	if err := enableWorktreeConfig(destWorktree); err != nil {
+	if err := enableWorktreeConfig(pio, destWorktree); err != nil {
 		return fmt.Errorf("seed worktree identity: enable worktreeConfig: %w", err)
 	}
 	if err := dest.SetGitConfigWorktree(gitConfigKey, id); err != nil {
@@ -233,9 +232,8 @@ func replaceProvenGitCopiedID(existing, mainID string, mainErr error) bool {
 // mainWorktreePath returns the first path from `git worktree list --porcelain`
 // (the main worktree). Avoids filepath.Dir(common-dir), which breaks for bare
 // repos and some linked layouts.
-func mainWorktreePath(from string) (string, error) {
-	cmd := adapters.CommandGit(context.Background(), nil, "-C", from, "worktree", "list", "--porcelain")
-	out, err := cmd.Output()
+func mainWorktreePath(pio ports.IO, from string) (string, error) {
+	out, err := pio.Exec.CommandOutput(nil, "-C", from, "worktree", "list", "--porcelain")
 	if err != nil {
 		return "", fmt.Errorf("git worktree list --porcelain: %w", err)
 	}
@@ -253,12 +251,12 @@ func mainWorktreePath(from string) (string, error) {
 
 // mainWorktreeWorkerID reads armature.worker-id from the main worktree
 // (source of Git 2.43+ worktree-add copies).
-func mainWorktreeWorkerID(destWorktree string) (string, error) {
-	mainPath, err := mainWorktreePath(destWorktree)
+func mainWorktreeWorkerID(pio ports.IO, destWorktree string) (string, error) {
+	mainPath, err := mainWorktreePath(pio, destWorktree)
 	if err != nil {
 		return "", err
 	}
-	v, err := adapters.New(mainPath).ReadGitConfigWorktree(gitConfigKey)
+	v, err := pio.Git.Open(mainPath).ReadGitConfigWorktree(gitConfigKey)
 	if err != nil {
 		return "", err
 	}
@@ -266,11 +264,11 @@ func mainWorktreeWorkerID(destWorktree string) (string, error) {
 }
 
 // Init writes a worktree-scoped id (never copies a baked clone id).
-func Init(in InitWorkerInput) (Identity, error) {
+func Init(pio ports.IO, in InitWorkerInput) (Identity, error) {
 	if in.RepoPath == "" {
 		return Identity{}, fmt.Errorf("worker-init: repo path is required")
 	}
-	if err := enableWorktreeConfig(in.RepoPath); err != nil {
+	if err := enableWorktreeConfig(pio, in.RepoPath); err != nil {
 		return Identity{}, err
 	}
 	id := strings.TrimSpace(in.ID)
@@ -281,20 +279,20 @@ func Init(in InitWorkerInput) (Identity, error) {
 		return Identity{}, err
 	}
 	if !in.Reuse {
-		if used := workerIDInUse(in, id); used {
+		if used := workerIDInUse(pio, in, id); used {
 			return Identity{}, claim.ErrWorkerIDInUse
 		}
 	}
-	gc := adapters.New(in.RepoPath)
+	gc := pio.Git.Open(in.RepoPath)
 	if err := gc.SetGitConfigWorktree(gitConfigKey, id); err != nil {
 		if err := gc.SetGitConfig(gitConfigKey, id); err != nil {
 			return Identity{}, fmt.Errorf("failed to set worker ID: %w", err)
 		}
 	}
-	return ResolveIdentity(IdentityInput{RepoPath: in.RepoPath, IssuesDir: in.IssuesDir})
+	return ResolveIdentity(pio, IdentityInput{RepoPath: in.RepoPath, IssuesDir: in.IssuesDir})
 }
 
-func workerIDInUse(in InitWorkerInput, id string) bool {
+func workerIDInUse(pio ports.IO, in InitWorkerInput, id string) bool {
 	candidates := []string{
 		filepath.Join(in.RepoPath, "ops", id+".log"),
 		filepath.Join(in.IssuesDir, "ops", id+".log"),
@@ -308,7 +306,7 @@ func workerIDInUse(in InitWorkerInput, id string) bool {
 			return true
 		}
 	}
-	gc := adapters.New(in.RepoPath)
+	gc := pio.Git.Open(in.RepoPath)
 	for _, path := range []string{"ops/" + id + ".log", ".armature/ops/" + id + ".log"} {
 		if gc.BlobExists("origin/_armature", path) || gc.BlobExists("_armature", path) || gc.BlobExists("HEAD", path) {
 			return true
@@ -318,11 +316,11 @@ func workerIDInUse(in InitWorkerInput, id string) bool {
 }
 
 // LockLogID takes a non-blocking flock on <common-dir>/armature-log-<id>.lock.
-func LockLogID(repoPath, workerID string) (unlock func(), err error) {
+func LockLogID(pio ports.IO, repoPath, workerID string) (unlock func(), err error) {
 	if repoPath == "" || workerID == "" {
 		return func() {}, nil
 	}
-	common, err := adapters.New(repoPath).CommonGitDir()
+	common, err := pio.Git.Open(repoPath).CommonGitDir()
 	if err != nil {
 		return func() {}, nil
 	}

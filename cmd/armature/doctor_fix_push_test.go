@@ -37,7 +37,7 @@ func TestDoctorFixPushesToOriginInDualBranchMode(t *testing.T) {
 	require.NoError(t, os.MkdirAll(opsDir, 0o755))
 	logPath := filepath.Join(opsDir, "worker-01.log")
 	staleClaim := time.Now().Add(-2 * time.Hour).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(armIO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "fixpush-01", Timestamp: staleClaim, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Doctor fix push test", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "fixpush-01", Timestamp: staleClaim, WorkerID: "worker-01",
@@ -77,7 +77,7 @@ func TestDoctorFixPublishFailureKeepsLocalRepair_REQ_OPS_PUBLISH(t *testing.T) {
 	require.NoError(t, os.MkdirAll(opsDir, 0o755))
 	logPath := filepath.Join(opsDir, "worker-01.log")
 	staleClaim := time.Now().Add(-2 * time.Hour).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(armIO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "fixpush-fail", Timestamp: staleClaim, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Doctor fix publish fail", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "fixpush-fail", Timestamp: staleClaim, WorkerID: "worker-01",

@@ -297,7 +297,7 @@ func TestArmRefReadRejectsWithdrawnURL_REQ_HOSTREF_S1_T6(t *testing.T) {
 	ctx := getTestContext(t, repo)
 	workerID, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpExternalRef,
 		TargetID:  "task-01",
 		Timestamp: nowEpoch(),
@@ -317,7 +317,7 @@ func plantHostRef(t *testing.T, repo, url, role string) {
 	ctx := getTestContext(t, repo)
 	workerID, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpExternalRef,
 		TargetID:  "task-01",
 		Timestamp: nowEpoch(),

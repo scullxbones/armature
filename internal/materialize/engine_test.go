@@ -10,6 +10,7 @@ import (
 
 	"github.com/scullxbones/armature/internal/attestation"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 
 	"github.com/leanovate/gopter"
 	"github.com/leanovate/gopter/gen"
@@ -708,14 +709,14 @@ func TestMaterializePipeline(t *testing.T) {
 	require.NoError(t, os.MkdirAll(issuesDir, 0755))
 
 	logPath := filepath.Join(opsDir, "worker-a1.log")
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{Type: ops.OpCreate, TargetID: "epic-01", Timestamp: 100,
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{Type: ops.OpCreate, TargetID: "epic-01", Timestamp: 100,
 		WorkerID: "worker-a1", Payload: ops.Payload{Title: "Epic", NodeType: "epic"}}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{Type: ops.OpCreate, TargetID: "task-01", Timestamp: 101,
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{Type: ops.OpCreate, TargetID: "task-01", Timestamp: 101,
 		WorkerID: "worker-a1", Payload: ops.Payload{Title: "Task", NodeType: "task", Parent: "epic-01"}}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{Type: ops.OpClaim, TargetID: "task-01", Timestamp: 200,
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{Type: ops.OpClaim, TargetID: "task-01", Timestamp: 200,
 		WorkerID: "worker-a1", Payload: ops.Payload{TTL: 60}}))
 
-	allOps, err := ops.ReadLog(logPath)
+	allOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	_, result, err := materializeAndReturn(filepath.Join(dir, "state"), allOps, nil)
 	require.NoError(t, err)
@@ -986,10 +987,10 @@ func TestMaterializeAndReturn_BasicPipeline(t *testing.T) {
 	require.NoError(t, os.MkdirAll(issuesDir, 0755))
 
 	logPath := filepath.Join(opsDir, "worker-b1.log")
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100,
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100,
 		WorkerID: "worker-b1", Payload: ops.Payload{Title: "My Task", NodeType: "task"}}))
 
-	allOps, err := ops.ReadLog(logPath)
+	allOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	state, result, err := materializeAndReturn(filepath.Join(dir, "state"), allOps, nil)
 	require.NoError(t, err)
@@ -1228,9 +1229,9 @@ func TestRunRollup_OpAssertedStatusWinsOverCachedPromotion_REQ_TOPTIER_B1(t *tes
 
 	issuesDir := t.TempDir()
 	for _, issue := range state.Issues {
-		require.NoError(t, WriteIssue(issuesDir, *issue))
+		require.NoError(t, WriteIssue(portfake.IO(), issuesDir, *issue))
 	}
-	reloaded, err := LoadAllIssues(issuesDir)
+	reloaded, err := LoadAllIssues(portfake.IO(), issuesDir)
 	require.NoError(t, err)
 	cached := NewState()
 	cached.Issues = reloaded
@@ -1633,9 +1634,9 @@ func TestCitationAcceptance_SourceEntryID_RoundTripsJSON(t *testing.T) {
 		DecisionRefs: []string{},
 	}
 
-	require.NoError(t, WriteIssue(issuesDir, issue))
+	require.NoError(t, WriteIssue(portfake.IO(), issuesDir, issue))
 
-	loaded, err := LoadIssue(filepath.Join(issuesDir, "task-ca-rtrip.json"))
+	loaded, err := LoadIssue(portfake.IO(), filepath.Join(issuesDir, "task-ca-rtrip.json"))
 	require.NoError(t, err)
 	require.Len(t, loaded.CitationAcceptances, 1)
 	assert.Equal(t, "entry-roundtrip", loaded.CitationAcceptances[0].SourceEntryID)
@@ -1853,9 +1854,9 @@ func TestIssue_PreferredModel_RoundTripsJSON(t *testing.T) {
 		DecisionRefs:   []string{},
 	}
 
-	require.NoError(t, WriteIssue(issuesDir, issue))
+	require.NoError(t, WriteIssue(portfake.IO(), issuesDir, issue))
 
-	loaded, err := LoadIssue(filepath.Join(issuesDir, "task-rtrip.json"))
+	loaded, err := LoadIssue(portfake.IO(), filepath.Join(issuesDir, "task-rtrip.json"))
 	require.NoError(t, err)
 	assert.Equal(t, "claude-sonnet-5", loaded.PreferredModel)
 }

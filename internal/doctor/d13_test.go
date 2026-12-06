@@ -9,6 +9,7 @@ import (
 	"github.com/scullxbones/armature/internal/gitoid"
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -53,7 +54,7 @@ func TestDoctorD13NeverDemotesMerged_REQ_LNGHZN_S11_T4(t *testing.T) {
 	stateDir := filepath.Join(issuesDir, "state")
 	opsDir := filepath.Join(issuesDir, "ops")
 	logPath := filepath.Join(opsDir, "worker-d13.log")
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "LEGACY", Timestamp: 1, WorkerID: "worker-d13",
 			Payload: ops.Payload{Title: "merged before ADR 0022", NodeType: "task"}},
 		{Type: ops.OpTransition, TargetID: "LEGACY", Timestamp: 2, WorkerID: "worker-d13",
@@ -74,7 +75,7 @@ func TestDoctorD13NeverDemotesMerged_REQ_LNGHZN_S11_T4(t *testing.T) {
 	require.NoError(t, err)
 
 	for range 2 {
-		report, runErr := Run(issuesDir, stateDir, "", "", false, time.Now())
+		report, runErr := Run(portfake.IO(), issuesDir, stateDir, "", "", false, time.Now())
 		require.NoError(t, runErr)
 		d13 := findCheck(t, report, "D13")
 		assert.Equal(t, SeverityWarning, d13.Severity)
@@ -88,11 +89,11 @@ func TestDoctorD13NeverDemotesMerged_REQ_LNGHZN_S11_T4(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, entriesBefore, entriesAfter, "D13 must not create ops logs")
 
-	index, issues, err := LoadState(issuesDir, stateDir)
+	index, issues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 	assert.Equal(t, ops.StatusMerged, index["LEGACY"].Status, "D13 must not demote merged")
 	require.Contains(t, issues, "LEGACY")
 	assert.Equal(t, ops.StatusMerged, issues["LEGACY"].Status, "D13 must not demote merged")
-	assert.Empty(t, PlanFixes(issues, "worker-d13", time.Now(), ""),
+	assert.Empty(t, PlanFixes(portfake.IO(), issues, "worker-d13", time.Now(), ""),
 		"doctor --fix must not plan a demotion for an unmatched merged issue")
 }

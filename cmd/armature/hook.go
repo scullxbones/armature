@@ -142,7 +142,7 @@ func hookCurrentBranch(repoPath string) string {
 }
 
 func hookFindActiveClaimID(ctx *config.Context, env Env) string {
-	workerID, err := worker.GetWorkerID(ctx.RepoPath)
+	workerID, err := worker.GetWorkerID(armIO(), ctx.RepoPath)
 	if err != nil {
 		return ""
 	}

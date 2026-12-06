@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,7 +27,7 @@ func TestNoTracker_AlwaysReturnsZero(t *testing.T) {
 func TestFilePushTracker_IncrementAndReset(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	tr := ops.NewFilePushTracker(dir)
+	tr := ops.NewFilePushTracker(portfake.IO(), dir)
 
 	n, err := tr.Count()
 	require.NoError(t, err)
@@ -57,7 +58,7 @@ func TestFilePushTracker_IncrementAndReset(t *testing.T) {
 func TestFilePushTracker_PersistenceAcrossInstances(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	tr1 := ops.NewFilePushTracker(dir)
+	tr1 := ops.NewFilePushTracker(portfake.IO(), dir)
 	_, err := tr1.Increment()
 	require.NoError(t, err)
 	_, err = tr1.Increment()
@@ -65,7 +66,7 @@ func TestFilePushTracker_PersistenceAcrossInstances(t *testing.T) {
 	_, err = tr1.Increment()
 	require.NoError(t, err)
 
-	tr2 := ops.NewFilePushTracker(dir)
+	tr2 := ops.NewFilePushTracker(portfake.IO(), dir)
 	n, err := tr2.Count()
 	require.NoError(t, err)
 	assert.Equal(t, 3, n)
@@ -74,7 +75,7 @@ func TestFilePushTracker_PersistenceAcrossInstances(t *testing.T) {
 func TestFilePushTracker_DefaultThreshold(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	tr := ops.NewFilePushTracker(dir)
+	tr := ops.NewFilePushTracker(portfake.IO(), dir)
 
 	threshold := 5
 	for i := 0; i < threshold-1; i++ {
@@ -90,6 +91,6 @@ func TestFilePushTracker_DefaultThreshold(t *testing.T) {
 func TestTrackerUsesStateDir(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	tr := ops.NewFilePushTracker(dir)
+	tr := ops.NewFilePushTracker(portfake.IO(), dir)
 	assert.Equal(t, filepath.Join(dir, "pending-push-count"), tr.Path)
 }

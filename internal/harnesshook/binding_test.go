@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -248,7 +249,7 @@ func TestResolveBindingFromEvent_DevinExec_UsesSessionBinding(t *testing.T) {
 	event := bindingEvent(EventPreToolUse, "exec", filePath, "")
 	sessionGitDir := "/session/git/dir"
 
-	devinAdapter := newDevinAdapter()
+	devinAdapter := newDevinAdapter(portfake.IO())
 	devinShellTools := devinAdapter.Capabilities().SupportedShellTools
 
 	binding, err := ResolveBindingFromEvent(event, "session-binding", sessionGitDir, devinShellTools)
@@ -275,7 +276,7 @@ func TestResolveBindingFromEvent_CodexShell_UsesSessionBinding(t *testing.T) {
 	issueIDFile := filepath.Join(worktreeGitDir, "armature-issue-id")
 	require.NoError(t, os.WriteFile(issueIDFile, []byte("worktree-binding"), 0o644))
 
-	codexAdapter := newCodexAdapter()
+	codexAdapter := newCodexAdapter(portfake.IO())
 	codexShellTools := codexAdapter.Capabilities().SupportedShellTools
 	require.Contains(t, codexShellTools, "shell")
 	require.Contains(t, codexShellTools, "local_shell")

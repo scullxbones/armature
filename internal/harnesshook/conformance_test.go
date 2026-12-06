@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/harnesspolicy"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -115,7 +116,7 @@ func TestConformanceMatrix_BindingStates_REQ_TOPTIER_S5_T1(t *testing.T) {
 				},
 			}
 
-			hook := NewHook(resolver)
+			hook := NewHook(portfake.IO(), resolver)
 
 			input := makeHookPayload(t, "Edit", map[string]any{
 				"file_path": tc.filePath,
@@ -201,7 +202,7 @@ func TestConformanceMatrix_ToolClasses_REQ_TOPTIER_S5_T1(t *testing.T) {
 				},
 			}
 
-			hook := NewHook(resolver)
+			hook := NewHook(portfake.IO(), resolver)
 
 			toolInput := map[string]any{"command": tc.command}
 			if tc.filePath != "" {
@@ -283,7 +284,7 @@ func TestConformanceMatrix_PathTypes_REQ_TOPTIER_S5_T1(t *testing.T) {
 				},
 			}
 
-			hook := NewHook(resolver)
+			hook := NewHook(portfake.IO(), resolver)
 
 			input := makeHookPayload(t, "Edit", map[string]any{
 				"file_path": tc.path,
@@ -355,7 +356,7 @@ func TestConformanceMatrix_DogfoodBypassCases_REQ_TOPTIER_S5_T1(t *testing.T) {
 				},
 			}
 
-			hook := NewHook(resolver)
+			hook := NewHook(portfake.IO(), resolver)
 
 			input := makeHookPayload(t, "Edit", map[string]any{
 				"file_path": tc.path,
@@ -394,7 +395,7 @@ func TestConformanceMatrix_EmptyScope_REQ_TOPTIER_S5_T1(t *testing.T) {
 		},
 	}
 
-	hook := NewHook(resolver)
+	hook := NewHook(portfake.IO(), resolver)
 
 	input := makeHookPayload(t, "Edit", map[string]any{
 		"file_path": "internal/foo.go",
@@ -425,7 +426,7 @@ func TestConformanceMatrix_AbsolutePaths_REQ_TOPTIER_S5_T1(t *testing.T) {
 		},
 	}
 
-	hook := NewHook(resolver)
+	hook := NewHook(portfake.IO(), resolver)
 
 	absInScopePath := filepath.Join(tmpDir, "internal", "foo.go")
 	input := makeHookPayload(t, "Edit", map[string]any{
@@ -473,7 +474,7 @@ func TestConformanceMatrix_NoPathPolicy_REQ_TOPTIER_S5_T1(t *testing.T) {
 		},
 	}
 
-	hook := NewHook(resolver)
+	hook := NewHook(portfake.IO(), resolver)
 
 	input := makeHookPayload(t, "Bash", map[string]any{
 		"command": "echo hello",

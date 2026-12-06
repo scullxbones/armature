@@ -284,7 +284,7 @@ func executeHarnessSetup(cmd *cobra.Command, plan bootstrap.Plan, repoPath strin
 		}
 
 		if row.HarnessHookConfig == bootstrap.ActionInstall {
-			adapter, err := harnesshook.NewAdapterForPlatform(platformName)
+			adapter, err := harnesshook.NewAdapterForPlatform(armIO(), platformName)
 			if err != nil {
 				return results, failHarnessInstall(&results, row.Platform, bootstrap.ArtifactHarnessHookConfig, "create adapter", platformName, err)
 			}
@@ -1147,7 +1147,7 @@ func runRepoSetup(cmd *cobra.Command, repoPath string) (RepoSetupResult, error) 
 	}
 
 	var customCollapsedWorktreePath string
-	if existingCtx, resolveErr := config.ResolveContext(repoPath); resolveErr == nil {
+	if existingCtx, resolveErr := config.ResolveContext(armIO(), repoPath); resolveErr == nil {
 		base := filepath.Base(existingCtx.WorktreePath)
 		if config.DetectUnmigratedLayout(existingCtx.WorktreePath, existingCtx.IssuesDir) {
 			if base != ".arm" {
@@ -1289,7 +1289,7 @@ func runRepoSetup(cmd *cobra.Command, repoPath string) (RepoSetupResult, error) 
 
 		if migrated && backupDir != "" {
 			legacyConfigPath := filepath.Join(backupDir, "config.json")
-			if legacyConfig, err := config.LoadConfig(legacyConfigPath); err == nil {
+			if legacyConfig, err := config.LoadConfig(armIO(), legacyConfigPath); err == nil {
 				cfg = legacyConfig
 			} else {
 				if !errors.Is(err, os.ErrNotExist) {
@@ -1297,11 +1297,11 @@ func runRepoSetup(cmd *cobra.Command, repoPath string) (RepoSetupResult, error) 
 						"Warning: legacy config.json could not be loaded (%v); using default config (original preserved at %s)\n",
 						err, legacyConfigPath)
 				}
-				projectType := config.DetectProjectType(repoPath)
+				projectType := config.DetectProjectType(armIO(), repoPath)
 				cfg = config.DefaultConfig(projectType)
 			}
 		} else {
-			projectType := config.DetectProjectType(repoPath)
+			projectType := config.DetectProjectType(armIO(), repoPath)
 			cfg = config.DefaultConfig(projectType)
 		}
 
@@ -1318,7 +1318,7 @@ func runRepoSetup(cmd *cobra.Command, repoPath string) (RepoSetupResult, error) 
 		}
 
 		if configToWrite != nil {
-			if err := config.WriteConfig(configPath, *configToWrite); err != nil {
+			if err := config.WriteConfig(armIO(), configPath, *configToWrite); err != nil {
 				return RepoSetupResult{}, fmt.Errorf("write config: %w", err)
 			}
 		}
@@ -1396,10 +1396,10 @@ func runRepoSetup(cmd *cobra.Command, repoPath string) (RepoSetupResult, error) 
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
 		var cfg config.Config
 
-		projectType := config.DetectProjectType(repoPath)
+		projectType := config.DetectProjectType(armIO(), repoPath)
 		cfg = config.DefaultConfig(projectType)
 
-		if err := config.WriteConfig(configPath, cfg); err != nil {
+		if err := config.WriteConfig(armIO(), configPath, cfg); err != nil {
 			return RepoSetupResult{}, fmt.Errorf("write config: %w", err)
 		}
 
@@ -1424,8 +1424,8 @@ func runRepoSetup(cmd *cobra.Command, repoPath string) (RepoSetupResult, error) 
 		}
 	}
 
-	if ok, _ := worker.CheckWorkerID(repoPath); !ok {
-		if _, err := worker.Init(worker.InitWorkerInput{RepoPath: repoPath}); err != nil {
+	if ok, _ := worker.CheckWorkerID(armIO(), repoPath); !ok {
+		if _, err := worker.Init(armIO(), worker.InitWorkerInput{RepoPath: repoPath}); err != nil {
 			return RepoSetupResult{}, fmt.Errorf("init worker: %w", err)
 		}
 	}

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 // OpGateEvidence records a wrapper-observed gate run on the invoking worker's log.
@@ -49,7 +49,7 @@ func (e GateEvidence) PromotionReadyEvidence(headSHA string) bool {
 }
 
 // AppendGateEvidence writes a gate-evidence op to the invoking worker's log.
-func AppendGateEvidence(logPath, workerID string, ev GateEvidence) error {
+func AppendGateEvidence(pio ports.IO, logPath, workerID string, ev GateEvidence) error {
 	payload, err := json.Marshal(ev)
 	if err != nil {
 		return fmt.Errorf("marshal gate evidence: %w", err)
@@ -58,12 +58,12 @@ func AppendGateEvidence(logPath, workerID string, ev GateEvidence) error {
 	if err != nil {
 		return fmt.Errorf("marshal gate evidence op: %w", err)
 	}
-	return adapters.NewAppendLog(logPath).Append(append(line, '\n'))
+	return pio.FS.Append(logPath, append(line, '\n'))
 }
 
 // AppendGateEvidenceAndCommit appends evidence and, in dual-branch mode, commits the log.
-func AppendGateEvidenceAndCommit(logPath, worktreePath, workerID string, ev GateEvidence, gc GitCommitter) error {
-	if err := AppendGateEvidence(logPath, workerID, ev); err != nil {
+func AppendGateEvidenceAndCommit(pio ports.IO, logPath, worktreePath, workerID string, ev GateEvidence, gc GitCommitter) error {
+	if err := AppendGateEvidence(pio, logPath, workerID, ev); err != nil {
 		return err
 	}
 	if worktreePath == "" {
@@ -81,8 +81,8 @@ func AppendGateEvidenceAndCommit(logPath, worktreePath, workerID string, ev Gate
 	return gc.CommitWorktreeOp(relPath, message)
 }
 
-func readGateEvidence(logPath string) ([]GateEvidence, error) {
-	lines, err := adapters.ReadLogFromOffset(logPath, 0)
+func readGateEvidence(pio ports.IO, logPath string) ([]GateEvidence, error) {
+	lines, err := pio.FS.ReadLogFromOffset(logPath, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -105,14 +105,14 @@ func readGateEvidence(logPath string) ([]GateEvidence, error) {
 }
 
 // ReadAllGateEvidence loads gate-evidence ops from every worker log under opsDir.
-func ReadAllGateEvidence(opsDir string) ([]GateEvidence, error) {
-	files, err := adapters.ListLogFiles(opsDir)
+func ReadAllGateEvidence(pio ports.IO, opsDir string) ([]GateEvidence, error) {
+	files, err := pio.FS.ListLogFiles(opsDir)
 	if err != nil {
 		return nil, err
 	}
 	var out []GateEvidence
 	for _, file := range files {
-		evs, err := readGateEvidence(file)
+		evs, err := readGateEvidence(pio, file)
 		if err != nil {
 			return nil, err
 		}

@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/scullxbones/armature/internal/ops"
 	"github.com/stretchr/testify/assert"
@@ -52,7 +51,7 @@ func TestTwoClonesSkewedClocksExactlyOneOwner_REQ_CLAIMORD_W12(t *testing.T) { /
 	gittest.Git(t, b, "pull", "--rebase", "origin", "_armature")
 
 	in := LocateInput{OpsWorktree: a, PublishedRef: "origin/_armature", Cutover: c0}
-	locatedA, err := LocateOps(in)
+	locatedA, err := LocateOps(gittest.Opener{}, in)
 	require.NoError(t, err)
 	leaseA := OwnerOf(Published(locatedA), "task-01")
 	assert.Equal(t, "worker-b", leaseA.Holder, "first published wins despite A's earlier op.Timestamp")
@@ -60,7 +59,7 @@ func TestTwoClonesSkewedClocksExactlyOneOwner_REQ_CLAIMORD_W12(t *testing.T) { /
 	assert.True(t, hasClaimToken(locatedA, "tok-a"), "loser claim remains in JSONL")
 	assert.True(t, hasClaimToken(locatedA, "tok-b"))
 
-	locatedB, err := LocateOps(LocateInput{OpsWorktree: b, PublishedRef: "origin/_armature", Cutover: c0})
+	locatedB, err := LocateOps(gittest.Opener{}, LocateInput{OpsWorktree: b, PublishedRef: "origin/_armature", Cutover: c0})
 	require.NoError(t, err)
 	leaseB := OwnerOf(Published(locatedB), "task-01")
 	assert.Equal(t, "worker-b", leaseB.Holder)
@@ -89,12 +88,12 @@ func TestSameSecondPublishTie_REQ_CLAIMORD_W12(t *testing.T) { //nolint:parallel
 	gittest.Git(t, dir, "commit", "-m", "B published second same second")
 	gittest.Git(t, dir, "push", "-u", "origin", "HEAD:refs/heads/_armature")
 
-	located, err := LocateOps(LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD", Cutover: c0})
+	located, err := LocateOps(gittest.Opener{}, LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD", Cutover: c0})
 	require.NoError(t, err)
 	lease := OwnerOf(Published(located), "task-01")
 	assert.Equal(t, "worker-a", lease.Holder, "commit order, not filename scramble")
 	assert.Equal(t, "tok-a", lease.Token)
-	located2, err := LocateOps(LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD", Cutover: c0})
+	located2, err := LocateOps(gittest.Opener{}, LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD", Cutover: c0})
 	require.NoError(t, err)
 	assert.Equal(t, OwnerOf(Published(located2), "task-01"), lease, "rerun stable")
 }
@@ -122,7 +121,7 @@ func TestGrandfatherPreCutoverTimestampOrder_REQ_CLAIMORD_W12(t *testing.T) { //
 	c0 := headSHA(t, dir)
 	gittest.Git(t, dir, "push", "-u", "origin", "HEAD:refs/heads/_armature")
 
-	located, err := LocateOps(LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD", Cutover: c0})
+	located, err := LocateOps(gittest.Opener{}, LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD", Cutover: c0})
 	require.NoError(t, err)
 	lease := OwnerOf(Published(located), "task-01")
 	assert.Equal(t, "worker-a", lease.Holder, "pre-C0 timestamp Owner matches claim-ttl")
@@ -150,7 +149,7 @@ func TestUnspecifiedCutoverKeepsTimestampOwner_REQ_CLAIMORD_W12(t *testing.T) { 
 	gittest.Git(t, dir, "commit", "-m", "A second publish earlier clock")
 	gittest.Git(t, dir, "push", "-u", "origin", "HEAD:refs/heads/_armature")
 
-	located, err := LocateOps(LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD"})
+	located, err := LocateOps(gittest.Opener{}, LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD"})
 	require.NoError(t, err)
 	for _, loc := range located {
 		assert.Equal(t, 0, loc.seq.Epoch, "unspecified cutover stays epoch 0")
@@ -181,9 +180,9 @@ func TestPersistedCutoverConfigSelectsCommitOrder_REQ_CLAIMORD_W12(t *testing.T)
 	gittest.Git(t, dir, "add", "ops/worker-a.log")
 	gittest.Git(t, dir, "commit", "-m", "A second publish earlier clock")
 	gittest.Git(t, dir, "push", "-u", "origin", "HEAD:refs/heads/_armature")
-	require.NoError(t, adapters.New(dir).SetGitConfig(CutoverConfigKey, c0))
+	require.NoError(t, gittest.Open(dir).SetGitConfig(CutoverConfigKey, c0))
 
-	located, err := LocateOps(LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD"})
+	located, err := LocateOps(gittest.Opener{}, LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD"})
 	require.NoError(t, err)
 	lease := OwnerOf(Published(located), "task-01")
 	assert.Equal(t, "worker-b", lease.Holder, "persisted C0 uses commit order")
@@ -192,7 +191,7 @@ func TestPersistedCutoverConfigSelectsCommitOrder_REQ_CLAIMORD_W12(t *testing.T)
 
 func headSHA(t *testing.T, repo string) string {
 	t.Helper()
-	sha, err := adapters.New(repo).HeadSHA()
+	sha, err := gittest.Open(repo).HeadSHA()
 	require.NoError(t, err)
 	return sha
 }

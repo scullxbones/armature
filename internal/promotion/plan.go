@@ -11,9 +11,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/delivery"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 const (
@@ -111,7 +111,7 @@ func recoveryArgv(issueID, kind string) string {
 	}
 }
 
-func Evaluate(git *adapters.Client, in Input) Result {
+func Evaluate(git ports.Git, in Input) Result {
 	id := in.Issue.ID
 	res := Result{IssueID: id, Recovery: recoveryArgv(id, KindCheckFailed)}
 	if in.Issue.Status != ops.StatusDone {
@@ -245,7 +245,7 @@ func deliveryOf(in Input) (base, tip, integration string) {
 	return base, tip, integration
 }
 
-func matchDelivery(git *adapters.Client, base, tip, target string) (patchID, matched, kind string, err error) {
+func matchDelivery(git ports.Git, base, tip, target string) (patchID, matched, kind string, err error) {
 	if base == tip {
 		return "", "", kindEmptyDiff, nil
 	}
@@ -285,7 +285,7 @@ func matchDelivery(git *adapters.Client, base, tip, target string) (patchID, mat
 // containsRename is the ADR 0022 rename exception: git -M rename detection
 // (including content-modifying renames). Mixed add/delete of dissimilar
 // blobs must still use tree matching.
-func containsRename(git *adapters.Client, base, tip string) bool {
+func containsRename(git ports.Git, base, tip string) bool {
 	entries, err := git.DiffNameStatusRange(base, tip)
 	if err != nil {
 		return false
@@ -298,7 +298,7 @@ func containsRename(git *adapters.Client, base, tip string) bool {
 	return false
 }
 
-func qualifies(git *adapters.Client, sha, tip, deliveryDiff, deliveryPatchID string, paths []string, skipTreeOnly bool) (bool, error) {
+func qualifies(git ports.Git, sha, tip, deliveryDiff, deliveryPatchID string, paths []string, skipTreeOnly bool) (bool, error) {
 	isAnc, err := git.IsAncestor(tip, sha)
 	if err != nil {
 		return false, err
@@ -333,7 +333,7 @@ func qualifies(git *adapters.Client, sha, tip, deliveryDiff, deliveryPatchID str
 	return treeEqual(git, sha, tip, paths)
 }
 
-func treeEqual(git *adapters.Client, sha, tip string, paths []string) (bool, error) {
+func treeEqual(git ports.Git, sha, tip string, paths []string) (bool, error) {
 	if len(paths) == 0 {
 		return false, nil
 	}

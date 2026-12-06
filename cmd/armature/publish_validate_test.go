@@ -71,7 +71,7 @@ func TestPushOpsRefusesRemoteW1Shape_REQ_PUBLISH_VALIDATE(t *testing.T) {
 	require.NoError(t, err)
 
 	claimordLog := filepath.Join(worktree, "ops", "claimord-worker.log")
-	require.NoError(t, ops.AppendOp(claimordLog, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), claimordLog, ops.Op{
 		Type:      ops.OpCreate,
 		TargetID:  "CLAIMORD-W21",
 		Timestamp: nowEpoch(),
@@ -170,7 +170,7 @@ func TestMergeSourceManifestUnionsRemoteOnlyEntries_REQ_PUBLISH_VALIDATE(t *test
 	dir := t.TempDir()
 	local := sources.Manifest{}
 	local.Upsert(sources.SourceEntry{ID: "local-id", Title: "local"})
-	require.NoError(t, sources.WriteManifest(dir, local))
+	require.NoError(t, sources.WriteManifest(armIO(), dir, local))
 
 	remote := sources.Manifest{}
 	remote.Upsert(sources.SourceEntry{ID: "remote-id", Title: "remote"})
@@ -178,7 +178,7 @@ func TestMergeSourceManifestUnionsRemoteOnlyEntries_REQ_PUBLISH_VALIDATE(t *test
 	require.NoError(t, err)
 	require.NoError(t, mergeSourceManifestFile(dir, blob))
 
-	got, err := sources.ReadManifest(dir)
+	got, err := sources.ReadManifest(armIO(), dir)
 	require.NoError(t, err)
 	_, ok := got.Get("local-id")
 	assert.True(t, ok, "local source must remain")
@@ -201,7 +201,7 @@ func TestPushOpsAcceptsRemoteOnlySourceCitation_REQ_PUBLISH_VALIDATE(t *testing.
 	sourceID := parts[2]
 
 	remoteLog := filepath.Join(worktree, "ops", "remote-src-worker.log")
-	require.NoError(t, ops.AppendOp(remoteLog, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), remoteLog, ops.Op{
 		Type:      ops.OpCreate,
 		TargetID:  "REMOTE-SRC-TASK",
 		Timestamp: nowEpoch(),
@@ -215,7 +215,7 @@ func TestPushOpsAcceptsRemoteOnlySourceCitation_REQ_PUBLISH_VALIDATE(t *testing.
 			Confidence:       "verified",
 		},
 	}))
-	require.NoError(t, ops.AppendOp(remoteLog, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), remoteLog, ops.Op{
 		Type:      ops.OpSourceLink,
 		TargetID:  "REMOTE-SRC-TASK",
 		Timestamp: nowEpoch(),
@@ -230,7 +230,7 @@ func TestPushOpsAcceptsRemoteOnlySourceCitation_REQ_PUBLISH_VALIDATE(t *testing.
 
 	stale := sources.Manifest{}
 	stale.Upsert(sources.SourceEntry{ID: "00000000-0000-0000-0000-000000000001", Title: "stale-local"})
-	require.NoError(t, sources.WriteManifest(filepath.Join(worktree, "sources"), stale))
+	require.NoError(t, sources.WriteManifest(armIO(), filepath.Join(worktree, "sources"), stale))
 	require.NoError(t, os.RemoveAll(remoteLog))
 	require.NoError(t, os.RemoveAll(filepath.Join(worktree, "state")))
 
@@ -255,7 +255,7 @@ func TestPushOpsRevalidatesAfterNonFFRebase_REQ_PUBLISH_VALIDATE(t *testing.T) {
 
 	rivalLog := filepath.Join(competing, "ops", "rival-worker.log")
 	require.NoError(t, os.MkdirAll(filepath.Dir(rivalLog), 0o755))
-	require.NoError(t, ops.AppendOp(rivalLog, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), rivalLog, ops.Op{
 		Type:      ops.OpCreate,
 		TargetID:  "RIVAL-NFF-TASK",
 		Timestamp: nowEpoch(),

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/issueref"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 // Confidence values on IssueRef. Empty Confidence is treated as Verified
@@ -162,14 +162,14 @@ func CitationSatisfied(sourceLinkCount, citationAcceptanceCount int) bool {
 }
 
 // Write serializes a Coverage value to the given path as JSON (atomic write via temp file).
-func Write(path string, c Coverage) error {
-	return adapters.WriteCoverageFile(path, c)
+func Write(pio ports.IO, path string, c Coverage) error {
+	return pio.FS.WriteCoverageFile(path, c)
 }
 
 // Read deserializes a Coverage value from the given path.
 // If the file does not exist, a zero Coverage is returned with no error.
-func Read(path string) (Coverage, error) {
-	data, err := adapters.ReadCoverageFile(path)
+func Read(pio ports.IO, path string) (Coverage, error) {
+	data, err := pio.FS.ReadCoverageFile(path)
 	if err != nil {
 		return Coverage{}, err
 	}

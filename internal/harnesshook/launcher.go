@@ -1,16 +1,20 @@
 package harnesshook
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/scullxbones/armature/internal/ports"
+)
 
 // NewAdapterForPlatform is the single registry for platform adapter selection.
-func NewAdapterForPlatform(platform string) (platformAdapter, error) {
+func NewAdapterForPlatform(pio ports.IO, platform string) (platformAdapter, error) {
 	switch platform {
 	case "", "claude":
-		return newClaudeAdapter(), nil
+		return newClaudeAdapter(pio), nil
 	case "codex":
-		return newCodexAdapter(), nil
+		return newCodexAdapter(pio), nil
 	case "devin":
-		return newDevinAdapter(), nil
+		return newDevinAdapter(pio), nil
 	default:
 		return nil, fmt.Errorf("unknown harness hook platform %q", platform)
 	}

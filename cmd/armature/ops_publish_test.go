@@ -99,7 +99,7 @@ func localOpsContainClaim(t *testing.T, repo, issueID string) bool {
 	t.Helper()
 	workerID := strings.TrimSpace(runOutput(t, repo, "config", "--get", "armature.worker-id"))
 	require.NotEmpty(t, workerID)
-	logged, err := ops.ReadLog(filepath.Join(repo, ".armature", "ops", workerID+".log"))
+	logged, err := ops.ReadLog(armIO(), filepath.Join(repo, ".armature", "ops", workerID+".log"))
 	require.NoError(t, err)
 	for _, op := range logged {
 		if op.Type == ops.OpClaim && op.TargetID == issueID {
@@ -128,7 +128,7 @@ func TestAppendHighStakesOp_PublishFailureKeepsLocalCommit_REQ_OPS_PUBLISH(t *te
 	assert.True(t, isLocalArmatureTipPublishError(err), "got %v", err)
 	assert.Contains(t, err.Error(), "publish _armature")
 
-	logged, readErr := ops.ReadLog(logPath)
+	logged, readErr := ops.ReadLog(armIO(), logPath)
 	require.NoError(t, readErr)
 	require.NotEmpty(t, logged)
 	assert.Equal(t, "T-HS-1", logged[len(logged)-1].TargetID)
@@ -158,7 +158,7 @@ func TestClaimPublishFailureKeepsLocalClaim_REQ_CLAIMTTL(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, isLocalArmatureTipPublishError(err), "got %v", err)
 
-	logged, readErr := ops.ReadLog(logPath)
+	logged, readErr := ops.ReadLog(armIO(), logPath)
 	require.NoError(t, readErr)
 	require.NotEmpty(t, logged)
 	assert.Equal(t, ops.OpClaim, logged[len(logged)-1].Type)
@@ -184,7 +184,7 @@ func claimTokenFromLog(t *testing.T, repo, issueID string) (workerID, token stri
 	t.Helper()
 	workerID = strings.TrimSpace(runOutput(t, repo, "config", "--get", "armature.worker-id"))
 	require.NotEmpty(t, workerID)
-	logged, err := ops.ReadLog(filepath.Join(repo, ".armature", "ops", workerID+".log"))
+	logged, err := ops.ReadLog(armIO(), filepath.Join(repo, ".armature", "ops", workerID+".log"))
 	require.NoError(t, err)
 	for _, op := range logged {
 		if op.Type == ops.OpClaim && op.TargetID == issueID {

@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/ports"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/claim"
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/scullxbones/armature/internal/ops"
@@ -35,7 +35,7 @@ func TestUnpublishedClaimNotOwnedOnRemoteClone_REQ_CLAIMORD_W11(t *testing.T) { 
 	gittest.Git(t, a, "add", "ops/worker-a.log")
 	gittest.Git(t, a, "commit", "-m", "unpublished local claim")
 
-	locatedA, err := LocateOps(LocateInput{OpsWorktree: a, PublishedRef: "origin/_armature"})
+	locatedA, err := LocateOps(gittest.Opener{}, LocateInput{OpsWorktree: a, PublishedRef: "origin/_armature"})
 	require.NoError(t, err)
 	assert.Equal(t, "", claim.Owner(Ops(Published(locatedA)), "task-01").Holder,
 		"unpublished local claim must not be Owner")
@@ -45,7 +45,7 @@ func TestUnpublishedClaimNotOwnedOnRemoteClone_REQ_CLAIMORD_W11(t *testing.T) { 
 	gittest.Git(t, parent, "clone", fx.Origin, "b")
 	b := filepath.Join(parent, "b")
 	gittest.Git(t, b, "checkout", "_armature")
-	locatedB, err := LocateOps(LocateInput{OpsWorktree: b, PublishedRef: "origin/_armature"})
+	locatedB, err := LocateOps(gittest.Opener{}, LocateInput{OpsWorktree: b, PublishedRef: "origin/_armature"})
 	require.NoError(t, err)
 	assert.Equal(t, "", claim.Owner(Ops(Published(locatedB)), "task-01").Holder)
 	assert.False(t, claimTokenPending(Ops(unpublished(locatedB)), "task-01", "tok-a"))
@@ -65,7 +65,7 @@ func TestPublishedClaimOwnedAfterPush_REQ_CLAIMORD_W11(t *testing.T) { //nolint:
 	gittest.Git(t, a, "branch", "-M", "_armature")
 	gittest.Git(t, a, "push", "-u", "origin", "HEAD:refs/heads/_armature")
 
-	locatedA, err := LocateOps(LocateInput{OpsWorktree: a, ExtraPublishedTip: "HEAD"})
+	locatedA, err := LocateOps(gittest.Opener{}, LocateInput{OpsWorktree: a, ExtraPublishedTip: "HEAD"})
 	require.NoError(t, err)
 	lease := claim.Owner(Ops(Published(locatedA)), "task-01")
 	assert.Equal(t, "worker-a", lease.Holder)
@@ -76,7 +76,7 @@ func TestPublishedClaimOwnedAfterPush_REQ_CLAIMORD_W11(t *testing.T) { //nolint:
 	gittest.Git(t, parent, "clone", fx.Origin, "b")
 	b := filepath.Join(parent, "b")
 	gittest.Git(t, b, "checkout", "_armature")
-	locatedB, err := LocateOps(LocateInput{OpsWorktree: b, PublishedRef: "origin/_armature"})
+	locatedB, err := LocateOps(gittest.Opener{}, LocateInput{OpsWorktree: b, PublishedRef: "origin/_armature"})
 	require.NoError(t, err)
 	leaseB := claim.Owner(Ops(Published(locatedB)), "task-01")
 	assert.Equal(t, "worker-a", leaseB.Holder)
@@ -94,7 +94,7 @@ func TestLocateOps_MissingFromCommitErrors_REQ_CLAIMORD_W14(t *testing.T) { //no
 	gittest.Git(t, dir, "add", "ops/cattle-a.log")
 	gittest.Git(t, dir, "commit", "-m", "create")
 
-	located, err := LocateOps(LocateInput{
+	located, err := LocateOps(gittest.Opener{}, LocateInput{
 		OpsWorktree:       dir,
 		FromCommit:        gitoid.PadSHA1("deadbeef"),
 		ExtraPublishedTip: "HEAD",
@@ -103,7 +103,7 @@ func TestLocateOps_MissingFromCommitErrors_REQ_CLAIMORD_W14(t *testing.T) { //no
 	assert.True(t, IsFromCommitMissing(err), "absent checkpoint SHA must not silently replay all history")
 	assert.Nil(t, located)
 
-	ok, err := LocateOps(LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD"})
+	ok, err := LocateOps(gittest.Opener{}, LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD"})
 	require.NoError(t, err)
 	assert.NotEmpty(t, ok)
 }
@@ -146,18 +146,14 @@ func TestLocateByCommitWalk_GitInvocationsBounded_REQ_OPORDER_LOCATE(t *testing.
 			gittest.Git(t, dir, "commit", "-m", fmt.Sprintf("op-%d", i))
 		}
 
-		counterPath := filepath.Join(t.TempDir(), "git-calls")
-		require.NoError(t, os.WriteFile(counterPath, nil, 0o644))
-		gc := adapters.New(dir).WithEnviron(countingGitEnviron(t, counterPath))
+		gc := gittest.Open(dir)
 		out, err := locateByCommitWalk(gc, LocateInput{
 			OpsWorktree:       dir,
 			ExtraPublishedTip: "HEAD",
 			Cutover:           headSHA(t, dir),
 		})
 		require.NoError(t, err)
-		raw, readErr := os.ReadFile(counterPath)
-		require.NoError(t, readErr)
-		return len(raw), out
+		return gc.Calls(), out
 	}
 
 	smallCalls, smallLoc := countFor(8)
@@ -177,15 +173,15 @@ type countingBlobReader struct {
 	blobs map[string][]byte
 }
 
-func (c *countingBlobReader) Read(ref adapters.BlobRef) (adapters.BlobResult, error) {
+func (c *countingBlobReader) Read(ref ports.BlobRef) (ports.BlobResult, error) {
 	c.reads++
 	key := ref.Rev + "\x00" + ref.Path
 	b, ok := c.blobs[key]
 	if !ok {
-		return adapters.BlobResult{OK: false}, nil
+		return ports.BlobResult{OK: false}, nil
 	}
 	out := append([]byte(nil), b...)
-	return adapters.BlobResult{Content: out, OK: true}, nil
+	return ports.BlobResult{Content: out, OK: true}, nil
 }
 
 // TestStreamLocateFromWalk_BlobReadsLinear_REQ_OPORDER_LOCATE proves append-only
@@ -195,7 +191,7 @@ func TestStreamLocateFromWalk_BlobReadsLinear_REQ_OPORDER_LOCATE(t *testing.T) {
 	t.Parallel()
 	n := gitoid.LenSHA1
 	const path = "ops/worker-a.log"
-	walk := make([]adapters.CommitWalkEntry, 0, n)
+	walk := make([]ports.CommitWalkEntry, 0, n)
 	blobs := map[string][]byte{}
 	var body []byte
 	var prev string
@@ -210,7 +206,7 @@ func TestStreamLocateFromWalk_BlobReadsLinear_REQ_OPORDER_LOCATE(t *testing.T) {
 		body = append(body, line...)
 		body = append(body, '\n')
 		blobs[sha+"\x00"+path] = append([]byte(nil), body...)
-		e := adapters.CommitWalkEntry{
+		e := ports.CommitWalkEntry{
 			SHA:           sha,
 			CommitterUnix: int64(1000 + i),
 			FirstParent:   prev,
@@ -263,7 +259,7 @@ func TestLocateOps_AdversarialGitConfigMatrix_REQ_OPORDER_LOCATE(t *testing.T) {
 		for _, p := range cfg {
 			gittest.Git(t, dir, "config", p[0], p[1])
 		}
-		located, err := LocateOps(LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD"})
+		located, err := LocateOps(gittest.Opener{}, LocateInput{OpsWorktree: dir, ExtraPublishedTip: "HEAD"})
 		require.NoError(t, err)
 		require.NotEmpty(t, located, "root ops must survive log.showRoot=false")
 		assert.Equal(t, "task-root", located[0].Op.TargetID)

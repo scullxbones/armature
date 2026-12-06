@@ -9,6 +9,7 @@ import (
 	"github.com/scullxbones/armature/internal/clock"
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -41,12 +42,12 @@ func TestApplyPlan_CreatesOps(t *testing.T) {
 
 	state := materialize.NewState()
 
-	created, err := ApplyPlan(plan, dir, workerID, state, ApplyOptions{}, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, workerID, state, ApplyOptions{}, clock.System)
 	require.NoError(t, err)
 	assert.Len(t, created, 2)
 
 	logPath := filepath.Join(dir, workerID+".log")
-	readOps, err := ops.ReadLog(logPath)
+	readOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	assert.Len(t, readOps, 4)
 }
@@ -66,11 +67,11 @@ func TestApplyPlan_EmitsDraftConfidence(t *testing.T) {
 
 	state := materialize.NewState()
 
-	_, err := ApplyPlan(plan, dir, workerID, state, ApplyOptions{}, clock.System)
+	_, err := ApplyPlan(portfake.IO(), plan, dir, workerID, state, ApplyOptions{}, clock.System)
 	require.NoError(t, err)
 
 	logPath := filepath.Join(dir, workerID+".log")
-	readOps, err := ops.ReadLog(logPath)
+	readOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(readOps), 1)
 	assert.Equal(t, "draft", readOps[0].Payload.Confidence, "decompose-apply must emit confidence=draft on all created nodes")
@@ -91,11 +92,11 @@ func TestApplyPlan_PreservesContextFiles(t *testing.T) {
 
 	state := materialize.NewState()
 
-	_, err := ApplyPlan(plan, dir, workerID, state, ApplyOptions{}, clock.System)
+	_, err := ApplyPlan(portfake.IO(), plan, dir, workerID, state, ApplyOptions{}, clock.System)
 	require.NoError(t, err)
 
 	logPath := filepath.Join(dir, workerID+".log")
-	readOps, err := ops.ReadLog(logPath)
+	readOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(readOps), 1)
 	assert.Equal(t, []string{"docs/adr.md", "docs/design.md"}, readOps[0].Payload.ContextFiles)
@@ -118,7 +119,7 @@ func TestApplyPlan_SkipsExisting(t *testing.T) {
 	state := materialize.NewState()
 	state.Issues["PLAN-001"] = &materialize.Issue{ID: "PLAN-001", Status: "open"}
 
-	created, err := ApplyPlan(plan, dir, workerID, state, ApplyOptions{}, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, workerID, state, ApplyOptions{}, clock.System)
 	require.NoError(t, err)
 	assert.Len(t, created, 1)
 }
@@ -374,12 +375,12 @@ func TestApplyPlan_ImportsAcceptanceFromPlan(t *testing.T) {
 
 	state := materialize.NewState()
 
-	created, err := ApplyPlan(plan, dir, workerID, state, ApplyOptions{}, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, workerID, state, ApplyOptions{}, clock.System)
 	require.NoError(t, err)
 	assert.Len(t, created, 1)
 
 	logPath := filepath.Join(dir, workerID+".log")
-	readOps, err := ops.ReadLog(logPath)
+	readOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(readOps), 1)
 	assert.Equal(t, string(acceptance), string(readOps[0].Payload.Acceptance), "acceptance field should be imported from plan")
@@ -400,7 +401,7 @@ func TestApplyPlan_HandlesEmptyAcceptance(t *testing.T) {
 
 	state := materialize.NewState()
 
-	created, err := ApplyPlan(plan, dir, workerID, state, ApplyOptions{}, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, workerID, state, ApplyOptions{}, clock.System)
 	require.Error(t, err, "Introduction must refuse a task create that introduces E6")
 	assert.Empty(t, created)
 	assert.Contains(t, err.Error(), "missing required field")

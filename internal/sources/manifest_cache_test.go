@@ -3,6 +3,7 @@ package sources_test
 import (
 	"testing"
 
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/scullxbones/armature/internal/sources"
 )
 
@@ -11,11 +12,11 @@ func TestWriteAndReadCache(t *testing.T) {
 	dir := t.TempDir()
 	data := []byte("cached content")
 
-	if err := sources.WriteCache(dir, "entry-1", data); err != nil {
+	if err := sources.WriteCache(portfake.IO(), dir, "entry-1", data); err != nil {
 		t.Fatalf("WriteCache: %v", err)
 	}
 
-	got, err := sources.ReadCache(dir, "entry-1")
+	got, err := sources.ReadCache(portfake.IO(), dir, "entry-1")
 	if err != nil {
 		t.Fatalf("ReadCache: %v", err)
 	}
@@ -28,7 +29,7 @@ func TestReadCache_Missing_ReturnsNil(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	got, err := sources.ReadCache(dir, "nonexistent")
+	got, err := sources.ReadCache(portfake.IO(), dir, "nonexistent")
 	if err != nil {
 		t.Fatalf("ReadCache of missing entry returned error: %v", err)
 	}
@@ -77,11 +78,11 @@ func TestWriteManifest_RoundTrip(t *testing.T) {
 	m := sources.Manifest{}
 	m.Upsert(sources.SourceEntry{ID: "doc-1", URL: "/docs/1", Title: "Doc One"})
 
-	if err := sources.WriteManifest(dir, m); err != nil {
+	if err := sources.WriteManifest(portfake.IO(), dir, m); err != nil {
 		t.Fatalf("WriteManifest: %v", err)
 	}
 
-	got, err := sources.ReadManifest(dir)
+	got, err := sources.ReadManifest(portfake.IO(), dir)
 	if err != nil {
 		t.Fatalf("ReadManifest: %v", err)
 	}

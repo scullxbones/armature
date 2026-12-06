@@ -104,7 +104,7 @@ func TestScopeRenameCmd_RematerializesState(t *testing.T) {
 	require.NoError(t, err)
 
 	workerDir := getTestStateDir(t, repo)
-	issue01, err := materialize.LoadIssue(filepath.Join(workerDir, "issues", "task-01.json"))
+	issue01, err := materialize.LoadIssue(armIO(), filepath.Join(workerDir, "issues", "task-01.json"))
 	require.NoError(t, err)
 
 	for _, entry := range issue01.Scope {
@@ -114,7 +114,7 @@ func TestScopeRenameCmd_RematerializesState(t *testing.T) {
 			"task-01 scope entry %q should contain new path after rename", entry)
 	}
 
-	issue03, err := materialize.LoadIssue(filepath.Join(workerDir, "issues", "task-03.json"))
+	issue03, err := materialize.LoadIssue(armIO(), filepath.Join(workerDir, "issues", "task-03.json"))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"src/other/qux.go"}, issue03.Scope)
 }
@@ -127,9 +127,9 @@ func TestScopeRenameCmd_SameTimestampForAllOps(t *testing.T) {
 	require.NoError(t, err)
 
 	workerDir := getTestStateDir(t, repo)
-	issue01, err := materialize.LoadIssue(filepath.Join(workerDir, "issues", "task-01.json"))
+	issue01, err := materialize.LoadIssue(armIO(), filepath.Join(workerDir, "issues", "task-01.json"))
 	require.NoError(t, err)
-	issue02, err := materialize.LoadIssue(filepath.Join(workerDir, "issues", "task-02.json"))
+	issue02, err := materialize.LoadIssue(armIO(), filepath.Join(workerDir, "issues", "task-02.json"))
 	require.NoError(t, err)
 
 	assert.Equal(t, issue01.Updated, issue02.Updated,
@@ -148,7 +148,7 @@ func TestScopeRenameCmd_RefusesBatchWhenAnyRenameIntroducesFinding(t *testing.T)
 	workerID, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
 	ts := nowEpoch()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(armIO(), logPath, []ops.Op{
 		{
 			Type: ops.OpCreate, TargetID: "task-01", Timestamp: ts, WorkerID: workerID,
 			Payload: ops.Payload{
@@ -178,7 +178,7 @@ func TestScopeRenameCmd_RefusesBatchWhenAnyRenameIntroducesFinding(t *testing.T)
 	assert.Contains(t, err.Error(), "Graph Finding")
 
 	workerDir := getTestStateDir(t, repo)
-	issue01, err := materialize.LoadIssue(filepath.Join(workerDir, "issues", "task-01.json"))
+	issue01, err := materialize.LoadIssue(armIO(), filepath.Join(workerDir, "issues", "task-01.json"))
 	require.NoError(t, err)
 	assert.Contains(t, issue01.Scope, "src/old/foo.go", "batch refusal must not land a prefix of the rename")
 }

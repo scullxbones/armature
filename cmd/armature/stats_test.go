@@ -163,7 +163,7 @@ func initCostFixture(t *testing.T) string {
 func appendTokenOps(t *testing.T, repo string) {
 	t.Helper()
 	ctx := getTestContext(t, repo)
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 	require.NotEmpty(t, workerID)
 	logPath := opsLogPath(ctx.IssuesDir, workerID)

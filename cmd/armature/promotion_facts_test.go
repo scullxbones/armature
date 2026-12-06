@@ -105,7 +105,7 @@ func TestPromotionGraphFromStore_ReadIssueError_FailClosed_REQ_TOPTIER_S18_T4(t 
 		"T": {Status: ops.StatusDone, Type: "task", Parent: "P"},
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "T.json"), []byte("{not-json"), 0o644))
-	store := snapshot.NewStore(t.TempDir() /* unused ops */, stateDir)
+	store := snapshot.NewStore(armIO(), t.TempDir() /* unused ops */, stateDir)
 	g, err := promotionGraphFromStore(store, index)
 	require.Error(t, err)
 	assert.Nil(t, g, "fail-closed: must not return a partial/empty graph")

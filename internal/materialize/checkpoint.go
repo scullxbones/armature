@@ -1,7 +1,7 @@
 package materialize
 
 import (
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 const currentStateVersion = 2
@@ -16,14 +16,14 @@ type checkpoint struct {
 	ByteOffsets  map[string]int64 `json:"byte_offsets"`
 }
 
-func writeCheckpoint(path string, cp checkpoint) error {
+func writeCheckpoint(pio ports.IO, path string, cp checkpoint) error {
 	cp.StateVersion = currentStateVersion
-	return adapters.WriteCheckpointJSON(path, cp)
+	return pio.FS.WriteCheckpointJSON(path, cp)
 }
 
-func LoadCheckpoint(path string) (checkpoint, error) {
+func LoadCheckpoint(pio ports.IO, path string) (checkpoint, error) {
 	var cp checkpoint
-	if err := adapters.LoadCheckpointJSON(path, &cp); err != nil {
+	if err := pio.FS.LoadCheckpointJSON(path, &cp); err != nil {
 		return checkpoint{}, err
 	}
 	if cp.ByteOffsets == nil {

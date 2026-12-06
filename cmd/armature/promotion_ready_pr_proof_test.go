@@ -137,7 +137,7 @@ func appendDone(t *testing.T, repo, id, base, tip string) {
 	ctx := getTestContext(t, repo)
 	workerID, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpTransition,
 		TargetID:  id,
 		Timestamp: nowEpoch(),

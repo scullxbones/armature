@@ -1,0 +1,671 @@
+// Package portfake is the filesystem and hook double domain tests pass as ports.IO.
+// Append recovery follows the production append log so log round-trips keep their assertions.
+package portfake
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/scullxbones/armature/internal/filelock"
+	"github.com/scullxbones/armature/internal/ports"
+)
+
+func closeOrKeep(errp *error, c io.Closer) {
+	if cerr := c.Close(); cerr != nil && *errp == nil {
+		*errp = cerr
+	}
+}
+
+type forcedClose struct {
+	io.Closer
+	err error
+}
+
+func (f forcedClose) Close() error {
+	cerr := f.Closer.Close()
+	if f.err != nil {
+		return f.err
+	}
+	return cerr
+}
+
+func closeUnlessCommitted(committed bool, errp *error, c io.Closer) {
+	if committed {
+		var ignored error
+		closeOrKeep(&ignored, c)
+		return
+	}
+	closeOrKeep(errp, c)
+}
+
+func closeOrKeepErr(primary error, c io.Closer) error {
+	if cerr := c.Close(); cerr != nil {
+		return errors.Join(primary, cerr)
+	}
+	return primary
+}
+
+func removeOrKeepErr(primary error, path string) error {
+	if rerr := os.Remove(path); rerr != nil && !os.IsNotExist(rerr) {
+		return errors.Join(primary, rerr)
+	}
+	return primary
+}
+
+func readStateFile(path string) ([]byte, error) {
+	return os.ReadFile(path) //nolint:gosec // G304: adapter file boundary
+}
+
+func readCallerFile(path string) ([]byte, error) {
+	return os.ReadFile(path) //nolint:gosec // G304: caller path at adapter boundary
+}
+
+func openState(path string) (*os.File, error) {
+	return os.Open(path) //nolint:gosec // G304: internal state path
+}
+
+func openStateFile(path string, flag int, perm os.FileMode) (*os.File, error) {
+	return os.OpenFile(path, flag, perm) //nolint:gosec // G304: internal state path
+}
+
+func listLogFiles(opsDir string) ([]string, error) {
+	entries, err := os.ReadDir(opsDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	var logFiles []string
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".log") {
+			logFiles = append(logFiles, filepath.Join(opsDir, entry.Name()))
+		}
+	}
+	return logFiles, nil
+}
+
+type appendLog struct {
+	Path     string
+	closeErr error
+}
+
+func newAppendLog(path string) *appendLog {
+	return &appendLog{Path: path}
+}
+
+func (a *appendLog) Append(buf []byte) error {
+	_, err := a.AppendIf(buf, nil)
+	return err
+}
+
+// AppendIf appends buf unless proceed returns false. proceed runs while the
+// per-log lock is held, after pending-marker recovery and before the write,
+// so a caller can revalidate an idempotency decision against the durable log
+// without a TOCTOU gap versus this file's next append. A nil proceed always
+// writes. wrote is false when the call skipped (empty buf, recovered exact
+// retry, or proceed returned false).
+func (a *appendLog) AppendIf(buf []byte, proceed func() (bool, error)) (wrote bool, err error) {
+	logPath := a.Path
+	if len(buf) == 0 {
+		return false, nil
+	}
+
+	metaDir, err := appendMetaDir(logPath)
+	if err != nil {
+		return false, err
+	}
+	metaBase := filepath.Join(metaDir, filepath.Base(logPath))
+
+	lock, err := lockLog(metaBase)
+	if err != nil {
+		return false, err
+	}
+	committed := false
+	defer func() { closeUnlessCommitted(committed, &err, forcedClose{Closer: lock, err: a.closeErr}) }()
+
+	f, err := openStateFile(logPath, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return false, fmt.Errorf("open log %s: %w", logPath, err)
+	}
+	defer func() { closeUnlessCommitted(committed, &err, forcedClose{Closer: f, err: a.closeErr}) }()
+
+	markerPath := metaBase + pendingMarkerSuffix
+	retry, err := recoverPendingAppend(f, markerPath, buf)
+	if err != nil {
+		return false, err
+	}
+	if retry {
+		committed = true
+		return false, nil
+	}
+
+	if proceed != nil {
+		ok, err := proceed()
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			return false, nil
+		}
+	}
+
+	info, err := f.Stat()
+	if err != nil {
+		return false, fmt.Errorf("stat log %s: %w", logPath, err)
+	}
+	firstLine, _, _ := bytes.Cut(buf, []byte{'\n'})
+
+	wasTorn := false
+	if info.Size() > 0 {
+		var tail [1]byte
+		if _, err := f.ReadAt(tail[:], info.Size()-1); err != nil {
+			return false, fmt.Errorf("read log tail %s: %w", logPath, err)
+		}
+		wasTorn = tail[0] != '\n'
+	}
+
+	duplicate := false
+	if wasTorn {
+		duplicate, err = lastRecordMatches(f, info.Size(), firstLine)
+		if err != nil {
+			return false, fmt.Errorf("read final log record %s: %w", logPath, err)
+		}
+	}
+	if wasTorn {
+		if _, err := f.Write([]byte{'\n'}); err != nil {
+			return false, fmt.Errorf("delimit interrupted log record %s: %w", logPath, err)
+		}
+		info, err = f.Stat()
+		if err != nil {
+			return false, fmt.Errorf("stat delimited log %s: %w", logPath, err)
+		}
+	}
+
+	if !duplicate {
+		marker := pendingAppend{Start: info.Size(), Data: buf}
+		if err := writePendingMarker(markerPath, marker); err != nil {
+			return false, err
+		}
+		if _, err := f.Write(buf); err != nil {
+			return false, fmt.Errorf("write to log %s: %w", logPath, err)
+		}
+		if err := f.Sync(); err != nil {
+			return false, fmt.Errorf("sync log %s: %w", logPath, err)
+		}
+	}
+
+	if err := os.Remove(markerPath); err != nil && !os.IsNotExist(err) {
+		return false, fmt.Errorf("remove pending marker %s: %w", markerPath, err)
+	}
+	if err := syncDir(filepath.Dir(markerPath)); err != nil {
+		return false, fmt.Errorf("sync pending marker directory %s: %w", markerPath, err)
+	}
+	committed = true
+	return true, nil
+}
+
+const pendingMarkerSuffix = ".pending"
+
+type appendSidecarDir string
+
+const appendSidecarDirName appendSidecarDir = ports.AppendMetaDirName
+
+func sidecarDirBesideLog(logPath string) string {
+	return filepath.Join(filepath.Dir(logPath), string(appendSidecarDirName))
+}
+
+func appendMetaDir(logPath string) (string, error) {
+	dir := sidecarDirBesideLog(logPath)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create append metadata dir %s: %w", dir, err)
+	}
+	return dir, nil
+}
+
+type pendingAppend struct {
+	Start int64  `json:"start"`
+	Data  []byte `json:"data"`
+}
+
+func lockLog(logPath string) (*os.File, error) {
+	lock, err := openStateFile(logPath+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open log lock %s: %w", logPath, err)
+	}
+	if err := filelock.Lock(lock); err != nil {
+		return nil, closeOrKeepErr(fmt.Errorf("lock log %s: %w", logPath, err), lock)
+	}
+	return lock, nil
+}
+
+func writePendingMarker(path string, marker pendingAppend) (err error) {
+	data, err := json.Marshal(marker)
+	if err != nil {
+		return fmt.Errorf("marshal pending marker: %w", err)
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-")
+	if err != nil {
+		return fmt.Errorf("write pending marker %s: %w", path, err)
+	}
+	tmpPath := f.Name()
+	defer func() {
+		if rerr := os.Remove(tmpPath); rerr != nil && !os.IsNotExist(rerr) && err == nil {
+			err = rerr
+		}
+	}()
+	if err := f.Chmod(0o600); err != nil {
+		return closeOrKeepErr(fmt.Errorf("chmod pending marker %s: %w", path, err), f)
+	}
+	if _, err := f.Write(data); err != nil {
+		return closeOrKeepErr(fmt.Errorf("write pending marker %s: %w", path, err), f)
+	}
+	if err := f.Sync(); err != nil {
+		return closeOrKeepErr(fmt.Errorf("sync pending marker %s: %w", path, err), f)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close pending marker %s: %w", path, err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("replace pending marker %s: %w", path, err)
+	}
+	if err := syncDir(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("sync pending marker directory %s: %w", path, err)
+	}
+	return nil
+}
+
+func syncDir(path string) (err error) {
+	dir, err := openState(path)
+	if err != nil {
+		return err
+	}
+	err = dir.Sync()
+	if err != nil {
+		closeOrKeep(&err, dir)
+		return err
+	}
+	var ignored error
+	closeOrKeep(&ignored, dir)
+	return nil
+}
+
+func recoverPendingAppend(f *os.File, markerPath string, buf []byte) (bool, error) {
+	data, err := readStateFile(markerPath)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read pending marker %s: %w", markerPath, err)
+	}
+	var marker pendingAppend
+	if err := json.Unmarshal(data, &marker); err != nil {
+		return false, fmt.Errorf("decode pending marker %s: %w", markerPath, err)
+	}
+	if marker.Start < 0 || len(marker.Data) == 0 {
+		return false, fmt.Errorf("invalid pending marker %s", markerPath)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return false, fmt.Errorf("stat log %s: %w", f.Name(), err)
+	}
+	if marker.Start > info.Size() {
+		return false, fmt.Errorf("pending marker %s starts beyond log end", markerPath)
+	}
+	available := min(int64(len(marker.Data)), info.Size()-marker.Start)
+	if available > 0 {
+		actual := make([]byte, available)
+		if _, err := f.ReadAt(actual, marker.Start); err != nil {
+			return false, fmt.Errorf("read pending log bytes %s: %w", f.Name(), err)
+		}
+		if !bytes.Equal(actual, marker.Data[:available]) {
+			return false, fmt.Errorf("pending marker %s does not match log tail", markerPath)
+		}
+	}
+	if available < int64(len(marker.Data)) {
+		remaining := marker.Data[available:]
+		if len(remaining) > 0 {
+			if _, err := f.Write(remaining); err != nil {
+				return false, fmt.Errorf("complete torn log write %s: %w", f.Name(), err)
+			}
+			if err := f.Sync(); err != nil {
+				return false, fmt.Errorf("sync completed log %s: %w", f.Name(), err)
+			}
+		}
+	}
+	if err := clearPendingMarker(markerPath); err != nil {
+		return false, err
+	}
+	return bytes.Equal(marker.Data, buf), nil
+}
+
+func clearPendingMarker(markerPath string) error {
+	if err := os.Remove(markerPath); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove pending marker %s: %w", markerPath, err)
+	}
+	if err := syncDir(filepath.Dir(markerPath)); err != nil {
+		return fmt.Errorf("sync pending marker directory %s: %w", markerPath, err)
+	}
+	return nil
+}
+
+func lastRecordMatches(f *os.File, size int64, line []byte) (bool, error) {
+	if size == 0 {
+		return false, nil
+	}
+
+	end := size
+	var tail [1]byte
+	if _, err := f.ReadAt(tail[:], size-1); err != nil {
+		return false, err
+	}
+	if tail[0] == '\n' {
+		end--
+	}
+	if end == 0 {
+		return false, nil
+	}
+
+	const scanChunkSize = 4 << 10
+
+	tailStart := int64(0)
+	for scanEnd := end; scanEnd > 0; {
+		start := max(scanEnd-scanChunkSize, 0)
+		chunk := make([]byte, scanEnd-start)
+		if _, err := f.ReadAt(chunk, start); err != nil {
+			return false, err
+		}
+		if newline := bytes.LastIndexByte(chunk, '\n'); newline >= 0 {
+			tailStart = start + int64(newline) + 1
+			break
+		}
+		scanEnd = start
+	}
+
+	if end-tailStart != int64(len(line)) {
+		return false, nil
+	}
+	record := make([]byte, len(line))
+	if _, err := f.ReadAt(record, tailStart); err != nil {
+		return false, err
+	}
+	return bytes.Equal(record, line), nil
+}
+
+// ReadLogFromOffset reads lines starting from a byte offset, skipping blank lines.
+func readLogFromOffset(logPath string, offset int64) ([][]byte, error) {
+	return readLogLines(logPath, offset, true)
+}
+
+// ReadLogPhysicalLines reads every physical line, including blanks, so callers
+// that report 1-based file line numbers (audit warnings) stay aligned with disk.
+func readLogPhysicalLines(logPath string) ([][]byte, error) {
+	return readLogLines(logPath, 0, false)
+}
+
+func readLogLines(logPath string, offset int64, skipBlank bool) (lines [][]byte, err error) {
+	f, err := openState(logPath)
+	if err != nil {
+		return nil, fmt.Errorf("open log %s: %w", logPath, err)
+	}
+	defer func() { closeOrKeep(&err, f) }()
+
+	if offset > 0 {
+		if _, err := f.Seek(offset, 0); err != nil {
+			return nil, fmt.Errorf("seek in log %s: %w", logPath, err)
+		}
+	}
+
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 1<<20), 1<<20)
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if skipBlank && len(line) == 0 {
+			continue
+		}
+		lines = append(lines, append([]byte{}, line...))
+	}
+	err = scanner.Err()
+	return lines, err
+}
+
+func writeJSONFile(path string, data any, kind string) error {
+	jsonData, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal %s: %w", kind, err)
+	}
+	return os.WriteFile(path, jsonData, 0o600)
+}
+
+func writeIssueJSON(issuesDir string, issueID string, data any) error {
+	return writeJSONFile(filepath.Join(issuesDir, issueID+".json"), data, "issue")
+}
+
+// RemoveIssueJSON deletes an issue's state file. A file that is already gone
+// is not an error: the caller's goal is that the snapshot no longer exist.
+func removeIssueJSON(issuesDir string, issueID string) error {
+	path := filepath.Join(issuesDir, issueID+".json")
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func loadIssueJSON(path string, v any) error {
+	data, err := readStateFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, v)
+}
+
+// ReadIssuesDir lists all .json files in the directory.
+// Returns a slice of filenames without the .json extension.
+func readIssuesDir(issuesDir string) ([]string, error) {
+	var issueIDs []string
+
+	entries, err := os.ReadDir(issuesDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return issueIDs, nil
+		}
+		return nil, err
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		issueID := strings.TrimSuffix(entry.Name(), ".json")
+		issueIDs = append(issueIDs, issueID)
+	}
+
+	return issueIDs, nil
+}
+
+func writeCheckpointJSON(path string, data any) error {
+	return writeJSONFile(path, data, "checkpoint")
+}
+
+func loadCheckpointJSON(path string, v any) error {
+	data, err := readOptionalStateFile(path)
+	if err != nil {
+		return fmt.Errorf("read checkpoint: %w", err)
+	}
+	if data == nil {
+		return nil
+	}
+	if err := json.Unmarshal(data, v); err != nil {
+		return fmt.Errorf("parse checkpoint: %w", err)
+	}
+	return nil
+}
+
+func readOptionalStateFile(path string) ([]byte, error) {
+	data, err := readStateFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
+}
+
+// ReadManifestFile reads a manifest.json file from the given directory.
+// If the file does not exist, it returns nil, nil.
+func readManifestFile(path string) ([]byte, error) {
+	filePath := filepath.Join(path, "manifest.json")
+	data, err := readOptionalStateFile(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("reading manifest: %w", err)
+	}
+	return data, nil
+}
+
+// WriteManifestFile writes data atomically to manifest.json in the given directory.
+func writeManifestFile(path string, data []byte) error {
+	if err := os.MkdirAll(path, 0o750); err != nil {
+		return fmt.Errorf("creating manifest directory: %w", err)
+	}
+
+	tmpFile, err := os.CreateTemp(path, "manifest-*.tmp")
+	if err != nil {
+		return fmt.Errorf("creating temp file: %w", err)
+	}
+	tmpPath := tmpFile.Name()
+
+	if _, err := tmpFile.Write(data); err != nil {
+		return fmt.Errorf("writing manifest temp file: %w", removeOrKeepErr(closeOrKeepErr(err, tmpFile), tmpPath))
+	}
+	if err := tmpFile.Close(); err != nil {
+		return fmt.Errorf("closing manifest temp file: %w", removeOrKeepErr(err, tmpPath))
+	}
+
+	dest := filepath.Join(path, "manifest.json")
+	if err := os.Rename(tmpPath, dest); err != nil {
+		return fmt.Errorf("renaming manifest temp file: %w", removeOrKeepErr(err, tmpPath))
+	}
+
+	return nil
+}
+
+func writeCacheFile(path string, id string, data []byte) error {
+	if err := os.MkdirAll(path, 0o750); err != nil {
+		return fmt.Errorf("creating cache directory: %w", err)
+	}
+
+	cacheFile := filepath.Join(path, id+".cache")
+	if err := os.WriteFile(cacheFile, data, 0o600); err != nil {
+		return fmt.Errorf("writing cache file: %w", err)
+	}
+	return nil
+}
+
+// ReadCacheFile reads the cache file named <id>.cache from path.
+// If the file does not exist, it returns nil, nil.
+func readCacheFile(path string, id string) ([]byte, error) {
+	cacheFile := filepath.Join(path, id+".cache")
+	data, err := readOptionalStateFile(cacheFile)
+	if err != nil {
+		return nil, fmt.Errorf("reading cache file: %w", err)
+	}
+	return data, nil
+}
+
+func writeConfigFile(path string, data any) error {
+	return writeJSONFile(path, data, "config")
+}
+
+func statFile(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func readPlanFile(path string) ([]byte, error) {
+	data, err := readCallerFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read plan file %s: %w", path, err)
+	}
+	return data, nil
+}
+
+// WriteCoverageFile writes coverage data to a file (atomic write via temp file).
+func writeCoverageFile(path string, data any) error {
+	jsonData, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, jsonData, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// ReadCoverageFile reads coverage data from a file.
+// If the file does not exist, it returns nil, nil.
+func readCoverageFile(path string) ([]byte, error) {
+	return readOptionalStateFile(path)
+}
+
+// ExpandGlobs expands a set of glob patterns and returns matching file paths.
+// Returns a map from issue ID to matching file paths. A pattern that matches
+// nothing is not an error; a malformed pattern is left unexpanded, and the
+// returned error names that pattern.
+func expandGlobs(globs map[string][]string) (map[string][]string, error) {
+	result := make(map[string][]string)
+	var firstErr error
+	for id, globList := range globs {
+		var matches []string
+		seen := make(map[string]bool)
+		for _, glob := range globList {
+			expanded, err := filepath.Glob(glob)
+			if err != nil {
+				if firstErr == nil {
+					firstErr = fmt.Errorf("expand glob %q: %w", glob, err)
+				}
+				continue
+			}
+			for _, path := range expanded {
+				if !seen[path] {
+					matches = append(matches, path)
+					seen[path] = true
+				}
+			}
+		}
+		result[id] = matches
+	}
+	return result, firstErr
+}
+
+func mkdirAll(path string, perm os.FileMode) error {
+	return os.MkdirAll(path, perm)
+}
+
+// Stat returns file info for a path.
+// Returns nil if path does not exist.
+func statPath(path string) (os.FileInfo, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return info, nil
+}
+
+func readFile(path string) ([]byte, error) {
+	return readCallerFile(path)
+}
+
+func writeFile(path string, data []byte, perm os.FileMode) error {
+	return os.WriteFile(path, data, perm)
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/ports"
 	"github.com/scullxbones/armature/internal/ready"
 	"github.com/scullxbones/armature/internal/worktree"
 )
@@ -35,15 +36,15 @@ func UnhealthyConfig(issuesDir string) error {
 	return fmt.Errorf("doctor: %s: %s", health.Check, msg)
 }
 
-func LoadState(issuesDir, stateDir string) (materialize.Index, map[string]*materialize.Issue, error) {
-	loaded, err := loadMaterializedState(issuesDir, stateDir)
+func LoadState(pio ports.IO, issuesDir, stateDir string) (materialize.Index, map[string]*materialize.Issue, error) {
+	loaded, err := loadMaterializedState(pio, issuesDir, stateDir)
 	if err != nil {
 		return nil, nil, err
 	}
 	return loaded.index, loaded.issues, nil
 }
 
-func PlanFixes(allIssues map[string]*materialize.Issue, workerID string, now time.Time, repoPath string) []FixAction {
+func PlanFixes(pio ports.IO, allIssues map[string]*materialize.Issue, workerID string, now time.Time, repoPath string) []FixAction {
 	nowUnix := now.Unix()
 	var actions []FixAction
 	fixed := make(map[string]bool)
@@ -65,7 +66,7 @@ func PlanFixes(allIssues map[string]*materialize.Issue, workerID string, now tim
 	}
 
 	if repoPath != "" {
-		inventory, err := worktree.List(repoPath)
+		inventory, err := worktree.List(pio, repoPath)
 		if err != nil {
 			return actions
 		}

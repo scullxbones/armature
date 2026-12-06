@@ -12,6 +12,7 @@ import (
 
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -44,7 +45,7 @@ func applyFixActions(t *testing.T, logPath string, actions []FixAction) {
 	t.Helper()
 	for _, a := range actions {
 		for _, op := range a.Ops {
-			require.NoError(t, ops.AppendAndCommit(logPath, "", op, nil))
+			require.NoError(t, ops.AppendAndCommit(portfake.IO(), logPath, "", op, nil))
 		}
 	}
 }
@@ -80,17 +81,17 @@ func TestPlanFixes_UsesCanonicalMarkerInventory_REQ_LNGHZN_S5_T2(t *testing.T) {
 
 	now := time.Now()
 	claimedAt := now.Add(-1 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "canonical-01", Timestamp: claimedAt, WorkerID: "fixer-01",
 			Payload: ops.Payload{Title: "Canonical worktree task", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "canonical-01", Timestamp: claimedAt, WorkerID: "fixer-01",
 			Payload: ops.Payload{TTL: 240, WorktreePath: worktreePath}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, repoDir)
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, repoDir)
 	assert.Empty(t, actions, "a canonical binding-bound worktree must satisfy doctor --fix")
 }
 
@@ -108,17 +109,17 @@ func TestPlanFixes_LiveRecordedLegacyWorktreeIsNotFlagged_REQ_LNGHZN_S5(t *testi
 
 	now := time.Now()
 	claimedAt := now.Add(-1 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "legacy-task-01", Timestamp: claimedAt, WorkerID: "fixer-01",
 			Payload: ops.Payload{Title: "Legacy worktree task", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "legacy-task-01", Timestamp: claimedAt, WorkerID: "fixer-01",
 			Payload: ops.Payload{TTL: 240, WorktreePath: legacyPath}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, repoDir)
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, repoDir)
 	assert.Empty(t, actions, "a live binding-bound worktree at the recorded legacy path must not be repaired")
 }
 
@@ -138,17 +139,17 @@ func TestPlanFixes_AmbiguousBindingDoesNotReleaseLiveClaim_REQ_LNGHZN_S5_T6(t *t
 
 	now := time.Now()
 	claimedAt := now.Add(-1 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "dup-task-01", Timestamp: claimedAt, WorkerID: "fixer-01",
 			Payload: ops.Payload{Title: "Duplicate binding task", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "dup-task-01", Timestamp: claimedAt, WorkerID: "fixer-01",
 			Payload: ops.Payload{TTL: 240}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, repoDir)
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, repoDir)
 	require.Len(t, actions, 1, "an ambiguous binding must be reported without releasing the live claim")
 	assert.Empty(t, actions[0].Ops, "the advisory must not append a release op")
 	assert.Contains(t, actions[0].Reason, "ambiguous worktree binding")
@@ -167,17 +168,17 @@ func TestPlanFixes_LegacyMarkerWorktreeWithoutRecordedPathSuppressesFix_REQ_LNGH
 
 	now := time.Now()
 	claimedAt := now.Add(-1 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "legacy-nopath-01", Timestamp: claimedAt, WorkerID: "fixer-01",
 			Payload: ops.Payload{Title: "Legacy worktree, no recorded path", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "legacy-nopath-01", Timestamp: claimedAt, WorkerID: "fixer-01",
 			Payload: ops.Payload{TTL: 240}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, repoDir)
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, repoDir)
 	assert.Empty(t, actions, "a live binding-bound legacy worktree must suppress remediation even without a recorded WorktreePath")
 }
 
@@ -189,17 +190,17 @@ func TestPlanFixes_ReleasesExpiredClaim(t *testing.T) {
 
 	now := time.Now()
 	claimedAt := now.Add(-2 * time.Hour).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "stale-claim-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Stale claim task", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "stale-claim-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{TTL: 60}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, "")
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, "")
 	require.Len(t, actions, 1)
 	assert.Equal(t, "stale-claim-01", actions[0].IssueID)
 	require.Len(t, actions[0].Ops, 2)
@@ -216,7 +217,7 @@ func TestPlanFixes_BlocksStarvedInProgress(t *testing.T) {
 
 	now := time.Now()
 	claimedAt := now.Add(-3 * time.Hour).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "starved-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Starved task", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "starved-01", Timestamp: claimedAt, WorkerID: "worker-01",
@@ -225,10 +226,10 @@ func TestPlanFixes_BlocksStarvedInProgress(t *testing.T) {
 			Payload: ops.Payload{To: ops.StatusInProgress}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, "")
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, "")
 	require.Len(t, actions, 1)
 	assert.Equal(t, "starved-01", actions[0].IssueID)
 	assert.Equal(t, ops.StatusBlocked, actions[0].Ops[0].Payload.To)
@@ -243,7 +244,7 @@ func TestPlanFixes_InProgressTransitionCountsAsActivity(t *testing.T) {
 	now := time.Now()
 	claimedAt := now.Add(-61 * time.Minute).Unix()
 	transitionedAt := now.Add(-2 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "fresh-transition-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Freshly transitioned task", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "fresh-transition-01", Timestamp: claimedAt, WorkerID: "worker-01",
@@ -252,10 +253,10 @@ func TestPlanFixes_InProgressTransitionCountsAsActivity(t *testing.T) {
 			Payload: ops.Payload{To: ops.StatusInProgress}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, "")
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, "")
 	assert.Empty(t, actions, "a claim just transitioned to in-progress must not be treated as claim-expired")
 }
 
@@ -269,7 +270,7 @@ func TestPlanFixes_ThirdPartyNoteDoesNotResetClaimExpiry(t *testing.T) {
 	now := time.Now()
 	claimedAt := now.Add(-61 * time.Minute).Unix()
 	noteAt := now.Add(-20 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "third-party-note-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Claimed task", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "third-party-note-01", Timestamp: claimedAt, WorkerID: "worker-01",
@@ -277,15 +278,15 @@ func TestPlanFixes_ThirdPartyNoteDoesNotResetClaimExpiry(t *testing.T) {
 		{Type: ops.OpTransition, TargetID: "third-party-note-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{To: ops.StatusInProgress}},
 	}))
-	require.NoError(t, ops.AppendOps(coordinatorLogPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), coordinatorLogPath, []ops.Op{
 		{Type: ops.OpNote, TargetID: "third-party-note-01", Timestamp: noteAt, WorkerID: "coordinator-01",
 			Payload: ops.Payload{Msg: "checking in, unrelated to worker-01's claim"}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, "")
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, "")
 	require.Len(t, actions, 1, "the claim must still be recognized as expired despite the coordinator's unrelated note")
 	assert.Equal(t, "third-party-note-01", actions[0].IssueID)
 	assert.Equal(t, ops.StatusBlocked, actions[0].Ops[0].Payload.To)
@@ -299,25 +300,25 @@ func TestPlanFixes_DryRunListsWithoutWriting(t *testing.T) {
 
 	now := time.Now()
 	claimedAt := now.Add(-2 * time.Hour).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "dry-run-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Dry run task", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "dry-run-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{TTL: 60}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
-	actions := PlanFixes(allIssues, "fixer-01", now, "")
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, "")
 	require.Len(t, actions, 1)
 
-	items, err := ops.LoadFromDirValidated(filepath.Join(issuesDir, "ops"))
+	items, err := ops.LoadFromDirValidated(portfake.IO(), filepath.Join(issuesDir, "ops"))
 	require.NoError(t, err)
 	assert.Len(t, items.Items, 2, "dry run must not append any ops")
 
-	_, allIssues2, err := LoadState(issuesDir, stateDir)
+	_, allIssues2, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
-	actions2 := PlanFixes(allIssues2, "fixer-01", now, "")
+	actions2 := PlanFixes(portfake.IO(), allIssues2, "fixer-01", now, "")
 	require.Len(t, actions2, 1)
 	assert.Equal(t, actions[0].IssueID, actions2[0].IssueID)
 }
@@ -330,7 +331,7 @@ func TestPlanFixes_IdempotentAfterApply(t *testing.T) {
 
 	now := time.Now()
 	claimedAt := now.Add(-2 * time.Hour).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "idempotent-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Idempotent task", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "idempotent-01", Timestamp: claimedAt, WorkerID: "worker-01",
@@ -339,21 +340,21 @@ func TestPlanFixes_IdempotentAfterApply(t *testing.T) {
 
 	fixerLogPath := filepath.Join(issuesDir, "ops", "fixer-01.log")
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
-	actions := PlanFixes(allIssues, "fixer-01", now, "")
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, "")
 	require.Len(t, actions, 1)
 	applyFixActions(t, fixerLogPath, actions)
 
-	index, allIssues2, err := LoadState(issuesDir, stateDir)
+	index, allIssues2, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 	require.Equal(t, ops.StatusOpen, index["idempotent-01"].Status)
 
-	actions2 := PlanFixes(allIssues2, "fixer-01", now, "")
+	actions2 := PlanFixes(portfake.IO(), allIssues2, "fixer-01", now, "")
 	assert.Empty(t, actions2, "second PlanFixes run must find nothing left to fix")
 
 	applyFixActions(t, fixerLogPath, actions2)
-	items, err := ops.LoadFromDirValidated(filepath.Join(issuesDir, "ops"))
+	items, err := ops.LoadFromDirValidated(portfake.IO(), filepath.Join(issuesDir, "ops"))
 	require.NoError(t, err)
 	assert.Len(t, items.Items, 4, "no-op second apply must not append anything")
 }
@@ -367,17 +368,17 @@ func TestPlanFixes_ReleasesClaimWithMissingWorktree(t *testing.T) {
 
 	now := time.Now()
 	claimedAt := now.Add(-1 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "missing-wt-01", Timestamp: claimedAt, WorkerID: "fixer-01",
 			Payload: ops.Payload{Title: "Missing worktree task", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "missing-wt-01", Timestamp: claimedAt, WorkerID: "fixer-01",
 			Payload: ops.Payload{TTL: 240}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, repoDir)
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, repoDir)
 	require.Len(t, actions, 1)
 	assert.Equal(t, "missing-wt-01", actions[0].IssueID)
 	assert.Equal(t, ops.StatusOpen, actions[0].Ops[0].Payload.To)
@@ -392,17 +393,17 @@ func TestPlanFixes_LiveWorktreeIsNotFlagged(t *testing.T) {
 
 	now := time.Now()
 	claimedAt := now.Add(-1 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "live-wt-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Live worktree task", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "live-wt-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{TTL: 240}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, repoDir)
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, repoDir)
 	assert.Empty(t, actions, "a claim with a live registered worktree branch must not be flagged")
 }
 
@@ -416,17 +417,17 @@ func TestPlanFixes_LiveFixBranchForBugIsNotFlagged_REQ_TOPTIER_S4_PRFIX(t *testi
 
 	now := time.Now()
 	claimedAt := now.Add(-1 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "live-bug-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Live bug worktree", NodeType: "bug"}},
 		{Type: ops.OpClaim, TargetID: "live-bug-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{TTL: 240}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, repoDir)
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, repoDir)
 	assert.Empty(t, actions, "a bug claim with a live fix/ worktree branch must not be flagged as missing")
 }
 
@@ -440,17 +441,17 @@ func TestPlanFixes_LiveFeatBranchForFeatureIsNotFlagged_REQ_TOPTIER_S4_PRFIX(t *
 
 	now := time.Now()
 	claimedAt := now.Add(-1 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "live-feature-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Live feature worktree", NodeType: "feature"}},
 		{Type: ops.OpClaim, TargetID: "live-feature-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{TTL: 240}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, repoDir)
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, repoDir)
 	assert.Empty(t, actions, "a feature claim with a live feat/ worktree branch must not be flagged as missing")
 }
 
@@ -464,17 +465,17 @@ func TestPlanFixes_GitFailure_SkipsMissingWorktreeCheckEntirely(t *testing.T) {
 
 	now := time.Now()
 	claimedAt := now.Add(-1 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "active-claim-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Active claim", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "active-claim-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{TTL: 240}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, notAGitRepo)
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, notAGitRepo)
 	assert.Empty(t, actions, "a git failure while checking worktree liveness must not be treated as 'every claim's worktree is gone'")
 }
 
@@ -488,17 +489,17 @@ func TestPlanFixes_MissingWorktreeSkipsOtherWorkersClaims(t *testing.T) {
 
 	now := time.Now()
 	claimedAt := now.Add(-1 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 		{Type: ops.OpCreate, TargetID: "other-worker-claim-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Other worker's claim", NodeType: "task"}},
 		{Type: ops.OpClaim, TargetID: "other-worker-claim-01", Timestamp: claimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{TTL: 240}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, repoDir)
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, repoDir)
 	assert.Empty(t, actions, "missing-worktree remediation must not touch another worker's claim")
 }
 
@@ -513,7 +514,7 @@ func TestDoctorFix_REQ_TOPTIER_S4_T2(t *testing.T) {
 	now := time.Now()
 	expiredClaimedAt := now.Add(-2 * time.Hour).Unix()
 	missingWTClaimedAt := now.Add(-1 * time.Minute).Unix()
-	require.NoError(t, ops.AppendOps(logPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), logPath, []ops.Op{
 
 		{Type: ops.OpCreate, TargetID: "req-expired-01", Timestamp: expiredClaimedAt, WorkerID: "worker-01",
 			Payload: ops.Payload{Title: "Expired claim", NodeType: "task"}},
@@ -523,22 +524,22 @@ func TestDoctorFix_REQ_TOPTIER_S4_T2(t *testing.T) {
 			Payload: ops.Payload{Title: "Missing worktree", NodeType: "task"}},
 	}))
 
-	require.NoError(t, ops.AppendOps(fixerLogPath, []ops.Op{
+	require.NoError(t, ops.AppendOps(portfake.IO(), fixerLogPath, []ops.Op{
 		{Type: ops.OpClaim, TargetID: "req-missing-wt-01", Timestamp: missingWTClaimedAt, WorkerID: "fixer-01",
 			Payload: ops.Payload{TTL: 240}},
 	}))
 
-	_, allIssues, err := LoadState(issuesDir, stateDir)
+	_, allIssues, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 
-	actions := PlanFixes(allIssues, "fixer-01", now, repoDir)
+	actions := PlanFixes(portfake.IO(), allIssues, "fixer-01", now, repoDir)
 	require.Len(t, actions, 2)
 	applyFixActions(t, fixerLogPath, actions)
 
-	index, allIssues2, err := LoadState(issuesDir, stateDir)
+	index, allIssues2, err := LoadState(portfake.IO(), issuesDir, stateDir)
 	require.NoError(t, err)
 	assert.Equal(t, ops.StatusOpen, index["req-expired-01"].Status)
 	assert.Equal(t, ops.StatusOpen, index["req-missing-wt-01"].Status)
 
-	assert.Empty(t, PlanFixes(allIssues2, "fixer-01", now, repoDir))
+	assert.Empty(t, PlanFixes(portfake.IO(), allIssues2, "fixer-01", now, repoDir))
 }

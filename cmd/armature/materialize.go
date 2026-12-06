@@ -18,7 +18,7 @@ func newMaterializeCmd() *cobra.Command {
 		Short: "Replay op logs and update materialized state files",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			appCtx := currentCtx(cmd)
-			loaded, err := ops.LoadFromDirValidated(filepath.Join(appCtx.IssuesDir, "ops"))
+			loaded, err := ops.LoadFromDirValidated(armIO(), filepath.Join(appCtx.IssuesDir, "ops"))
 			if err != nil {
 				return fmt.Errorf("read ops: %w", err)
 			}
@@ -28,6 +28,7 @@ func newMaterializeCmd() *cobra.Command {
 
 			if excludeWorker != "" {
 				_, result, err := materialize.Run("", allOps, nil, materialize.Options{
+					Ports:           armIO(),
 					ExcludeWorkerID: excludeWorker,
 				})
 				if err != nil {
@@ -43,6 +44,7 @@ func newMaterializeCmd() *cobra.Command {
 			}
 
 			_, result, err := materialize.Run(appCtx.StateDir, allOps, offsets, materialize.Options{
+				Ports:           armIO(),
 				WriteStateFiles: true,
 				OpsWorktree:     appCtx.WorktreePath,
 			})

@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/dag"
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/ports"
 	"github.com/scullxbones/armature/internal/ready"
 	"github.com/scullxbones/armature/internal/redact"
 	"github.com/scullxbones/armature/internal/worktree"
@@ -61,12 +61,12 @@ func (r Report) HasWarnings() bool {
 
 var issueIDPattern = regexp.MustCompile(`\b([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+)\b`)
 
-func runChecks(index materialize.Index, allIssues map[string]*materialize.Issue, repoPath string, now time.Time) Report {
+func runChecks(pio ports.IO, index materialize.Index, allIssues map[string]*materialize.Issue, repoPath string, now time.Time) Report {
 	configPath := ""
 	if repoPath != "" {
 		configPath = filepath.Join(repoPath, ".armature", "config.json")
 	}
-	return Report{Checks: indexedChecks(index, allIssues, nil, repoPath, now, nil, nil, configPath)}
+	return Report{Checks: indexedChecks(pio, index, allIssues, nil, repoPath, now, nil, nil, configPath)}
 }
 
 func liveCheckIDs() []string {
@@ -79,8 +79,8 @@ func LiveCheckIDs() []string {
 	return out
 }
 
-func Run(issuesDir string, stateDir string, repoPath string, worktreePath string, verbose bool, now time.Time) (Report, error) {
-	loaded, err := loadMaterializedState(issuesDir, stateDir)
+func Run(pio ports.IO, issuesDir string, stateDir string, repoPath string, worktreePath string, verbose bool, now time.Time) (Report, error) {
+	loaded, err := loadMaterializedState(pio, issuesDir, stateDir)
 	if err != nil {
 		return Report{}, err
 	}
@@ -105,17 +105,17 @@ func Run(issuesDir string, stateDir string, repoPath string, worktreePath string
 		verboseD3Context = make(map[string][]opLocation)
 	}
 
-	checks := indexedChecks(index, allIssues, opsTargetIDs, repoPath, now, verboseD3Context,
+	checks := indexedChecks(pio, index, allIssues, opsTargetIDs, repoPath, now, verboseD3Context,
 		[]Finding{checkD7WorkerIDMismatches(filterMismatchWarnings(warnings))},
 		filepath.Join(issuesDir, "config.json"))
-	checks = append(checks, checkD11OpsRemote(worktreePath, filepath.Join(issuesDir, "config.json"), now))
-	checks = append(checks, checkD12OpsWorktreeLag(worktreePath))
+	checks = append(checks, checkD11OpsRemote(pio, worktreePath, filepath.Join(issuesDir, "config.json"), now))
+	checks = append(checks, checkD12OpsWorktreeLag(pio, worktreePath))
 	checks = append(checks, checkD13MergedWithoutDeliveryMatch(allIssues))
 	checks = append(checks, checkD14DoneUnderMerged(index))
 	return Report{Checks: checks}, nil
 }
 
-func indexedChecks(
+func indexedChecks(pio ports.IO,
 	index materialize.Index,
 	allIssues map[string]*materialize.Issue,
 	opsTargetIDs []string,
@@ -126,7 +126,7 @@ func indexedChecks(
 	configPath string,
 ) []Finding {
 	checks := []Finding{
-		checkD1GitDivergence(repoPath, index),
+		checkD1GitDivergence(pio, repoPath, index),
 		checkD2StaleClaims(allIssues, now),
 		checkD3OrphanedOpsFromListWithContext(index, opsTargetIDs, d3ctx),
 		checkD4BrokenParentRefs(index),
@@ -136,7 +136,7 @@ func indexedChecks(
 	checks = append(checks, afterD6...)
 	return append(checks,
 		checkD8ScopeViolations(index, allIssues, repoPath, now),
-		checkD9UnrecognizedWorktrees(repoPath, allIssues, now),
+		checkD9UnrecognizedWorktrees(pio, repoPath, allIssues, now),
 		checkD10ConfigHealth(configPath),
 	)
 }
@@ -149,23 +149,23 @@ type materializedState struct {
 	allOps   []ops.Op
 }
 
-func loadMaterializedState(issuesDir, stateDir string) (materializedState, error) {
+func loadMaterializedState(pio ports.IO, issuesDir, stateDir string) (materializedState, error) {
 	opsDir := filepath.Join(issuesDir, "ops")
-	loaded, err := ops.LoadFromDirValidated(opsDir)
+	loaded, err := ops.LoadFromDirValidated(pio, opsDir)
 	if err != nil {
 		return materializedState{}, fmt.Errorf("read ops: %w", err)
 	}
 	opItems := loaded.Items
 	warnings := loaded.Warnings
 	allOps := ops.ExtractOps(opItems)
-	if _, _, err := materialize.Run(stateDir, allOps, nil, materialize.Options{WriteStateFiles: true}); err != nil {
+	if _, _, err := materialize.Run(stateDir, allOps, nil, materialize.Options{WriteStateFiles: true, Ports: pio}); err != nil {
 		return materializedState{}, fmt.Errorf("materialize: %w", err)
 	}
-	index, err := materialize.LoadIndex(filepath.Join(stateDir, "index.json"))
+	index, err := materialize.LoadIndex(pio, filepath.Join(stateDir, "index.json"))
 	if err != nil {
 		return materializedState{}, fmt.Errorf("load index: %w", err)
 	}
-	allIssues, err := loadAllIssues(stateDir, index)
+	allIssues, err := loadAllIssues(pio, stateDir, index)
 	if err != nil {
 		return materializedState{}, fmt.Errorf("load issues: %w", err)
 	}
@@ -178,11 +178,11 @@ func loadMaterializedState(issuesDir, stateDir string) (materializedState, error
 	}, nil
 }
 
-func loadAllIssues(stateDir string, index materialize.Index) (map[string]*materialize.Issue, error) {
+func loadAllIssues(pio ports.IO, stateDir string, index materialize.Index) (map[string]*materialize.Issue, error) {
 	result := make(map[string]*materialize.Issue, len(index))
 	for id := range index {
 		path := filepath.Join(stateDir, "issues", id+".json")
-		issue, err := materialize.LoadIssue(path)
+		issue, err := materialize.LoadIssue(pio, path)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
@@ -195,8 +195,8 @@ func loadAllIssues(stateDir string, index materialize.Index) (map[string]*materi
 	return result, nil
 }
 
-func checkD1GitDivergence(repoPath string, index materialize.Index) Finding {
-	out, err := adapters.GitLog(repoPath, "--oneline", "--no-merges", "--pretty=%s")
+func checkD1GitDivergence(pio ports.IO, repoPath string, index materialize.Index) Finding {
+	out, err := pio.Exec.GitLog(repoPath, "--oneline", "--no-merges", "--pretty=%s")
 	if err != nil {
 		return d1SkipGitLogUnavailable()
 	}
@@ -549,11 +549,11 @@ func worktreeFacts(issues map[string]*materialize.Issue, now time.Time) map[stri
 	return out
 }
 
-func checkD9UnrecognizedWorktrees(repoPath string, allIssues map[string]*materialize.Issue, now time.Time) Finding {
+func checkD9UnrecognizedWorktrees(pio ports.IO, repoPath string, allIssues map[string]*materialize.Issue, now time.Time) Finding {
 	if repoPath == "" || allIssues == nil {
 		return Finding{Check: "D9", Severity: SeverityOK, Message: "No unrecognized managed worktrees"}
 	}
-	worktrees, err := worktree.ListManaged(repoPath)
+	worktrees, err := worktree.ListManaged(pio, repoPath)
 	if err != nil {
 		return Finding{Check: "D9", Severity: SeverityOK, Message: "No unrecognized managed worktrees"}
 	}
@@ -573,7 +573,7 @@ func evaluateD9UnrecognizedWorktrees(unrecognized []string) Finding {
 	return f
 }
 
-func checkD12OpsWorktreeLag(worktreePath string) Finding {
+func checkD12OpsWorktreeLag(pio ports.IO, worktreePath string) Finding {
 	skip := Finding{Check: "D12", Severity: SeverityOK, Message: "Ops worktree lag not checked"}
 	if strings.TrimSpace(worktreePath) == "" {
 		return skip
@@ -582,7 +582,7 @@ func checkD12OpsWorktreeLag(worktreePath string) Finding {
 	if err != nil || !info.IsDir() {
 		return skip
 	}
-	gc := adapters.New(worktreePath)
+	gc := pio.Git.Open(worktreePath)
 	fetchErr := gc.FetchTrackingRefWithoutMovingHEAD("_armature")
 	behind, err := gc.RevListCount("HEAD..origin/_armature")
 	if err != nil {

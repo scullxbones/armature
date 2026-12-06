@@ -158,7 +158,7 @@ func TestReadyExpiredClaimsInEnvelopeNotStderr_REQ_AOC_S2_T1(t *testing.T) {
 	opsDir := filepath.Join(repo, ".armature", "ops")
 	logPath := filepath.Join(opsDir, "expired-worker.log")
 	staleClaimTime := time.Now().Unix() - 7200
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpClaim, TargetID: "task-01", Timestamp: staleClaimTime,
 		WorkerID: "expired-worker", Payload: ops.Payload{TTL: 1},
 	}))

@@ -5,12 +5,12 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
-type claudeAdapter struct{}
+type claudeAdapter struct{ fs ports.FS }
 
-func newClaudeAdapter() *claudeAdapter { return &claudeAdapter{} }
+func newClaudeAdapter(pio ports.IO) *claudeAdapter { return &claudeAdapter{fs: pio.FS} }
 
 func removeArmatureHooks(hooksArray []any) []any {
 	var filtered []any
@@ -82,7 +82,7 @@ func (a *claudeAdapter) WriteConfig(workdir string) error {
 
 	settingsPath := filepath.Join(dir, "settings.json")
 	cfg := map[string]any{}
-	if existing, err := adapters.ReadFile(settingsPath); err == nil {
+	if existing, err := a.fs.ReadFile(settingsPath); err == nil {
 		parsed := map[string]any{}
 		if err := json.Unmarshal(existing, &parsed); err == nil {
 			cfg = parsed

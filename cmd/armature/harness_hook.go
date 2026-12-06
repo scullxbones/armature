@@ -73,7 +73,7 @@ func isKnownWorktreeGitDir(repoPath, candidateGitDir string) bool {
 		}
 	}
 
-	paths, err := worktree.RegisteredPaths(repoPath)
+	paths, err := worktree.RegisteredPaths(armIO(), repoPath)
 	if err != nil {
 		return false
 	}
@@ -173,7 +173,7 @@ func tryEmitHeartbeatAt(repoPath, issuesDir, worktreePath, issueID string, event
 		return
 	}
 
-	workerID, err := worker.GetWorkerID(repoPath)
+	workerID, err := worker.GetWorkerID(armIO(), repoPath)
 	if err != nil {
 		return
 	}
@@ -207,7 +207,7 @@ func tryEmitHeartbeatAt(repoPath, issuesDir, worktreePath, issueID string, event
 		gc = gitWith(env, worktreePath)
 	}
 
-	if err := ops.AppendAndCommit(logPath, worktreePath, heartbeatOp, gc); err != nil {
+	if err := ops.AppendAndCommit(armIO(), logPath, worktreePath, heartbeatOp, gc); err != nil {
 		fmt.Fprintf(errOut, "warning: failed to emit heartbeat op for %s: %v\n", issueID, err)
 		return
 	}
@@ -240,7 +240,7 @@ func newHarnessHookCmd() *cobra.Command {
 				return failOpenPassThrough(cmd.ErrOrStderr(), gitDir, fmt.Sprintf("failed to read hook input: %v", err), "stdin read failed")
 			}
 
-			adapter, err := harnesshook.NewAdapterForPlatform(envLookup(env, "ARMATURE_HOOK_PLATFORM"))
+			adapter, err := harnesshook.NewAdapterForPlatform(armIO(), envLookup(env, "ARMATURE_HOOK_PLATFORM"))
 			if err != nil {
 				return failOpenPassThrough(cmd.ErrOrStderr(), gitDir, fmt.Sprintf("failed to select hook adapter: %v", err), "adapter selection failed")
 			}
@@ -283,7 +283,7 @@ func newHarnessHookCmd() *cobra.Command {
 				return nil
 			}
 
-			store := snapshot.NewStore(filepath.Join(appCtx.IssuesDir, "ops"), appCtx.StateDir).
+			store := snapshot.NewStore(armIO(), filepath.Join(appCtx.IssuesDir, "ops"), appCtx.StateDir).
 				WithOpsWorktree(appCtx.WorktreePath)
 			snap, err := store.Load(cmd.Context())
 			if err != nil {
@@ -299,7 +299,7 @@ func newHarnessHookCmd() *cobra.Command {
 
 			tryEmitHeartbeatAt(appCtx.RepoPath, appCtx.IssuesDir, appCtx.WorktreePath, resolvedBinding.IssueID, event.Kind, env, tempDirFrom(cmd), cmd.ErrOrStderr())
 
-			hook := harnesshook.NewHook(newIssuePolicyLoader(
+			hook := harnesshook.NewHook(armIO(), newIssuePolicyLoader(
 				appCtx.StateDir,
 				filepath.Join(appCtx.IssuesDir, "sources"),
 			))
@@ -323,7 +323,7 @@ func newHarnessHookCmd() *cobra.Command {
 				string(event.Kind), event.Tool, string(result.Decision.Action), blockReason)
 
 			if shouldCaptureShellPostToolUseEvidence(event, adapter.Capabilities(), resolvedBinding.IssueID) {
-				_ = harnesshook.AppendActivity( //nolint:errcheck
+				_ = harnesshook.AppendActivity(armIO(), //nolint:errcheck
 					logGitDir, event.Command, event.ExitCode, event.ExitCodeKnown, event.Output)
 			}
 
