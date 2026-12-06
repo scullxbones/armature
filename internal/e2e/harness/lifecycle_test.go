@@ -179,29 +179,32 @@ func buildArmBinary(t *testing.T) string {
 	t.Helper()
 
 	armBinary.once.Do(func() {
+		if bin := os.Getenv("ARM_BIN"); bin != "" {
+			armBinary.path = bin
+			return
+		}
+
 		cmd := exec.CommandContext(context.Background(), "git", "rev-parse", "--show-toplevel")
 		rootOutput, err := cmd.Output()
 		if err != nil {
 			armBinary.err = fmt.Errorf("failed to find repo root: %w", err)
 			return
 		}
-
 		repoRoot := strings.TrimSpace(string(rootOutput))
-		binPath := filepath.Join(repoRoot, "bin", "arm")
 
-		buildCmd := exec.CommandContext(context.Background(), "make", "-C", repoRoot, "build")
+		wrapperDir, err := os.MkdirTemp("", "arm-e2e-bin-")
+		if err != nil {
+			armBinary.err = fmt.Errorf("mkdir arm bin: %w", err)
+			return
+		}
+		binPath := filepath.Join(wrapperDir, "arm")
+		buildCmd := exec.CommandContext(context.Background(), "go", "build", "-buildvcs=false", "-o", binPath, "./cmd/armature")
 		buildCmd.Dir = repoRoot
 		buildOut, err := buildCmd.CombinedOutput()
 		if err != nil {
 			armBinary.err = fmt.Errorf("failed to build arm binary: %s: %w", buildOut, err)
 			return
 		}
-
-		if _, statErr := os.Stat(binPath); statErr != nil {
-			armBinary.err = fmt.Errorf("built arm binary not found at %s: %w", binPath, statErr)
-			return
-		}
-
 		armBinary.path = binPath
 	})
 

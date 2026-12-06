@@ -5,6 +5,7 @@ package harness
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,6 +71,41 @@ func (h *Harness) RunArm(args ...string) (string, error) {
 
 func (h *Harness) RunArmIn(path string, args ...string) (string, error) {
 	return runCmd(h.t, path, h.ArmBinPath, args...)
+}
+
+// RunResult is one arm invocation as a user sees it: separate streams and the exit code.
+type RunResult struct {
+	Stdout   string
+	Stderr   string
+	ExitCode int
+}
+
+// Combined is stdout followed by stderr, for assertions that accept either stream.
+func (r RunResult) Combined() string {
+	return r.Stdout + r.Stderr
+}
+
+// ExecIn runs the built arm binary in dir and keeps stdout, stderr, and the exit code apart.
+func (h *Harness) ExecIn(dir string, args ...string) RunResult {
+	h.t.Helper()
+	cmd := exec.CommandContext(context.Background(), h.ArmBinPath, args...) //nolint:gosec // G204: binary path is the test-built arm
+	cmd.Dir = dir
+	cmd.Env = stripInheritedARMLogSlot()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	code := 0
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			code = exitErr.ExitCode()
+		} else {
+			code = -1
+			stderr.WriteString(err.Error())
+		}
+	}
+	return RunResult{Stdout: stdout.String(), Stderr: stderr.String(), ExitCode: code}
 }
 
 func (h *Harness) GetWorkerDir(name string) string {
