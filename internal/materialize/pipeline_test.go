@@ -15,11 +15,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func materializeAndReturn(stateDir string, allOps []ops.Op, byteOffsets map[string]int64) (*State, Result, error) {
+func materializeAndReturn(stateDir string, allOps []ops.Op, byteOffsets map[string]int64) (*State, result, error) {
 	return Run(stateDir, allOps, byteOffsets, Options{WriteStateFiles: true})
 }
 
-func materializeExcludeWorker(allOps []ops.Op, excludeWorkerID string) (*State, Result, error) {
+func materializeExcludeWorker(allOps []ops.Op, excludeWorkerID string) (*State, result, error) {
 	return Run("", allOps, nil, Options{ExcludeWorkerID: excludeWorkerID})
 }
 
@@ -55,7 +55,7 @@ func TestMaterialize_IncrementalReplayNormalizesLoadedIssues(t *testing.T) {
 		"context_files": ["docs/design.md", ""]
 	}`)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "task-01.json"), legacyIssue, 0644))
-	require.NoError(t, writeCheckpoint(filepath.Join(stateDir, "checkpoint.json"), Checkpoint{
+	require.NoError(t, writeCheckpoint(filepath.Join(stateDir, "checkpoint.json"), checkpoint{
 		ByteOffsets: map[string]int64{"worker-1.log": 123},
 	}))
 
@@ -692,7 +692,7 @@ func TestIncremental_ReplayRepairsStaleIssueState(t *testing.T) {
 	require.NoError(t, WriteIssue(issuesDir, staleIssue))
 
 	checkpointPath := filepath.Join(stateDir, "checkpoint.json")
-	require.NoError(t, writeCheckpoint(checkpointPath, Checkpoint{
+	require.NoError(t, writeCheckpoint(checkpointPath, checkpoint{
 		ByteOffsets: map[string]int64{"worker-a.log": 128},
 	}))
 
@@ -895,7 +895,7 @@ func TestRun_UnhandledOpsPopulateResultWarnings_REQ_NOCOMMENTS(t *testing.T) {
 
 	_, result, runErr := Run(stateDir, allOps, nil, Options{WriteStateFiles: true})
 	require.NoError(t, runErr, "Run should not error")
-	assert.Equal(t, 1, len(result.UnhandledOps), "unhandled op should be captured in Result")
+	assert.Equal(t, 1, len(result.UnhandledOps), "unhandled op should be captured in result")
 	assert.Equal(t, "unknown_emit_test_type", result.UnhandledOps[0].Type)
 	require.Equal(t, formatUnhandledOpsWarnings(result.UnhandledOps), result.Warnings)
 }

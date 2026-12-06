@@ -13,7 +13,7 @@ func TestCheckpointRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "checkpoint.json")
 
-	cp := Checkpoint{
+	cp := checkpoint{
 		LastCommitSHA: "abc123",
 		ByteOffsets:   map[string]int64{"worker-a1.log": 1024, "worker-b2.log": 512},
 	}
