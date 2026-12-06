@@ -903,5 +903,5 @@ All platforms share the same fail-open posture, pass-through conditions, and vio
 
 - [Commands Reference](commands.md#harness-hook) — `arm harness-hook` command documentation
 - [Configuration Reference](configuration.md#hooks) — Hook configuration in `.armature/config.json`
-- [Harness Hooks Guardrail Refactor Design](docs/superpowers/specs/2026-05-26-harness-hooks-guardrail-refactor-design.md) — Technical design details
-- [Sensitive Environments and Execution Evidence Disclosure](docs/sensitive-environments.md) — Pass-through conditions, capture configuration, teardown ordering
+- [Harness Hooks Guardrail Refactor Design](superpowers/specs/2026-05-26-harness-hooks-guardrail-refactor-design.md) — Technical design details
+- [Sensitive Environments and Execution Evidence Disclosure](sensitive-environments.md) — Pass-through conditions, capture configuration, teardown ordering

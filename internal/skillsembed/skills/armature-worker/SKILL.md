@@ -144,12 +144,8 @@ different roles:
   remediation cycle. It is sufficient to keep iterating. Workers **MUST NOT**
   run the full gate on intermediate remediations — that wastes wall-clock time
   re-running suites the remediation could not have touched.
-  - **When `make check-fast` exists** (LNGHZN-S10-T2), run that. It is
-    deterministic and diff-routed.
-  - **Until that target exists**, iterate with targeted existing commands
-    (`make lint`, `make validate-skills`, `go test` on changed packages). Do
-    not invoke a missing `make check-fast` target and do not substitute
-    `make check`.
+  - Run `make check-fast`. The Makefile defines it. It is deterministic and
+    diff-routed. Do not substitute `make check` for this pass.
 - **Full gate** (`make check`) — the publish gate. It is mandatory at the
   **final task head**: the clean delivery commit that will be reviewed and
   transitioned, immediately before `done`. After a remediation that creates a
@@ -164,9 +160,8 @@ gate at the new HEAD.
 
 ```bash
 go build ./...    # must exit zero; stops transition if compilation fails
-# Fast gate (intermediate only): `make check-fast` if that target exists;
-# otherwise targeted lint / validate-skills / package tests — not `make check`.
-make check          # full/publish gate — at the clean delivery HEAD, before done
+make check-fast    # fast gate — intermediate iteration and remediation only
+make check         # full/publish gate — at the clean delivery HEAD, before done
 ```
 
 If `make check` is unavailable (e.g., the repo has no Makefile), fall back to:
@@ -177,7 +172,7 @@ go run ./cmd/armature --help   # confirms the binary at least compiles
 
 **Completion order (never deviate):**
 1. Run `go build ./...` — fix any compile errors.
-2. Iterate with the fast gate during implementation and remediation (`make check-fast` when that target exists; otherwise targeted existing checks). Do not run the full gate on these intermediate passes.
+2. Iterate with `make check-fast` during implementation and remediation. Do not run the full gate on these intermediate passes.
 3. Stage scoped files and commit with a conventional commit message (`<type>(ISSUE-ID): ...`) — the delivery gate's Clean Tree and Commit Reference checks require this to already be done before you transition. The full gate must run against this clean delivery HEAD, not a dirty pre-commit tree.
 4. Run `make check` (the full gate) once at the commit from step 3. If it fails, fix, commit again, and re-run the full gate at the new HEAD. Do not transition on a failed full gate.
 5. `arm transition ISSUE-ID --to done --outcome "..."` — only after the build, commit, and green full gate above are complete.
