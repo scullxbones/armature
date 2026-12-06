@@ -2,7 +2,6 @@ package portfake
 
 import (
 	"bytes"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -118,16 +117,13 @@ func TestHooksExecute(t *testing.T) {
 	if err := h.Execute("pre", nil, ports.HookInput{}); err != nil {
 		t.Fatal(err)
 	}
-	allow := writeHook(t, `{"allowed":true}`)
-	if err := h.Execute("pre", []string{allow}, ports.HookInput{IssueID: "T1"}); err != nil {
+	if err := h.Execute("pre", shellHook(`{"allowed":true}`), ports.HookInput{IssueID: "T1"}); err != nil {
 		t.Fatal(err)
 	}
-	reject := writeHook(t, `{"allowed":false,"message":"no"}`)
-	if err := h.Execute("pre", []string{reject}, ports.HookInput{}); err == nil {
+	if err := h.Execute("pre", shellHook(`{"allowed":false,"message":"no"}`), ports.HookInput{}); err == nil {
 		t.Fatal("reject")
 	}
-	bad := writeHook(t, `not-json`)
-	if err := h.Execute("pre", []string{bad}, ports.HookInput{}); err == nil {
+	if err := h.Execute("pre", shellHook(`not-json`), ports.HookInput{}); err == nil {
 		t.Fatal("invalid output")
 	}
 	if err := h.Execute("pre", []string{"/nonexistent/hook-bin"}, ports.HookInput{}); err == nil {
@@ -139,12 +135,6 @@ func TestHooksExecute(t *testing.T) {
 	}
 }
 
-func writeHook(t *testing.T, body string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "hook.sh")
-	script := "#!/bin/sh\nprintf '%s\\n' '" + body + "'\n"
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return path
+func shellHook(body string) []string {
+	return []string{"/bin/sh", "-c", "printf '%s\\n' '" + body + "'"}
 }
