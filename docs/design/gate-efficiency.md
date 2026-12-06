@@ -31,12 +31,12 @@ Two gate profiles with distinct roles:
 - **Fast gate** (`make check-fast`): deterministic, diff-routed; used during
   implementation and remediation. Workers MUST NOT run the full gate on
   intermediate remediations.
-- **Publish gate** (`make check`): scope unchanged; mandatory exactly
-  twice per task lifecycle — once at the final task head, once cumulatively at
-  story integration. Its scope is unchanged by this document; ADR 0015
-  (docs/adr/0015-recalibrate-mutation-and-coverage-gates.md) subsequently
-  recalibrated the publish gate's coverage and mutant-coverage thresholds —
-  the gate still runs the same checks, at different numbers.
+- **Publish gate** (`make check`): mandatory exactly twice per task
+  lifecycle — once at the final task head, once cumulatively at story
+  integration. ADR 0015 recalibrated its coverage floors. Mutation inside
+  this gate is the changed-line check (`make mutate`: internal strict, cmd advisory), not a
+  whole-repo gremlins run. Whole-repo measurement is `make mutate-full`
+  and is not part of `make check`.
 
 A green fast gate is sufficient to iterate; only a publish gate confers
 delivery. Constitution I5 is preserved: the publish gate still decides.

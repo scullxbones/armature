@@ -1,4 +1,4 @@
-.PHONY: test test-ci test-skill-transcript test-e2eharness coverage coverage-check test-coverage-check test-pr-coverage-quote-check test-select-coverage-check-artifact-id test-wait-coverage-check-artifact test-quote-verdict-gates-check-core lint adr-principles clean mutate check check-job check-git-floor print-check-jobs print-govulncheck-version print-tool-versions install-golangci-lint-release install-gremlins-release install-rg-release install-syft-release test-install-verified-release test-install-windows-make test-fetch-alpine-git-apks install-check-tools test-check-jobs check-fast test-check-fast help skill dist-skills install build validate-skills validate-doc-examples validate-graph deploy-skills trace-report skill-lint census-drift-check test-census-drift-check git-test-hermetic-check test-git-test-hermetic-check git-test-exec-check test-git-test-exec-check embed-examples crosscompile context-report test-summarize-test-json commit-subjects-check mock-ban-check test-mock-ban source-manifest-decode-check test-source-manifest-decode surface-budget-check surface-budget-ratchet test-surface-budget-check container-run
+.PHONY: test test-ci test-skill-transcript test-e2eharness coverage coverage-check test-coverage-check test-pr-coverage-quote-check test-select-coverage-check-artifact-id test-wait-coverage-check-artifact test-quote-verdict-gates-check-core lint adr-principles clean mutate check check-job check-git-floor print-check-jobs print-govulncheck-version print-tool-versions install-golangci-lint-release install-gremlins-release install-rg-release install-syft-release test-install-verified-release test-install-windows-make test-fetch-alpine-git-apks install-check-tools test-check-jobs check-fast test-check-fast help skill dist-skills install build validate-skills validate-doc-examples validate-graph deploy-skills trace-report skill-lint census-drift-check test-census-drift-check git-test-hermetic-check test-git-test-hermetic-check git-test-exec-check test-git-test-exec-check embed-examples crosscompile context-report test-summarize-test-json test-mutate-guard test-mutate-scope mutate-full commit-subjects-check mock-ban-check test-mock-ban source-manifest-decode-check test-source-manifest-decode surface-budget-check surface-budget-ratchet test-surface-budget-check container-run
 
 GO ?= go
 PYTHON ?= python3
@@ -40,7 +40,8 @@ help:
 	@echo "  make test-quote-verdict-gates-check-core - Test that a body edit reruns required check-core without recomputing coverage"
 	@echo "  make lint                - Run golangci-lint and ADR doc lint"
 	@echo "  make container-run       - Run a manifest-keyed image (KEY=... ARGS='run flags' CMD='...')"
-	@echo "  make mutate              - Run mutation testing on core packages"
+	@echo "  make mutate              - Mutate added internal/ lines (strict) and cmd/ lines (advisory, 600s cap)"
+	@echo "  make mutate-full         - Manual whole-repo mutation baseline (not part of make check or CI)"
 	@echo "  make embed-examples      - Check that embedded skill examples match current CLI output (fails if drift detected)"
 	@echo "  make validate-skills     - Validate embedded and .agents/skills plus canonical CLI documentation"
 	@echo "  make validate-doc-examples - Validate JSON examples in docs/skills against schemas"
@@ -81,13 +82,13 @@ DEST ?=
 
 CHECK_JOBS := check-static check-core mutate
 
-CHECK_JOB_check-static := test-check-jobs test-install-verified-release test-install-windows-make test-fetch-alpine-git-apks lint crosscompile test-census-drift-check test-coverage-check test-pr-coverage-quote-check test-select-coverage-check-artifact-id test-wait-coverage-check-artifact test-quote-verdict-gates-check-core test-git-test-hermetic-check test-git-test-exec-check test-summarize-test-json test-mock-ban test-source-manifest-decode test-surface-budget-check
+CHECK_JOB_check-static := test-check-jobs test-install-verified-release test-install-windows-make test-fetch-alpine-git-apks lint crosscompile test-census-drift-check test-coverage-check test-pr-coverage-quote-check test-select-coverage-check-artifact-id test-wait-coverage-check-artifact test-quote-verdict-gates-check-core test-git-test-hermetic-check test-git-test-exec-check test-summarize-test-json test-mutate-guard test-mock-ban test-source-manifest-decode test-surface-budget-check
 CHECK_TOOLS_check-static := golangci-lint
 
 CHECK_JOB_check-core := coverage-check validate-skills validate-doc-examples census-drift-check git-test-hermetic-check git-test-exec-check surface-budget-check
 CHECK_TOOLS_check-core :=
 
-CHECK_JOB_mutate := mutate
+CHECK_JOB_mutate := test-mutate-scope mutate
 CHECK_TOOLS_mutate := gremlins
 
 check:
@@ -101,12 +102,13 @@ check:
 # Full CHECK_JOBS suite without check-commit-subjects. CI's check-git-2-34 leg
 # uses this under PATH git 2.34.0: pull_request checkouts are merge SHAs whose
 # subjects are unscoped, so bare `make check` dies before S12. Partitioned
-# check-job targets do not need origin/main.
+# check-job targets do not need origin/main. Mutation skips when that base
+# ref was not fetched; the mutate CI job fetches it and does not skip.
 check-git-floor:
 	@set -e; \
 	for j in $(CHECK_JOBS); do \
 		echo "==> make check-job JOB=$$j"; \
-		$(MAKE) check-job JOB=$$j; \
+		ARMATURE_MUTATE_SKIP_WITHOUT_BASE=1 $(MAKE) check-job JOB=$$j; \
 	done
 
 check-job:
@@ -325,29 +327,17 @@ adr-principles:
 	@$(PYTHON) scripts/check_adr_principles.py docs/adr
 
 mutate:
-	@command -v gremlins >/dev/null 2>&1 || { \
-		echo "gremlins not found. Install with:"; \
-		echo "  go install $(GREMLINS_MODULE)@$(GREMLINS_VERSION)"; \
-		echo "Then ensure ~/go/bin is on your PATH."; \
-		exit 1; \
-	}
-	@echo "Running mutation tests on internal..."
-	@mkdir -p mutesting-report
-	@report=mutesting-report/internal.json; \
-	rm -f "$$report"; \
-	gremlins --config .gremlins.yaml --silent unleash --output "$$report" ./internal; status=$$?; \
-	if [ -f "$$report" ]; then \
-		$(PYTHON) scripts/summarize_gremlins_report.py "$$report" internal; \
-	fi; \
-	exit $$status
-	@echo "Running mutation tests on cmd..."
-	@report=mutesting-report/cmd.json; \
-	rm -f "$$report"; \
-	gremlins --config .gremlins.yaml --silent unleash --output "$$report" ./cmd; status=$$?; \
-	if [ -f "$$report" ]; then \
-		$(PYTHON) scripts/summarize_gremlins_report.py "$$report" cmd; \
-	fi; \
-	exit $$status
+	@scripts/mutate-changed.sh .
+
+mutate-full:
+	@scripts/mutate-tree.sh internal ./internal
+	@scripts/mutate-tree.sh cmd ./cmd
+
+test-mutate-guard:
+	@$(PYTHON) -m unittest scripts/test_mutate_guard.py
+
+test-mutate-scope:
+	@scripts/test_mutate_scope.sh
 
 embed-examples: build
 	@$(PYTHON) -m unittest scripts/test_embed_examples.py
