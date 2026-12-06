@@ -24,7 +24,14 @@ func TestSkillLint_REQ_TOPTIER_S1_T1(t *testing.T) {
 	}
 	scriptPath := filepath.Join(projectRoot, "scripts", "skill_lint.py")
 
-	armBin := os.Getenv("ARM_BIN")
+	// TestMain builds arm into a temp directory and puts that directory on PATH.
+	// The mutation coverage run does not have bin/arm: `go test` places
+	// GOROOT/bin ahead of PATH, so the go shim never sees the build and never
+	// copies it. Use the binary this process just built.
+	armBin := fixtures.armBin
+	if armBin == "" {
+		armBin = os.Getenv("ARM_BIN")
+	}
 	if armBin == "" {
 		armBin = filepath.Join(projectRoot, "bin", "arm")
 	}
