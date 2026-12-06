@@ -81,7 +81,7 @@ func ParseGitVersionOutput(out string) (Version, error) {
 	if len(parts) >= 3 {
 		parsed, preRelease, patchErr := parsePatch(parts[2])
 		if patchErr != nil {
-			return Version{}, errors.New("unrecognized git version " + strconv.Quote(rest))
+			return Version{}, patchErr
 		}
 		patch = parsed
 		pre = preRelease

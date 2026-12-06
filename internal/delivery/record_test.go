@@ -187,25 +187,30 @@ func TestValidateRejectsUnreadableBoundWorktreeHEAD_REQ_LNGHZN_S11_T1(t *testing
 func TestClaimedBranchSelectsRecordedBase(t *testing.T) {
 	t.Parallel()
 	repo := gittest.InitRepo(t)
-	base := commitFile(t, repo, "a.txt", "one\n", "init")
+	root := commitFile(t, repo, "a.txt", "one\n", "init")
 	gittest.Git(t, repo, "branch", "-M", "main")
 	gittest.Git(t, repo, "checkout", "-b", "other-parent")
 	gittest.Git(t, repo, "checkout", "-b", "task/rec-cov")
 	tip := commitFile(t, repo, "b.txt", "two\n", "feat(rec-cov): add b")
 	git := gittest.Open(repo)
 	gitDir := filepath.Join(repo, ".git")
-	require.NoError(t, os.WriteFile(filepath.Join(gitDir, deliverygate.ClaimedBranchFileName), []byte("task/rec-cov\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(gitDir, deliverygate.BaseCommitFileName), []byte(base+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(gitDir, deliverygate.ClaimedBranchFileName), []byte("other-parent\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(gitDir, deliverygate.BaseCommitFileName), []byte(tip+"\n"), 0o600))
 	require.NoError(t, git.SetGitConfig(deliverygate.ParentBranchConfigKey("task/rec-cov"), "other-parent"))
+
+	gotBase, err := resolveBase(portfake.IO(), git, repo, tip, "task/rec-cov", "main")
+	require.NoError(t, err)
+	assert.Equal(t, tip, gotBase)
+	assert.NotEqual(t, root, gotBase)
+
+	req := Request{IssueID: "rec-cov", IssueType: "task", WorktreePath: repo, Tip: tip}
+	assert.Equal(t, "other-parent", inferBranch(portfake.IO(), git, req))
+	require.NoError(t, checkProvenance(portfake.IO(), git, req, tip, ""))
+	parent, err := git.ResolveRevision("refs/heads/other-parent")
+	require.NoError(t, err)
+	assert.Equal(t, parent, resolveClaimedBranchTip(portfake.IO(), git, req, "task/rec-cov"))
 
 	snap, err := ComputeFromWorktree(portfake.IO(), git, repo, "rec-cov", "task", "main")
 	require.NoError(t, err)
-	assert.Equal(t, base, snap.Base)
-	assert.Equal(t, tip, snap.Tip)
-	assert.Equal(t, "task/rec-cov", snap.Branch)
-
-	req := Request{IssueID: "rec-cov", IssueType: "task", WorktreePath: repo, Tip: tip}
-	assert.Equal(t, "task/rec-cov", inferBranch(portfake.IO(), git, req))
-	require.NoError(t, checkProvenance(portfake.IO(), git, req, tip, "task/rec-cov"))
-	assert.Equal(t, tip, resolveClaimedBranchTip(portfake.IO(), git, req, ""))
+	assert.Equal(t, "other-parent", snap.Branch)
 }

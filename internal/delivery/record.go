@@ -164,8 +164,11 @@ func ComputeFromWorktree(pio ports.IO, git ports.Git, worktreePath, issueID, iss
 	if err != nil {
 		return snapshot{}, fmt.Errorf("read worktree branch: %w", err)
 	}
-	if rec, ok, recErr := deliverygate.RecordedClaimedBranch(pio, worktreePath); recErr == nil && ok {
-		branch = rec
+	rec, ok, recErr := deliverygate.RecordedClaimedBranch(pio, worktreePath)
+	if recErr == nil {
+		if ok {
+			branch = rec
+		}
 	}
 	base, err := resolveBase(pio, git, worktreePath, tip, branch, integrationBranch)
 	if err != nil {
@@ -187,9 +190,12 @@ func resolveBase(pio ports.IO, git ports.Git, worktreePath, tip, branch, integra
 	if err == nil && parentBranch != "" && parentBranch != "HEAD" {
 		if _, resErr := git.ResolveRevision(parentBranch); resErr == nil {
 			if parentBranch != integrationBranch {
-				if sha, recErr := deliverygate.RecordedBaseCommit(pio, worktreePath); recErr == nil && sha != "" {
-					if ok, ancErr := git.IsAncestor(sha, tip); ancErr == nil && ok {
-						return sha, nil
+				sha, recErr := deliverygate.RecordedBaseCommit(pio, worktreePath)
+				if recErr == nil {
+					if sha != "" {
+						if ancestorOfTip(git, sha, tip) {
+							return sha, nil
+						}
 					}
 				}
 			}
@@ -203,6 +209,14 @@ func resolveBase(pio ports.IO, git ports.Git, worktreePath, tip, branch, integra
 		return "", newRecordError("missing-objects", fmt.Sprintf("merge-base with integration branch %s: %v", integrationBranch, err))
 	}
 	return base, nil
+}
+
+func ancestorOfTip(git ports.Git, sha, tip string) bool {
+	ok, err := git.IsAncestor(sha, tip)
+	if err != nil {
+		return false
+	}
+	return ok
 }
 
 func checkWorktreeHEAD(git ports.Git, worktreePath, tip string) error {
@@ -221,11 +235,19 @@ func checkWorktreeHEAD(git ports.Git, worktreePath, tip string) error {
 
 func inferBranch(pio ports.IO, git ports.Git, req Request) string {
 	if req.WorktreePath != "" {
-		if rec, ok, err := deliverygate.RecordedClaimedBranch(pio, req.WorktreePath); err == nil && ok {
-			return rec
+		rec, ok, err := deliverygate.RecordedClaimedBranch(pio, req.WorktreePath)
+		if err == nil {
+			if ok {
+				return rec
+			}
 		}
-		if b, err := git.CurrentBranch(); err == nil && b != "" && b != "HEAD" {
-			return b
+		b, branchErr := git.CurrentBranch()
+		if branchErr == nil {
+			if b != "" {
+				if b != "HEAD" {
+					return b
+				}
+			}
 		}
 	}
 	return materialize.DeriveBranchName(req.IssueType, req.IssueID)
@@ -235,7 +257,8 @@ func checkProvenance(pio ports.IO, git ports.Git, req Request, tip, branch strin
 	claimedTip := resolveClaimedBranchTip(pio, git, req, branch)
 	claimHEAD := ""
 	if req.WorktreePath != "" {
-		if sha, err := deliverygate.RecordedBaseCommit(pio, req.WorktreePath); err == nil {
+		sha, err := deliverygate.RecordedBaseCommit(pio, req.WorktreePath)
+		if err == nil {
 			claimHEAD = sha
 		}
 	}
@@ -270,8 +293,11 @@ func newRecordError(kind, msg string) error {
 func resolveClaimedBranchTip(pio ports.IO, git ports.Git, req Request, branch string) string {
 	name := branch
 	if req.WorktreePath != "" {
-		if rec, ok, err := deliverygate.RecordedClaimedBranch(pio, req.WorktreePath); err == nil && ok {
-			name = rec
+		rec, ok, err := deliverygate.RecordedClaimedBranch(pio, req.WorktreePath)
+		if err == nil {
+			if ok {
+				name = rec
+			}
 		}
 	}
 	if name == "" {
