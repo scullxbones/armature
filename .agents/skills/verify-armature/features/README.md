@@ -6,7 +6,7 @@ Agent index for driving the `arm` CLI. User-visible paths only. Operating proced
 
 - Source checkout of armature; GNU make + Go available.
 - `make build` has produced `<source>/bin/arm`.
-- `--repo` is an isolated temp git repo created by `../scripts/arm-verify.sh launch` (`/tmp/arm-verify-target.*`), never the source checkout.
+- `--repo` is an isolated temp git repo created by `.agents/skills/verify-armature/scripts/arm-verify.sh launch` (`/tmp/arm-verify-target.*`), never the source checkout.
 - `ARM_LOG_SLOT` unset unless the case is parallel writers on one clone.
 - Commands use `--format agent --non-interactive`. `arm show` accepts `--format json` or `agent` (same `{count, issues, help}` envelope). `arm worker-init` prints a human `Worker ID:` line. `arm sources add` prints a human `added source` line.
 - Do not pass `bootstrap --global`. Do not start `arm tui` / `arm dag summary` unless the case is the TUI itself.
@@ -14,7 +14,7 @@ Agent index for driving the `arm` CLI. User-visible paths only. Operating proced
 ## Driving conventions
 
 1. Prefer `make test-e2eharness` in the **source** tree for the composed lifecycle (claim race, coordinator recovery, happy-path merge). It already uses temp origins/clones.
-2. Prefer `../scripts/arm-verify.sh drive <feature>` for a single mapped path against the isolated repo from `launch`.
+2. Prefer `.agents/skills/verify-armature/scripts/arm-verify.sh drive <feature>` for a single mapped path against the isolated repo from `launch`.
 3. Stable handles: issue ids you pass (`TASK-VERIFY-CREATE`), worker UUID from `git -C "$TARGET" config --get armature.worker-id` (worktree-scoped; unset with `git -C "$TARGET" config --worktree --unset`), ops file `.armature/ops/<worker-uuid>.log`, worktree `.worktrees/<issue-id>`.
 4. Every drive: capture the mutating command, then a second read (`list` / `show --format json` / `log --json` / git worktree / `.armature` files).
 
