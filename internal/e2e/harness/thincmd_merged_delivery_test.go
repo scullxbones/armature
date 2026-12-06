@@ -27,15 +27,23 @@ func TestMergedRejectsMissingOpenAndViolations_REQ_THINCMD(t *testing.T) {
 	requireText(t, open, `status "open"`)
 	requireText(t, open, "arm merged requires status=done")
 
+	base := gitHead(t, h.WorkDir)
 	wt := claimWorktree(t, h, "THIN-MERGE")
 	requireOK(t, armHuman(h, wt, "transition", "--issue", "THIN-MERGE", "--to", "in-progress"))
 	require.NoError(t, os.WriteFile(filepath.Join(wt, "merge.go"), []byte("package merge\n"), 0o600))
 	gitOK(t, wt, "add", "merge.go")
 	gitOK(t, wt, "commit", "-m", "feat: merge")
+	tip := gitHead(t, wt)
+	feature := gitBranch(t, wt)
 	done := armHuman(h, wt, "transition", "--issue", "THIN-MERGE", "--to", "done",
-		"--force", "--skip-delivery-gate", "--outcome", "scenario completed for the black-box proof")
+		"--force", "--skip-delivery-gate", "--branch", feature, "--outcome", "scenario completed for the black-box proof")
 	requireOK(t, done)
 	require.Equal(t, "done", showField(t, h, h.WorkDir, "THIN-MERGE", "status"))
+	recordAssessment(t, h, wt, "THIN-MERGE", base, tip, "merge.go")
+	mainBranch := gitBranch(t, h.WorkDir)
+	gitOK(t, h.WorkDir, "checkout", mainBranch)
+	gitOK(t, h.WorkDir, "-c", "core.hooksPath=/dev/null", "merge", "--no-ff", feature, "-m", "Merge "+feature)
+	gitOK(t, h.WorkDir, "push", "-u", "origin", mainBranch)
 
 	gitDir := strings.TrimSpace(gitOK(t, wt, "rev-parse", "--absolute-git-dir"))
 	require.NoError(t, os.WriteFile(filepath.Join(gitDir, "armature-hook.log"), []byte("t violation: planted\n"), 0o600))
@@ -45,7 +53,9 @@ func TestMergedRejectsMissingOpenAndViolations_REQ_THINCMD(t *testing.T) {
 	requireText(t, blocked, "--force")
 
 	forced := armHuman(h, h.WorkDir, "merged", "--issue", "THIN-MERGE", "--force")
+	requireOK(t, forced)
 	require.NotContains(t, forced.Combined(), "hook log contains violations")
+	require.Equal(t, "merged", showField(t, h, h.WorkDir, "THIN-MERGE", "status"))
 }
 
 func TestMergedPromotesDoneLeaf_REQ_THINCMD(t *testing.T) {

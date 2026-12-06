@@ -34,8 +34,9 @@ func TestDoctorStrictPromotesWarnings_REQ_THINCMD(t *testing.T) {
 	applyVerified(t, h, []map[string]any{taskIssue("THIN-DOC", "doc.go")})
 
 	plain := armHuman(h, h.WorkDir, "doctor")
+	requireOK(t, plain)
 	strict := armHuman(h, h.WorkDir, "doctor", "--strict")
-	if plain.ExitCode == 0 && strict.ExitCode != 0 {
+	if strict.ExitCode != 0 {
 		requireText(t, strict, "warning")
 		return
 	}
