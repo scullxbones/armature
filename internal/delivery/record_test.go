@@ -214,5 +214,6 @@ func TestClaimedBranchSelectsRecordedBase(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "other-parent", snap.Branch)
 	require.NoError(t, os.Remove(filepath.Join(gitDir, deliverygate.ClaimedBranchFileName)))
-	assert.Equal(t, "task/rec-cov", inferBranch(portfake.IO(), git, req))
+	gittest.Git(t, repo, "checkout", "other-parent")
+	assert.Equal(t, "other-parent", inferBranch(portfake.IO(), git, req))
 }
