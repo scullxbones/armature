@@ -401,7 +401,7 @@ func TestIncremental_V1CheckpointWithoutHostRefsRebuilds_REQ_HOSTREF_S1_T2(t *te
 
 	cp, err := LoadCheckpoint(filepath.Join(stateDir, "checkpoint.json"))
 	require.NoError(t, err)
-	raw, err := json.Marshal(Checkpoint{
+	raw, err := json.Marshal(checkpoint{
 		LastCommitSHA: cp.LastCommitSHA,
 		StateVersion:  1,
 		ByteOffsets:   cp.ByteOffsets,
@@ -442,7 +442,7 @@ func pinOporderCutoverAtHEAD(t *testing.T, worktree string) {
 	require.NoError(t, gittest.SetLocalConfig(worktree, "armature.oporder-cutover", sha))
 }
 
-func requireHostRefIncEqualsCold(t *testing.T, dir, stateDir string) Result {
+func requireHostRefIncEqualsCold(t *testing.T, dir, stateDir string) result {
 	t.Helper()
 	inc, incRes, err := Run(stateDir, nil, nil, hostRefRunOpts(dir))
 	require.NoError(t, err)

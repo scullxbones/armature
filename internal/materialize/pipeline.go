@@ -25,7 +25,8 @@ type Options struct {
 	OpsWorktree     string
 }
 
-type Result struct {
+// result is the replay report returned by Run.
+type result struct {
 	IssueCount   int
 	OpsProcessed int
 	FullReplay   bool
@@ -115,7 +116,7 @@ func purgeOrphanedIssues(issuesDir string, keep map[string]*Issue) error {
 }
 
 func runFullPipeline(stateDir string, allOps []ops.Op,
-	byteOffsets map[string]int64, opts Options) (*State, Result, error) {
+	byteOffsets map[string]int64, opts Options) (*State, result, error) {
 	if opts.OpsWorktree != "" {
 		if _, err := os.Stat(filepath.Join(opts.OpsWorktree, ".git")); err == nil {
 			return runCommitIncremental(stateDir, allOps, byteOffsets, opts)
@@ -133,16 +134,16 @@ func skipLogReadError(err error) bool {
 }
 
 func runFileConcat(stateDir string, allOps []ops.Op,
-	byteOffsets map[string]int64, opts Options, lastCommitWorktree string) (*State, Result, error) {
+	byteOffsets map[string]int64, opts Options, lastCommitWorktree string) (*State, result, error) {
 	issuesStateDir, cp, err := prepareWriteState(stateDir, opts.WriteStateFiles)
 	if err != nil {
-		return nil, Result{}, err
+		return nil, result{}, err
 	}
 
 	fullReplay := len(cp.ByteOffsets) == 0 || cp.StateVersion != currentStateVersion
 	state, err := loadOrNewState(issuesStateDir, fullReplay)
 	if err != nil {
-		return nil, Result{}, err
+		return nil, result{}, err
 	}
 
 	state.RetractDerivedPromotions()
@@ -150,7 +151,7 @@ func runFileConcat(stateDir string, allOps []ops.Op,
 	if !fullReplay && opts.OpsWorktree != "" {
 		delta, deltaErr := ownedLogOps(opts.OpsWorktree, cp.ByteOffsets, keepRecordedOffset)
 		if deltaErr != nil {
-			return nil, Result{}, deltaErr
+			return nil, result{}, deltaErr
 		}
 		applyOps = delta
 	}
@@ -158,7 +159,7 @@ func runFileConcat(stateDir string, allOps []ops.Op,
 
 	unhandledOps, err := applyOpsWithTolerance(state, applyOps, nil)
 	if err != nil {
-		return nil, Result{}, err
+		return nil, result{}, err
 	}
 
 	state.RunRollup()
@@ -168,21 +169,21 @@ func runFileConcat(stateDir string, allOps []ops.Op,
 		if offsets == nil {
 			offsets = make(map[string]int64)
 		}
-		newCp := Checkpoint{ByteOffsets: offsets}
+		newCp := checkpoint{ByteOffsets: offsets}
 		if lastCommitWorktree != "" {
 			head, headErr := adapters.New(lastCommitWorktree).HeadSHA()
 			if headErr != nil {
-				return nil, Result{}, fmt.Errorf("ops HEAD: %w", headErr)
+				return nil, result{}, fmt.Errorf("ops HEAD: %w", headErr)
 			}
 			newCp.LastCommitSHA = head
 		}
 		if err := persistReplayArtifacts(stateDir, state, fullReplay, newCp); err != nil {
-			return nil, Result{}, err
+			return nil, result{}, err
 		}
 	}
 
 	warnings := formatUnhandledOpsWarnings(unhandledOps)
-	return state, Result{
+	return state, result{
 		IssueCount:   len(state.Issues),
 		OpsProcessed: len(applyOps),
 		FullReplay:   fullReplay,
@@ -191,7 +192,7 @@ func runFileConcat(stateDir string, allOps []ops.Op,
 	}, nil
 }
 
-func runExcludeWorker(allOps []ops.Op, excludeWorkerID string) (*State, Result, error) {
+func runExcludeWorker(allOps []ops.Op, excludeWorkerID string) (*State, result, error) {
 	var filteredOps []ops.Op
 	toleratedMissingTargetIDs := make(map[string]bool)
 	for _, op := range allOps {
@@ -208,14 +209,14 @@ func runExcludeWorker(allOps []ops.Op, excludeWorkerID string) (*State, Result, 
 
 	unhandledOps, err := applyOpsWithTolerance(state, filteredOps, toleratedMissingTargetIDs)
 	if err != nil {
-		return nil, Result{}, err
+		return nil, result{}, err
 	}
 
 	state.RunRollup()
 
 	warnings := formatUnhandledOpsWarnings(unhandledOps)
 
-	return state, Result{
+	return state, result{
 		IssueCount:   len(state.Issues),
 		OpsProcessed: len(filteredOps),
 		FullReplay:   true,
@@ -224,7 +225,7 @@ func runExcludeWorker(allOps []ops.Op, excludeWorkerID string) (*State, Result, 
 	}, nil
 }
 
-func Run(stateDir string, allOps []ops.Op, byteOffsets map[string]int64, opts Options) (*State, Result, error) {
+func Run(stateDir string, allOps []ops.Op, byteOffsets map[string]int64, opts Options) (*State, result, error) {
 	if opts.ExcludeWorkerID != "" {
 		return runExcludeWorker(allOps, opts.ExcludeWorkerID)
 	}
@@ -264,10 +265,10 @@ func ApplyOpsSorted(state *State, proposed []ops.Op) error {
 	return nil
 }
 
-func runCommitIncremental(stateDir string, headDiskOps []ops.Op, _ map[string]int64, opts Options) (*State, Result, error) {
+func runCommitIncremental(stateDir string, headDiskOps []ops.Op, _ map[string]int64, opts Options) (*State, result, error) {
 	_, cp, err := prepareWriteState(stateDir, opts.WriteStateFiles)
 	if err != nil {
-		return nil, Result{}, err
+		return nil, result{}, err
 	}
 	fullReplay := cp.LastCommitSHA == "" || cp.StateVersion != currentStateVersion
 	if !fullReplay {
@@ -279,7 +280,7 @@ func runCommitIncremental(stateDir string, headDiskOps []ops.Op, _ map[string]in
 		switch {
 		case err != nil && oporder.IsFromCommitMissing(err):
 		case err != nil:
-			return nil, Result{}, fmt.Errorf("locate ops: %w", err)
+			return nil, result{}, fmt.Errorf("locate ops: %w", err)
 		default:
 			return replayFromCheckpoint(stateDir, opts, cp, located, headDiskOps)
 		}
@@ -289,9 +290,9 @@ func runCommitIncremental(stateDir string, headDiskOps []ops.Op, _ map[string]in
 		ExtraPublishedTip: "HEAD",
 	})
 	if err != nil {
-		return nil, Result{}, fmt.Errorf("locate ops: %w", err)
+		return nil, result{}, fmt.Errorf("locate ops: %w", err)
 	}
-	return applyCommitLocated(stateDir, opts, Checkpoint{}, located, true, headDiskOps)
+	return applyCommitLocated(stateDir, opts, checkpoint{}, located, true, headDiskOps)
 }
 
 func mergeCommittedWithPending(committed, pending []ops.Op) []ops.Op {
@@ -322,15 +323,15 @@ func mergeCommittedWithPending(committed, pending []ops.Op) []ops.Op {
 func applyCommitLocated(
 	stateDir string,
 	opts Options,
-	cp Checkpoint,
+	cp checkpoint,
 	located []oporder.LocatedOp,
 	fullReplay bool,
 	headDiskOps []ops.Op,
-) (*State, Result, error) {
+) (*State, result, error) {
 	oporder.SortLocated(located)
 	state, loadErr := loadOrNewState(filepath.Join(stateDir, "issues"), fullReplay)
 	if loadErr != nil {
-		return nil, Result{}, loadErr
+		return nil, result{}, loadErr
 	}
 	state.RetractDerivedPromotions()
 	offsetHint := cp.ByteOffsets
@@ -340,18 +341,18 @@ func applyCommitLocated(
 		var skipErr error
 		located, skipErr = skipLocatedCoveredByOffsets(opts.OpsWorktree, located, offsetHint)
 		if skipErr != nil {
-			return nil, Result{}, skipErr
+			return nil, result{}, skipErr
 		}
 	}
 	committed := oporder.Ops(located)
 	pending, pendErr := uncommittedWorktreeOps(opts.OpsWorktree, offsetHint)
 	if pendErr != nil {
-		return nil, Result{}, pendErr
+		return nil, result{}, pendErr
 	}
 	newOps := mergeCommittedWithPending(committed, pending)
 	unhandledOps, err := applyOpsWithTolerance(state, newOps, nil)
 	if err != nil {
-		return nil, Result{}, err
+		return nil, result{}, err
 	}
 	warnUnhandled := unhandledOps
 	if len(headDiskOps) > 0 {
@@ -360,21 +361,21 @@ func applyCommitLocated(
 	state.RunRollup()
 	head, headErr := adapters.New(opts.OpsWorktree).HeadSHA()
 	if headErr != nil {
-		return nil, Result{}, fmt.Errorf("ops HEAD: %w", headErr)
+		return nil, result{}, fmt.Errorf("ops HEAD: %w", headErr)
 	}
 	if opts.WriteStateFiles {
 		offsets := diskByteOffsets(opts.OpsWorktree)
 		if offsets == nil {
 			offsets = make(map[string]int64)
 		}
-		if err := persistReplayArtifacts(stateDir, state, fullReplay, Checkpoint{
+		if err := persistReplayArtifacts(stateDir, state, fullReplay, checkpoint{
 			LastCommitSHA: head,
 			ByteOffsets:   offsets,
 		}); err != nil {
-			return nil, Result{}, err
+			return nil, result{}, err
 		}
 	}
-	return state, Result{
+	return state, result{
 		IssueCount:   len(state.Issues),
 		OpsProcessed: len(newOps),
 		FullReplay:   fullReplay,
@@ -383,22 +384,22 @@ func applyCommitLocated(
 	}, nil
 }
 
-func prepareWriteState(stateDir string, write bool) (issuesStateDir string, cp Checkpoint, err error) {
+func prepareWriteState(stateDir string, write bool) (issuesStateDir string, cp checkpoint, err error) {
 	issuesStateDir = filepath.Join(stateDir, "issues")
 	if !write {
-		return issuesStateDir, Checkpoint{}, nil
+		return issuesStateDir, checkpoint{}, nil
 	}
 	if err := adapters.MkdirAll(issuesStateDir, 0755); err != nil {
-		return "", Checkpoint{}, fmt.Errorf("create state dir: %w", err)
+		return "", checkpoint{}, fmt.Errorf("create state dir: %w", err)
 	}
 	cp, err = LoadCheckpoint(filepath.Join(stateDir, "checkpoint.json"))
 	if err != nil {
-		return "", Checkpoint{}, fmt.Errorf("load checkpoint: %w", err)
+		return "", checkpoint{}, fmt.Errorf("load checkpoint: %w", err)
 	}
 	return issuesStateDir, cp, nil
 }
 
-func persistReplayArtifacts(stateDir string, state *State, fullReplay bool, cp Checkpoint) error {
+func persistReplayArtifacts(stateDir string, state *State, fullReplay bool, cp checkpoint) error {
 	issuesStateDir := filepath.Join(stateDir, "issues")
 	index := state.BuildIndex()
 	if err := WriteIndex(filepath.Join(stateDir, "index.json"), index); err != nil {
@@ -428,10 +429,10 @@ func persistReplayArtifacts(stateDir string, state *State, fullReplay bool, cp C
 	return nil
 }
 
-func replayFromCheckpoint(stateDir string, opts Options, cp Checkpoint, located []oporder.LocatedOp, headDiskOps []ops.Op) (*State, Result, error) {
+func replayFromCheckpoint(stateDir string, opts Options, cp checkpoint, located []oporder.LocatedOp, headDiskOps []ops.Op) (*State, result, error) {
 	rebuild, err := shouldRebuildFromCommittedHistory(opts.OpsWorktree, cp, located)
 	if err != nil {
-		return nil, Result{}, err
+		return nil, result{}, err
 	}
 	if !rebuild {
 		return applyCommitLocated(stateDir, opts, cp, located, false, headDiskOps)
@@ -441,9 +442,9 @@ func replayFromCheckpoint(stateDir string, opts Options, cp Checkpoint, located 
 		ExtraPublishedTip: "HEAD",
 	})
 	if err != nil {
-		return nil, Result{}, fmt.Errorf("locate ops: %w", err)
+		return nil, result{}, fmt.Errorf("locate ops: %w", err)
 	}
-	return applyCommitLocated(stateDir, opts, Checkpoint{}, located, true, headDiskOps)
+	return applyCommitLocated(stateDir, opts, checkpoint{}, located, true, headDiskOps)
 }
 
 func unhandledPresentOnHeadDisk(unhandled, headDisk []ops.Op) []ops.Op {
@@ -474,7 +475,7 @@ func unhandledPresentOnHeadDisk(unhandled, headDisk []ops.Op) []ops.Op {
 	return out
 }
 
-func shouldRebuildFromCommittedHistory(worktree string, cp Checkpoint, located []oporder.LocatedOp) (bool, error) {
+func shouldRebuildFromCommittedHistory(worktree string, cp checkpoint, located []oporder.LocatedOp) (bool, error) {
 	if worktree == "" || cp.LastCommitSHA == "" {
 		return false, nil
 	}

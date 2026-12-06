@@ -862,13 +862,9 @@
       ]
     },
     "internal/materialize": {
-      "count": 136,
+      "count": 126,
       "names": [
         "ApplyOpsSorted",
-        "Checkpoint",
-        "Checkpoint.ByteOffsets",
-        "Checkpoint.LastCommitSHA",
-        "Checkpoint.StateVersion",
         "CitationAcceptance",
         "CitationAcceptance.ConfirmedNoninteractively",
         "CitationAcceptance.SourceEntryID",
@@ -981,12 +977,6 @@
         "Provenance.SourceWorker",
         "RegisteredOpTypes",
         "ReplayOpsTolerant",
-        "Result",
-        "Result.FullReplay",
-        "Result.IssueCount",
-        "Result.OpsProcessed",
-        "Result.UnhandledOps",
-        "Result.Warnings",
         "Run",
         "SourceLink",
         "SourceLink.SourceEntryID",
