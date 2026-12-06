@@ -117,7 +117,9 @@ if [[ $HAS_GO -eq 1 ]]; then
 
         if command -v golangci-lint >/dev/null 2>&1; then
             echo "==> golangci-lint run $TEST_DIR_PATTERNS"
-            XDG_CACHE_HOME=/tmp/golangci-lint-cache golangci-lint run $TEST_DIR_PATTERNS
+            lint_cache="$(git rev-parse --absolute-git-dir)/golangci-lint-cache"
+            mkdir -p "$lint_cache"
+            XDG_CACHE_HOME="$lint_cache" golangci-lint run $TEST_DIR_PATTERNS
         else
             echo "golangci-lint not found; skipping lint step (install to enforce locally)" >&2
         fi
