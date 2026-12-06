@@ -1,4 +1,4 @@
-.PHONY: test test-ci test-skill-transcript test-e2eharness coverage coverage-check test-coverage-check test-pr-coverage-quote-check test-select-coverage-check-artifact-id test-wait-coverage-check-artifact test-quote-verdict-gates-check-core lint adr-principles clean mutate check check-job check-git-floor print-check-jobs print-govulncheck-version print-tool-versions install-golangci-lint-release install-gremlins-release install-rg-release install-syft-release test-install-verified-release test-install-windows-make test-fetch-alpine-git-apks install-check-tools test-check-jobs check-fast test-check-fast help skill dist-skills install build validate-skills validate-doc-examples validate-graph deploy-skills trace-report skill-lint census-drift-check test-census-drift-check git-test-hermetic-check test-git-test-hermetic-check git-test-exec-check test-git-test-exec-check embed-examples crosscompile context-report test-summarize-test-json test-mutate-guard test-mutate-scope mutate-full commit-subjects-check mock-ban-check test-mock-ban source-manifest-decode-check test-source-manifest-decode surface-budget-check surface-budget-ratchet test-surface-budget-check container-run
+.PHONY: test test-ci test-skill-transcript test-e2eharness coverage coverage-check test-coverage-check test-pr-coverage-quote-check test-select-coverage-check-artifact-id test-wait-coverage-check-artifact test-quote-verdict-gates-check-core lint adr-principles clean mutate check check-job check-git-floor print-check-jobs print-govulncheck-version print-tool-versions install-golangci-lint-release install-gremlins-release install-rg-release install-syft-release test-install-verified-release test-install-windows-make test-fetch-alpine-git-apks install-check-tools test-check-jobs check-fast test-check-fast help skill dist-skills install build validate-skills validate-doc-examples validate-graph deploy-skills trace-report skill-lint census-drift-check test-census-drift-check git-test-hermetic-check test-git-test-hermetic-check git-test-exec-check test-git-test-exec-check embed-examples crosscompile context-report test-summarize-test-json test-mutate-guard test-mutate-scope test-mutation-docs mutation-docs-check mutate-full commit-subjects-check mock-ban-check test-mock-ban source-manifest-decode-check test-source-manifest-decode surface-budget-check surface-budget-ratchet test-surface-budget-check container-run
 
 GO ?= go
 PYTHON ?= python3
@@ -40,7 +40,8 @@ help:
 	@echo "  make test-quote-verdict-gates-check-core - Test that a body edit reruns required check-core without recomputing coverage"
 	@echo "  make lint                - Run golangci-lint and ADR doc lint"
 	@echo "  make container-run       - Run a manifest-keyed image (KEY=... ARGS='run flags' CMD='...')"
-	@echo "  make mutate              - Mutate added internal/ lines (strict) and cmd/ lines (advisory, 600s cap)"
+	@echo "  make mutate              - Added lines only: internal strict, cmd advisory (caps: docs/design/quality-controls.md)"
+	@echo "  make mutation-docs-check - Fail if mutation-gate docs disagree with the gate config"
 	@echo "  make mutate-full         - Manual whole-repo mutation baseline (not part of make check or CI)"
 	@echo "  make embed-examples      - Check that embedded skill examples match current CLI output (fails if drift detected)"
 	@echo "  make validate-skills     - Validate embedded and .agents/skills plus canonical CLI documentation"
@@ -82,7 +83,7 @@ DEST ?=
 
 CHECK_JOBS := check-static check-core mutate
 
-CHECK_JOB_check-static := test-check-jobs test-install-verified-release test-install-windows-make test-fetch-alpine-git-apks lint crosscompile test-census-drift-check test-coverage-check test-pr-coverage-quote-check test-select-coverage-check-artifact-id test-wait-coverage-check-artifact test-quote-verdict-gates-check-core test-git-test-hermetic-check test-git-test-exec-check test-summarize-test-json test-mutate-guard test-mock-ban test-source-manifest-decode test-surface-budget-check
+CHECK_JOB_check-static := test-check-jobs test-install-verified-release test-install-windows-make test-fetch-alpine-git-apks lint crosscompile test-census-drift-check test-coverage-check test-pr-coverage-quote-check test-select-coverage-check-artifact-id test-wait-coverage-check-artifact test-quote-verdict-gates-check-core test-git-test-hermetic-check test-git-test-exec-check test-summarize-test-json test-mutate-guard test-mutation-docs mutation-docs-check test-mock-ban test-source-manifest-decode test-surface-budget-check
 CHECK_TOOLS_check-static := golangci-lint
 
 CHECK_JOB_check-core := coverage-check validate-skills validate-doc-examples census-drift-check git-test-hermetic-check git-test-exec-check surface-budget-check
@@ -338,6 +339,12 @@ test-mutate-guard:
 
 test-mutate-scope:
 	@scripts/test_mutate_scope.sh
+
+test-mutation-docs:
+	@$(PYTHON) -m unittest scripts/test_check_mutation_docs.py
+
+mutation-docs-check:
+	@$(PYTHON) scripts/check_mutation_docs.py
 
 embed-examples: build
 	@$(PYTHON) -m unittest scripts/test_embed_examples.py

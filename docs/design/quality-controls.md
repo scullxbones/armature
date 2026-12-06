@@ -62,19 +62,47 @@ This measures line execution. It is a floor, not a quality signal — see C5 for
 
 **Status: ACTIVE on changed lines**
 
-`make mutate` (and the CI `mutate` job) runs gremlins on non-test Go files under `internal/` and `cmd/` that have a line added versus the merge base, then scores only those added lines (`git diff -U0`, every `+` line, so both edits in one hunk count and the context between them does not). An old survivor on an untouched line of a touched file does not count. `package main` in `cmd/armature` is included.
+`make mutate` (and the CI `mutate` job) executes gremlins only on lines added under `internal/` and `cmd/` versus the merge base. A move counts as added unless git rename/copy detection reports the line unchanged. An old survivor on an untouched line of a touched file is not executed and does not count. `package main` in `cmd/armature` is included.
 
-`internal/` is strict: every mutant on a changed line must be **KILLED**. Any lived, timed-out, or not-covered mutant fails the target. A timeout is not a kill. A mutant that does not compile is excluded, not a failure. The output lists every blocking mutant as `file:line OPERATOR STATUS`.
+`internal/` is strict: every mutant on an added line must be **KILLED**. Any lived, timed-out, or not-covered mutant fails the target. A timeout is not a kill. A mutant that does not compile is excluded, not a failure. The output lists every blocking mutant as `file:line OPERATOR STATUS`. The internal phase stops at the wall-clock budget in the mutation-gate-numbers block below. Exceeding it fails the gate (it does not skip internal) and names the package that was running and how many mutants were done and left.
 
-`cmd/` is advisory. The same counts are printed and every blocking mutant is listed, but they do not fail `make mutate` or CI. Cmd work stops after 600 seconds and is reported as skipped. That cap is just above the 490s diff-mode ceiling measured on a 4-core VM, so a normal cmd diff finishes and a large cmd diff cannot occupy CI for an hour.
+`cmd/` is advisory. The same counts are printed and every blocking mutant is listed, but they do not fail `make mutate` or CI. Cmd work stops at the cap in that block: the gremlins process group is sent TERM and then KILL after the grace in that block, and the phase is reported skipped. The job then continues.
 
-Gremlins v0.6.0 `--diff` is not the scope. It treats the added lines of a hunk as one contiguous span (`NewPosition + LeadingContext` for `LinesAdded` lines), so a context line between two edits is mutated and a later edit in the same hunk is skipped.
+Gremlins is given a zero-context, rename-aware diff with package-relative paths. Its default diff keeps hunk context and then treats `LinesAdded` lines as one contiguous span, which mutates a context line and skips a later edit. That default span is not the gate.
 
 Whole-repo mutation is `make mutate-full`. It is a manual baseline. CI and `make check` do not call it.
 
+<!-- mutation-gate-numbers
+cmd_cap_sec: 600
+cmd_kill_grace_sec: 5
+internal_budget_sec: 900
+gremlins_threshold_efficacy: 0
+gremlins_threshold_mutant_coverage: 0
+job_timeout_minutes:
+  .github/workflows/ci.yml test-os: 20
+  .github/workflows/ci.yml check-bash32: 15
+  .github/workflows/ci.yml check-core: 15
+  .github/workflows/ci.yml check-static: 25
+  .github/workflows/ci.yml mutate: 30
+  .github/workflows/ci.yml check-git-2-34: 40
+  .github/workflows/ci.yml validate-graph: 15
+  .github/workflows/ci.yml e2eharness: 15
+  .github/workflows/ci.yml quickstart: 15
+  .github/workflows/ci.yml promotion-ready: 15
+  .github/workflows/ci.yml arm-land-proof: 15
+  .github/workflows/ci.yml n1-proof: 15
+  .github/workflows/ci.yml govulncheck: 15
+  .github/workflows/release.yml test-os: 20
+  .github/workflows/release.yml release: 15
+  .github/workflows/arm-land.yml land: 15
+  .github/workflows/pr-coverage-quotes-on-edit.yml pr-coverage-quotes-on-edit: 15
+-->
+
+The block above is the only place that states the cmd cap, the kill grace, the internal budget, the gremlins thresholds, and each job's `timeout-minutes`. Other docs point here. Size those timeouts from observed runtimes with headroom: mutate on small PRs was 18–26s and the mutate job must also outlast the internal budget plus the cmd cap; check-git-2-34 was about 15 minutes; check-static about 11 minutes; test-os on macos about 8.5 minutes; every other previously untimed job was under 4 minutes. The internal budget is strictly less than the mutate job timeout. `.gremlins.yaml` repeats the two thresholds so the tool loads them; `scripts/mutate-changed.sh` repeats the cap, grace, and budget as defaults; the workflow files repeat `timeout-minutes`. `scripts/check_mutation_docs.py` fails if any of those disagree with this block.
+
 A bad `go test` invocation (the old `-cpu 1` single-argv bug, or `package main` tested as the module path) cannot count as a kill: if the baseline `go test` for a changed package fails, or every mutant dies with the same invocation error, the target fails before it reports efficacy. `cmd/armature` TestMain rebuilds `arm` from the module root it walks up to. Under gremlins that root is the mutated copy. The go shim copies that build to `bin/arm` in the same copy, and the gate does not set `ARM_BIN`, so tests that shell out through PATH or `bin/arm` both see the mutant. A prebuilt binary from the unmutated checkout is not consulted.
 
-Statement-coverage floors stay as in ADR 0015. The old whole-repo efficacy of 99 is not this gate. It was measured while those bad invocations were scored as kills.
+Statement-coverage floors stay as in ADR 0015. The old whole-repo percent efficacy is not this gate. It was measured while those bad invocations were scored as kills.
 
 ### C5 — Build (R5)
 
