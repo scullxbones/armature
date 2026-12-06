@@ -116,17 +116,26 @@ proc_live() {
 	return 0
 }
 
+# True while any non-zombie process is left in process group $1.
+group_live() {
+	ps -A -o pgid=,stat= 2>/dev/null |
+		awk -v g="$1" '$1 == g && $2 !~ /^[ZX]/ { found = 1 } END { exit !found }'
+}
+
+# TERM the group, wait up to the grace for every member (not just the leader),
+# then KILL the group. A leader that exits on TERM must not shield a member
+# that ignores it.
 stop_group() {
 	_pid=$1
 	kill -TERM "-$_pid" 2>/dev/null || true
 	_deadline=$(( $(date +%s) + kill_grace ))
-	while proc_live "$_pid"; do
+	while group_live "$_pid"; do
 		if [ "$(date +%s)" -ge "$_deadline" ]; then
-			kill -KILL "-$_pid" 2>/dev/null || true
 			break
 		fi
 		sleep 0.2
 	done
+	kill -KILL "-$_pid" 2>/dev/null || true
 	wait "$_pid" 2>/dev/null || true
 }
 

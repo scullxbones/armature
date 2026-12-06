@@ -399,7 +399,8 @@ fi
 echo "OK: exit-0 gremlins is reaped and cmd is not skipped (${fast_elapsed}s)"
 rm -rf "$fast_repo" "$fast_bin"
 
-# A cmd child that ignores SIGTERM is killed with the process group.
+# A cmd child that ignores SIGTERM is killed with the process group, both when
+# the leader also ignores TERM and when the leader exits on TERM first.
 # The skip stays advisory and the script returns.
 term_repo=$(mktemp -d)
 git -C "$term_repo" init -q
@@ -418,7 +419,11 @@ term_bin=$(mktemp -d)
 term_child=$term_repo/child.pid
 cat >"$term_bin/gremlins" << 'EOF'
 #!/bin/sh
-trap '' TERM INT
+if [ -n "${ARMATURE_TEST_LEADER_EXITS:-}" ]; then
+	trap 'exit 0' TERM
+else
+	trap '' TERM INT
+fi
 python3 - << 'PY' &
 import os, signal, time
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -433,6 +438,12 @@ chmod +x "$term_bin/gremlins"
 term_leader=$term_repo/leader.pid
 term_cap=1
 term_grace=1
+for term_mode in leader-ignores leader-exits; do
+rm -f "$term_child" "$term_leader"
+leader_exits=""
+if [ "$term_mode" = leader-exits ]; then
+	leader_exits=1
+fi
 term_start=$(date +%s)
 if PATH="$term_bin:$PATH" \
 	ARMATURE_MUTATE_BASE="$term_base" \
@@ -440,6 +451,7 @@ if PATH="$term_bin:$PATH" \
 	ARMATURE_MUTATE_KILL_GRACE_SEC=$term_grace \
 	ARMATURE_TEST_CHILD_PID="$term_child" \
 	ARMATURE_TEST_LEADER_PID="$term_leader" \
+	ARMATURE_TEST_LEADER_EXITS="$leader_exits" \
 	"$timeout_bin" 20 "$script_root/scripts/mutate-changed.sh" "$term_repo" >"$term_repo/out" 2>&1; then
 	grep -q "cmd mutation skipped: wall-clock cap ${term_cap}s" "$term_repo/out"
 else
@@ -453,21 +465,19 @@ if [ "$term_elapsed" -gt "$term_limit" ]; then
 	echo "FAIL: TERM-ignoring child outlived cap+grace (${term_elapsed}s > ${term_limit}s)" >&2
 	exit 1
 fi
-python3 - "$term_child" "$term_leader" << 'PY'
+python3 - "$term_child" "$term_leader" "$term_mode" << 'PY'
 import os, sys
+import subprocess
 def alive(path):
     pid = open(path, encoding="utf-8").read().strip()
-    stat = f"/proc/{pid}/stat"
-    if not os.path.exists(stat):
-        return False
-    data = open(stat, encoding="utf-8", errors="replace").read()
-    state = data[data.rfind(")") + 2 :].split()[0]
-    return state not in ("Z", "X")
+    out = subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True).stdout.strip()
+    return out != "" and out[0] not in ("Z", "X")
 child, leader = sys.argv[1], sys.argv[2]
 if alive(child) or alive(leader):
-    raise SystemExit("FAIL: TERM-ignoring process group is still alive")
-print("OK: TERM-ignoring process group was killed within cap+grace")
+    raise SystemExit(f"FAIL: TERM-ignoring process group is still alive ({sys.argv[3]})")
+print(f"OK: TERM-ignoring process group was killed within cap+grace ({sys.argv[3]})")
 PY
+done
 rm -rf "$term_repo" "$term_bin"
 
 # A tiny internal budget fails the gate. It names the package and the
