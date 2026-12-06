@@ -127,6 +127,43 @@ fi
 rm -rf "$cap_repo"
 echo "OK: cmd wall-clock cap skips instead of failing"
 
+# A gremlins that is already running is killed when the cap elapses.
+# The skip is advisory: the script still exits 0.
+live_repo=$(mktemp -d)
+git -C "$live_repo" init -q
+git -C "$live_repo" config user.email scope@example.com
+git -C "$live_repo" config user.name scope
+mkdir -p "$live_repo/cmd/armature"
+printf 'module example.com/probe\n\ngo 1.22\n' >"$live_repo/go.mod"
+printf 'package main\nfunc F(x int) int {\n\tif x > 0 {\n\t\treturn 1\n\t}\n\treturn 0\n}\n' >"$live_repo/cmd/armature/a.go"
+git -C "$live_repo" add .
+git -C "$live_repo" commit -q -m init
+printf 'package main\nfunc F(x int) int {\n\tif x >= 0 {\n\t\treturn 1\n\t}\n\treturn 0\n}\n' >"$live_repo/cmd/armature/a.go"
+git -C "$live_repo" add .
+git -C "$live_repo" commit -q -m change
+live_base=$(git -C "$live_repo" rev-parse HEAD~1)
+live_bin=$(mktemp -d)
+cat >"$live_bin/gremlins" <<'EOF'
+#!/bin/sh
+sleep 30
+EOF
+chmod +x "$live_bin/gremlins"
+live_start=$(date +%s)
+if PATH="$live_bin:$PATH" ARMATURE_MUTATE_BASE="$live_base" ARMATURE_MUTATE_CMD_CAP_SEC=2 "$script_root/scripts/mutate-changed.sh" "$live_repo" >"$live_repo/out" 2>&1; then
+	grep -q "cmd mutation skipped: wall-clock cap 2s" "$live_repo/out"
+else
+	echo "FAIL: a running cmd gremlins past the cap should be skipped and exit 0" >&2
+	cat "$live_repo/out" >&2
+	exit 1
+fi
+live_elapsed=$(( $(date +%s) - live_start ))
+if [ "$live_elapsed" -ge 20 ]; then
+	echo "FAIL: cmd cap did not bound the run (${live_elapsed}s)" >&2
+	exit 1
+fi
+rm -rf "$live_repo" "$live_bin"
+echo "OK: cmd wall-clock cap kills a running gremlins and exits 0 (${live_elapsed}s)"
+
 # check-git-floor does not fetch origin/main. Missing base skips only when
 # asked; otherwise it fails before any mutant is scored.
 skip_repo=$(mktemp -d)

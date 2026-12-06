@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/scullxbones/armature/internal/gittest"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -208,7 +209,7 @@ func TestRun_D12_SkipWhenWorktreeMissing(t *testing.T) {
 	issuesDir := initIssuesDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "ops", "test-worker.log"), []byte(""), 0o644))
 
-	report, err := Run(issuesDir, filepath.Join(issuesDir, "state"), "", "", false, time.Now())
+	report, err := Run(portfake.IO(), issuesDir, filepath.Join(issuesDir, "state"), "", "", false, time.Now())
 	require.NoError(t, err)
 	d12 := findCheck(t, report, "D12")
 	assert.Equal(t, SeverityOK, d12.Severity)
@@ -223,7 +224,7 @@ func TestRun_D12_SkipWhenOriginRefMissing(t *testing.T) {
 	issuesDir := initIssuesDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "ops", "test-worker.log"), []byte(""), 0o644))
 
-	report, err := Run(issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
+	report, err := Run(portfake.IO(), issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
 	require.NoError(t, err)
 	d12 := findCheck(t, report, "D12")
 	assert.Equal(t, SeverityOK, d12.Severity)
@@ -236,7 +237,7 @@ func TestRun_D12_OKWhenInSync(t *testing.T) {
 	issuesDir := initIssuesDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "ops", "test-worker.log"), []byte(""), 0o644))
 
-	report, err := Run(issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
+	report, err := Run(portfake.IO(), issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
 	require.NoError(t, err)
 	d12 := findCheck(t, report, "D12")
 	assert.Equal(t, SeverityOK, d12.Severity)
@@ -252,7 +253,7 @@ func TestRun_D12_ErrorWhenBehindOrigin(t *testing.T) {
 	issuesDir := initIssuesDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "ops", "test-worker.log"), []byte(""), 0o644))
 
-	report, err := Run(issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
+	report, err := Run(portfake.IO(), issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
 	require.NoError(t, err)
 	d12 := findCheck(t, report, "D12")
 	assert.Equal(t, SeverityError, d12.Severity)
@@ -270,7 +271,7 @@ func TestRun_D12_ErrorWhenFetchFailsNotBehind(t *testing.T) {
 	issuesDir := initIssuesDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "ops", "test-worker.log"), []byte(""), 0o644))
 
-	report, err := Run(issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
+	report, err := Run(portfake.IO(), issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
 	require.NoError(t, err)
 	d12 := findCheck(t, report, "D12")
 	assert.Equal(t, SeverityError, d12.Severity)
@@ -291,7 +292,7 @@ func TestRun_D12_ErrorWhenFetchFailsBehind(t *testing.T) {
 	issuesDir := initIssuesDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "ops", "test-worker.log"), []byte(""), 0o644))
 
-	report, err := Run(issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
+	report, err := Run(portfake.IO(), issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
 	require.NoError(t, err)
 	d12 := findCheck(t, report, "D12")
 	assert.Equal(t, SeverityError, d12.Severity)

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -20,7 +21,7 @@ func TestValidatedOpStream_LoadSingleFile(t *testing.T) {
 	op2 := Op{Type: OpClaim, TargetID: "task-01", Timestamp: 101, WorkerID: "worker-a1",
 		Payload: Payload{TTL: 60}}
 
-	require.NoError(t, AppendOps(logPath, []Op{op1, op2}))
+	require.NoError(t, AppendOps(portfake.IO(), logPath, []Op{op1, op2}))
 
 	stream := newValidatedOpStream()
 	entry := stream.addFile(logPath, "worker-a1")
@@ -47,8 +48,8 @@ func TestValidatedOpStream_MultipleFiles(t *testing.T) {
 	op2 := Op{Type: OpCreate, TargetID: "task-02", Timestamp: 101, WorkerID: "worker-b2",
 		Payload: Payload{Title: "From B", NodeType: "task"}}
 
-	require.NoError(t, AppendOp(logPath1, op1))
-	require.NoError(t, AppendOp(logPath2, op2))
+	require.NoError(t, AppendOp(portfake.IO(), logPath1, op1))
+	require.NoError(t, AppendOp(portfake.IO(), logPath2, op2))
 
 	stream := newValidatedOpStream()
 	entry1 := stream.addFile(logPath1, "worker-a1")
@@ -73,7 +74,7 @@ func TestValidatedOpStream_RejectsWorkerIDMismatch(t *testing.T) {
 	op := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-b2",
 		Payload: Payload{Title: "Bad", NodeType: "task"}}
 
-	require.NoError(t, AppendOp(logPath, op))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op))
 
 	stream := newValidatedOpStream()
 	stream.addFile(logPath, "worker-a1")
@@ -94,11 +95,11 @@ func TestValidatedOpStream_ReturnsOffsets(t *testing.T) {
 
 	op1 := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-a1",
 		Payload: Payload{Title: "First", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath, op1))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op1))
 
 	op2 := Op{Type: OpNote, TargetID: "task-01", Timestamp: 200, WorkerID: "worker-a1",
 		Payload: Payload{Msg: "Second"}}
-	require.NoError(t, AppendOp(logPath, op2))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op2))
 
 	stream := newValidatedOpStream()
 	stream.addFile(logPath, "worker-a1")
@@ -124,7 +125,7 @@ func TestValidatedOpStream_PreservesLogFilename(t *testing.T) {
 	op := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "custom-worker-id~slot",
 		Payload: Payload{Title: "Test", NodeType: "task"}}
 
-	require.NoError(t, AppendOp(logPath, op))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op))
 
 	stream := newValidatedOpStream()
 	stream.addFile(logPath, "custom-worker-id~slot")
@@ -143,7 +144,7 @@ func TestValidatedOpStream_NewerSchemaFailsLoud_REQ_TOPTIER_S6_T2(t *testing.T) 
 
 	op1 := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-a1",
 		Payload: Payload{Title: "Valid", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath, op1))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op1))
 
 	newer := CurrentSchemaVersion + 1
 	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0644)
@@ -154,9 +155,9 @@ func TestValidatedOpStream_NewerSchemaFailsLoud_REQ_TOPTIER_S6_T2(t *testing.T) 
 
 	op2 := Op{Type: OpNote, TargetID: "task-01", Timestamp: 300, WorkerID: "worker-a1",
 		Payload: Payload{Msg: "after newer schema"}}
-	require.NoError(t, AppendOp(logPath, op2))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op2))
 
-	got, err := LoadFromDirValidated(dir)
+	got, err := LoadFromDirValidated(portfake.IO(), dir)
 	require.Error(t, err, "newer schema must fail replay, not skip as corrupt")
 	assert.Empty(t, got.Items, "must not half-replay ops after a newer-schema record")
 	assert.Empty(t, got.PhysicalEOF, "must not persist EOF past a rejected newer-schema record")
@@ -174,7 +175,7 @@ func TestValidatedOpStream_CorruptLineFailsLoad(t *testing.T) {
 
 	op1 := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-a1",
 		Payload: Payload{Title: "Valid", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath, op1))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op1))
 
 	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0644)
 	require.NoError(t, err)
@@ -184,7 +185,7 @@ func TestValidatedOpStream_CorruptLineFailsLoad(t *testing.T) {
 
 	op2 := Op{Type: OpNote, TargetID: "task-01", Timestamp: 200, WorkerID: "worker-a1",
 		Payload: Payload{Msg: "Also valid"}}
-	require.NoError(t, AppendOp(logPath, op2))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op2))
 
 	stream := newValidatedOpStream()
 	stream.addFile(logPath, "worker-a1")
@@ -226,11 +227,11 @@ func TestValidatedOpStream_MultipleFiles_MixedValidity(t *testing.T) {
 
 	op1 := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-a1",
 		Payload: Payload{Title: "Good", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath1, op1))
+	require.NoError(t, AppendOp(portfake.IO(), logPath1, op1))
 
 	op2 := Op{Type: OpCreate, TargetID: "task-02", Timestamp: 101, WorkerID: "worker-wrong",
 		Payload: Payload{Title: "Bad", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath2, op2))
+	require.NoError(t, AppendOp(portfake.IO(), logPath2, op2))
 
 	stream := newValidatedOpStream()
 	stream.addFile(logPath1, "worker-a1")
@@ -253,7 +254,7 @@ func TestValidatedOpStream_SlottedLogFilename(t *testing.T) {
 	op := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "3357fe85~a",
 		Payload: Payload{Title: "Test", NodeType: "task"}}
 
-	require.NoError(t, AppendOp(logPath, op))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op))
 
 	stream := newValidatedOpStream()
 	stream.addFile(logPath, "3357fe85~a")
@@ -274,7 +275,7 @@ func TestValidatedOpStream_LoadsLegacyBaseIDInSlottedLog(t *testing.T) {
 	op := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-alpha",
 		Payload: Payload{Title: "Legacy Op", NodeType: "task"}}
 
-	require.NoError(t, AppendOp(logPath, op))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op))
 
 	stream := newValidatedOpStream()
 	stream.addFile(logPath, "worker-alpha~slot-a")
@@ -295,15 +296,15 @@ func TestLoadFile_LineNumberPopulated(t *testing.T) {
 
 	op1 := Op{Type: OpCreate, TargetID: "issue-1", Timestamp: 100, WorkerID: "worker-w1",
 		Payload: Payload{Title: "First", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath, op1))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op1))
 
 	mismatchOp := Op{Type: OpNote, TargetID: "issue-2", Timestamp: 101, WorkerID: "worker-wrong",
 		Payload: Payload{Msg: "Mismatch"}}
-	require.NoError(t, AppendOp(logPath, mismatchOp))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, mismatchOp))
 
 	op3 := Op{Type: OpNote, TargetID: "issue-3", Timestamp: 102, WorkerID: "worker-w1",
 		Payload: Payload{Msg: "Third"}}
-	require.NoError(t, AppendOp(logPath, op3))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op3))
 
 	stream := newValidatedOpStream()
 	stream.addFile(logPath, "worker-w1")
@@ -320,7 +321,7 @@ func TestLoadFile_LineNumberPopulated(t *testing.T) {
 
 func TestLoadFromDirValidated_DirDoesNotExist(t *testing.T) {
 	t.Parallel()
-	got, err := LoadFromDirValidated("/nonexistent/directory/path")
+	got, err := LoadFromDirValidated(portfake.IO(), "/nonexistent/directory/path")
 
 	require.NoError(t, err)
 	assert.Len(t, got.Items, 0)
@@ -339,10 +340,10 @@ func TestLoadFromDirValidated_DirWithValidLogs(t *testing.T) {
 	op2 := Op{Type: OpCreate, TargetID: "task-02", Timestamp: 101, WorkerID: "worker-b2",
 		Payload: Payload{Title: "B2 Op", NodeType: "task"}}
 
-	require.NoError(t, AppendOp(logPath1, op1))
-	require.NoError(t, AppendOp(logPath2, op2))
+	require.NoError(t, AppendOp(portfake.IO(), logPath1, op1))
+	require.NoError(t, AppendOp(portfake.IO(), logPath2, op2))
 
-	got, err := LoadFromDirValidated(dir)
+	got, err := LoadFromDirValidated(portfake.IO(), dir)
 
 	require.NoError(t, err)
 	assert.Len(t, got.Warnings, 0)
@@ -359,9 +360,9 @@ func TestLoadFromDirValidated_ExtractsWorkerIDFromFilename(t *testing.T) {
 	op := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "custom-id~slot-x",
 		Payload: Payload{Title: "Test", NodeType: "task"}}
 
-	require.NoError(t, AppendOp(logPath, op))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op))
 
-	got, err := LoadFromDirValidated(dir)
+	got, err := LoadFromDirValidated(portfake.IO(), dir)
 
 	require.NoError(t, err)
 	assert.Len(t, got.Warnings, 0)
@@ -380,10 +381,10 @@ func TestLoadFromDirValidated_KeysMapByBasename(t *testing.T) {
 	op2 := Op{Type: OpCreate, TargetID: "task-02", Timestamp: 101, WorkerID: "worker-b2",
 		Payload: Payload{Title: "Second", NodeType: "task"}}
 
-	require.NoError(t, AppendOp(logPath1, op1))
-	require.NoError(t, AppendOp(logPath2, op2))
+	require.NoError(t, AppendOp(portfake.IO(), logPath1, op1))
+	require.NoError(t, AppendOp(portfake.IO(), logPath2, op2))
 
-	got, err := LoadFromDirValidated(dir)
+	got, err := LoadFromDirValidated(portfake.IO(), dir)
 
 	require.NoError(t, err)
 	assert.Len(t, got.Warnings, 0)
@@ -405,10 +406,10 @@ func TestLoadFromDirValidated_AllMismatchedOps(t *testing.T) {
 	op2 := Op{Type: OpCreate, TargetID: "task-02", Timestamp: 101, WorkerID: "worker-wrong",
 		Payload: Payload{Title: "Wrong2", NodeType: "task"}}
 
-	require.NoError(t, AppendOp(logPath, op1))
-	require.NoError(t, AppendOp(logPath, op2))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op1))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op2))
 
-	got, err := LoadFromDirValidated(dir)
+	got, err := LoadFromDirValidated(portfake.IO(), dir)
 
 	require.NoError(t, err)
 	assert.Len(t, got.Items, 0)
@@ -430,13 +431,13 @@ func TestLoadFromDirValidated_AcceptedOpsFollowedByTrailingRejected(t *testing.T
 
 	acceptedOp := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-a1",
 		Payload: Payload{Title: "Accepted", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath, acceptedOp))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, acceptedOp))
 
 	rejectedOp := Op{Type: OpNote, TargetID: "task-01", Timestamp: 101, WorkerID: "worker-wrong",
 		Payload: Payload{Msg: "This op should be rejected"}}
-	require.NoError(t, AppendOp(logPath, rejectedOp))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, rejectedOp))
 
-	got, err := LoadFromDirValidated(dir)
+	got, err := LoadFromDirValidated(portfake.IO(), dir)
 
 	require.NoError(t, err)
 	assert.Len(t, got.Items, 1)
@@ -460,7 +461,7 @@ func TestLoadFromDirValidated_AcceptedOpsFollowedByTrailingCorrupt(t *testing.T)
 
 	acceptedOp := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-a1",
 		Payload: Payload{Title: "Accepted", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath, acceptedOp))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, acceptedOp))
 
 	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0644)
 	require.NoError(t, err)
@@ -468,7 +469,7 @@ func TestLoadFromDirValidated_AcceptedOpsFollowedByTrailingCorrupt(t *testing.T)
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 
-	got, err := LoadFromDirValidated(dir)
+	got, err := LoadFromDirValidated(portfake.IO(), dir)
 
 	require.Error(t, err)
 	assert.Empty(t, got.Items)

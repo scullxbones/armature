@@ -10,18 +10,17 @@ import (
 
 	"github.com/scullxbones/armature/internal/gitoid"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/scullxbones/armature/internal/ops"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func initAtSHATestRepo(t *testing.T) (string, *adapters.Client) {
+func initAtSHATestRepo(t *testing.T) (string, *gittest.Repo) {
 	t.Helper()
 	dir := gittest.InitRepo(t)
 	gittest.Git(t, dir, "commit", "--allow-empty", "-m", "init")
-	return dir, adapters.New(dir)
+	return dir, gittest.Open(dir)
 }
 
 func captureHEAD(t *testing.T, dir string) string {

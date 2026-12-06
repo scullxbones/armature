@@ -159,17 +159,17 @@ func TestDeliveryRecordRetryPreservesIntegrationBranch_REQ_LNGHZN_S11_T1(t *test
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	before, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	before, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	require.Equal(t, "main", before.IntegrationBranch)
 	require.NotEmpty(t, before.Base)
 	require.NotEmpty(t, before.Tip)
 
 	cfgPath := filepath.Join(getTestContext(t, repo).IssuesDir, "config.json")
-	cfg, err := config.LoadConfig(cfgPath)
+	cfg, err := config.LoadConfig(armIO(), cfgPath)
 	require.NoError(t, err)
 	cfg.IntegrationBranch = "develop"
-	require.NoError(t, config.WriteConfig(cfgPath, cfg))
+	require.NoError(t, config.WriteConfig(armIO(), cfgPath, cfg))
 
 	out, err := runTrls(t, repo, "delivery", "record", "--issue", "task-01",
 		"--base", before.Base, "--tip", before.Tip)
@@ -178,7 +178,7 @@ func TestDeliveryRecordRetryPreservesIntegrationBranch_REQ_LNGHZN_S11_T1(t *test
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	after, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	after, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	assert.Equal(t, "main", after.IntegrationBranch,
 		"delivery record retry must keep the recorded integration branch")

@@ -51,7 +51,7 @@ func TestClaimTTLZeroAndNegativeRejected_REQ_CLAIMTTL(t *testing.T) {
 
 func claimOpCount(t *testing.T, logPath string) int {
 	t.Helper()
-	logged, err := ops.ReadLog(logPath)
+	logged, err := ops.ReadLog(armIO(), logPath)
 	if err != nil {
 		return 0
 	}

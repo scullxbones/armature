@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/require"
 )
 
@@ -122,7 +122,7 @@ func assertAppendOnlyTail(t *testing.T, torn, logBytes []byte) {
 func replayTornLog(t *testing.T, torn []byte, recovered ...ops.Op) ([]byte, error) {
 	t.Helper()
 	logPath := writeCrashLog(t, appendCrash{phase: appendPhaseTornRecord, logPrefix: torn}, recovered...)
-	_, readErr := ops.ReadLog(logPath)
+	_, readErr := ops.ReadLog(portfake.IO(), logPath)
 	logBytes, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 	return logBytes, readErr
@@ -131,7 +131,7 @@ func replayTornLog(t *testing.T, torn []byte, recovered ...ops.Op) ([]byte, erro
 func replayState(t *testing.T, crash appendCrash, recovered ...ops.Op) (*Issue, []byte, int) {
 	t.Helper()
 	logPath := writeCrashLog(t, crash, recovered...)
-	allOps, err := ops.ReadLog(logPath)
+	allOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	state, _, err := materializeAndReturn(filepath.Join(filepath.Dir(filepath.Dir(logPath)), "state"), allOps, map[string]int64{"worker-a.log": 1})
 	require.NoError(t, err)
@@ -151,10 +151,10 @@ func writeCrashLog(t *testing.T, crash appendCrash, recovered ...ops.Op) string 
 		require.NoError(t, os.WriteFile(logPath, crash.logPrefix, 0o600))
 	}
 	if crash.phase == appendPhasePendingMarker {
-		require.NoError(t, adapters.SimulatePendingMarker(logPath, crash.pendingStart, crash.pending))
+		require.NoError(t, portfake.SimulatePendingMarker(logPath, crash.pendingStart, crash.pending))
 	}
 	for _, op := range recovered {
-		require.NoError(t, ops.AppendOp(logPath, op))
+		require.NoError(t, ops.AppendOp(portfake.IO(), logPath, op))
 	}
 	return logPath
 }

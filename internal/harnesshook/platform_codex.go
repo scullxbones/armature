@@ -6,12 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
-type codexAdapter struct{}
+type codexAdapter struct{ fs ports.FS }
 
-func newCodexAdapter() *codexAdapter { return &codexAdapter{} }
+func newCodexAdapter(pio ports.IO) *codexAdapter { return &codexAdapter{fs: pio.FS} }
 
 func (a *codexAdapter) Name() string { return "codex" }
 
@@ -29,7 +29,7 @@ func (a *codexAdapter) Capabilities() PlatformCapabilities {
 
 func (a *codexAdapter) OwnsConfig(workdir string) (bool, error) {
 	path := filepath.Join(workdir, ".codex", "config.toml")
-	content, err := adapters.ReadFile(path)
+	content, err := a.fs.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return true, nil

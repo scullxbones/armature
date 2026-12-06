@@ -56,7 +56,7 @@ type gateReadWideningPath struct {
 }
 
 func locateMergedViolationGateRead(repoPath string, issue materialize.Issue) (mergedViolationGateRead, bool, error) {
-	worktrees, err := worktree.List(repoPath)
+	worktrees, err := worktree.List(armIO(), repoPath)
 	if err != nil {
 		return mergedViolationGateRead{}, false, fmt.Errorf("read worktree inventory: %w", err)
 	}
@@ -125,7 +125,7 @@ func removeClaimExclusionAfterWorktreeRemovalLocked(repoPath, destination, patte
 	if pattern == "" {
 		return nil
 	}
-	worktrees, err := worktree.List(repoPath)
+	worktrees, err := worktree.List(armIO(), repoPath)
 	if err != nil {
 		return fmt.Errorf("inspect worktrees before exclusion cleanup: %w", err)
 	}
@@ -142,7 +142,7 @@ func removeClaimExclusionAfterWorktreeRemovalLocked(repoPath, destination, patte
 }
 
 func removeWorktreeForIssueTracked(repoPath string, issue materialize.Issue, errWriter io.Writer) (worktreeRemoveOutcome, error) {
-	worktrees, err := worktree.List(repoPath)
+	worktrees, err := worktree.List(armIO(), repoPath)
 	if err != nil {
 		return worktreeSkipped, fmt.Errorf("read worktree inventory: %w", err)
 	}
@@ -162,7 +162,7 @@ func removeWorktreeForIssueTracked(repoPath string, issue materialize.Issue, err
 }
 
 func removeWorktreeAtPathTracked(repoPath string, issue materialize.Issue, selectedPath string, errWriter io.Writer) (worktreeRemoveOutcome, error) {
-	items, err := worktree.List(repoPath)
+	items, err := worktree.List(armIO(), repoPath)
 	if err != nil {
 		return worktreeSkipped, fmt.Errorf("revalidate worktree inventory: %w", err)
 	}
@@ -205,7 +205,7 @@ func removeWorktreeAtPathTracked(repoPath string, issue materialize.Issue, selec
 		_, _ = fmt.Fprintf(errWriter, "Warning: %s has pass-through entries in armature-hook.log\n", issue.ID)
 	}
 
-	branchName, recorded, err := deliverygate.RecordedClaimedBranch(selected.Path)
+	branchName, recorded, err := deliverygate.RecordedClaimedBranch(armIO(), selected.Path)
 	if err != nil {
 		return worktreeSkipped, fmt.Errorf("read recorded claimed branch for %s: %w", issue.ID, err)
 	}

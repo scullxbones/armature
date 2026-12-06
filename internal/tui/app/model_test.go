@@ -8,12 +8,13 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/fsnotify/fsnotify"
 	"github.com/scullxbones/armature/internal/materialize"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/scullxbones/armature/internal/tui/app"
 )
 
 func TestInitialScreenIsDAGTree(t *testing.T) {
 	t.Parallel()
-	m := app.New("/tmp/issues", "/tmp/issues/state/.tui", "default")
+	m := app.New(portfake.IO(), "/tmp/issues", "/tmp/issues/state/.tui", "default")
 	if m.CurrentScreen() != app.ScreenDAGTree {
 		t.Errorf("initial screen = %v, want ScreenDAGTree", m.CurrentScreen())
 	}
@@ -21,7 +22,7 @@ func TestInitialScreenIsDAGTree(t *testing.T) {
 
 func TestScreenSwitchByNumber(t *testing.T) {
 	t.Parallel()
-	m := app.New("/tmp/issues", "/tmp/issues/state/.tui", "default")
+	m := app.New(portfake.IO(), "/tmp/issues", "/tmp/issues/state/.tui", "default")
 	for key, want := range map[string]app.ScreenID{
 		"1": app.ScreenDAGTree,
 		"2": app.ScreenWorkers,
@@ -42,7 +43,7 @@ func TestScreenSwitchByNumber(t *testing.T) {
 
 func TestSetStatePropagates(t *testing.T) {
 	t.Parallel()
-	m := app.New("/tmp/issues", "/tmp/issues/state/.tui", "default")
+	m := app.New(portfake.IO(), "/tmp/issues", "/tmp/issues/state/.tui", "default")
 	state := &materialize.State{Issues: map[string]*materialize.Issue{
 		"T1": {ID: "T1", Status: "open"},
 	}}
@@ -55,7 +56,7 @@ func TestSetStatePropagates(t *testing.T) {
 
 func TestNavBarShowsValidateBadgeWhenErrors(t *testing.T) {
 	t.Parallel()
-	m := app.New("/tmp/issues", "/tmp/issues/state/.tui", "default")
+	m := app.New(portfake.IO(), "/tmp/issues", "/tmp/issues/state/.tui", "default")
 	state := &materialize.State{Issues: map[string]*materialize.Issue{
 		"T1": {ID: "T1", Status: "open"},
 	}}
@@ -68,7 +69,7 @@ func TestNavBarShowsValidateBadgeWhenErrors(t *testing.T) {
 
 func TestNavBar_BrandIsArmTui_REQ_BUG_1783480206(t *testing.T) {
 	t.Parallel()
-	m := app.New("/tmp/issues", "/tmp/issues/state/.tui", "worker-xyz")
+	m := app.New(portfake.IO(), "/tmp/issues", "/tmp/issues/state/.tui", "worker-xyz")
 	nav := m.NavBar()
 	if !strings.Contains(nav, "arm tui · worker-xyz") {
 		t.Errorf("nav brand must name arm tui, got: %q", nav)
@@ -80,7 +81,7 @@ func TestNavBar_BrandIsArmTui_REQ_BUG_1783480206(t *testing.T) {
 
 func TestQuitKey(t *testing.T) {
 	t.Parallel()
-	m := app.New("/tmp/issues", "/tmp/issues/state/.tui", "default")
+	m := app.New(portfake.IO(), "/tmp/issues", "/tmp/issues/state/.tui", "default")
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 	if cmd == nil {
 		t.Error("q should return a quit command")
@@ -89,7 +90,7 @@ func TestQuitKey(t *testing.T) {
 
 func TestInitIncludesInitialRefresh(t *testing.T) {
 	t.Parallel()
-	m := app.New("/tmp/issues", "/tmp/issues/state/.tui", "default")
+	m := app.New(portfake.IO(), "/tmp/issues", "/tmp/issues/state/.tui", "default")
 	cmd := m.Init()
 	if cmd == nil {
 		t.Fatal("Init() returned nil cmd")
@@ -126,7 +127,7 @@ func TestInitIncludesInitialRefresh(t *testing.T) {
 
 func TestLiveModeRefreshMsgRestartsListener(t *testing.T) {
 	t.Parallel()
-	m := app.New("/tmp/issues", "/tmp/issues/state/.tui", "default")
+	m := app.New(portfake.IO(), "/tmp/issues", "/tmp/issues/state/.tui", "default")
 
 	w, err := fsnotify.NewWatcher()
 	if err != nil {

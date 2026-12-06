@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/commitref"
+	"github.com/scullxbones/armature/internal/ports"
 	"github.com/scullxbones/armature/internal/scopematch"
 )
 
@@ -25,17 +25,17 @@ type gateResult struct {
 
 // DeliveryGate evaluates clean tree, scope containment, and commit reference.
 // Each check exposes Pass and Remediation.
-func DeliveryGate(worktreePath, issueID, baseCommit string, scope []string) *gateResult {
-	rng, commitRef := commitReferenceCheck(worktreePath, baseCommit, issueID)
+func DeliveryGate(pio ports.IO, worktreePath, issueID, baseCommit string, scope []string) *gateResult {
+	rng, commitRef := commitReferenceCheck(pio, worktreePath, baseCommit, issueID)
 	return &gateResult{
-		CleanTree:        cleanTreeCheck(worktreePath),
-		ScopeContainment: scopeContainmentCheck(worktreePath, rng.base, rng.head, scope),
+		CleanTree:        cleanTreeCheck(pio, worktreePath),
+		ScopeContainment: scopeContainmentCheck(pio, worktreePath, rng.base, rng.head, scope),
 		CommitReference:  commitRef,
 	}
 }
 
-func cleanTreeCheck(worktreePath string) checkResult {
-	git := adapters.New(worktreePath)
+func cleanTreeCheck(pio ports.IO, worktreePath string) checkResult {
+	git := pio.Git.Open(worktreePath)
 
 	entries, err := git.DirtyEntries()
 	if err != nil {
@@ -66,14 +66,14 @@ func cleanTreeCheck(worktreePath string) checkResult {
 	return checkResult{Pass: true, Remediation: ""}
 }
 
-func armatureStateNoise(entry adapters.DirtyEntry) bool {
+func armatureStateNoise(entry ports.DirtyEntry) bool {
 	const armatureStateDir = ".armature/"
 	return strings.HasPrefix(entry.Path, armatureStateDir) &&
 		(entry.OldPath == "" || strings.HasPrefix(entry.OldPath, armatureStateDir))
 }
 
-func scopeContainmentCheck(worktreePath, baseCommit, head string, scope []string) checkResult {
-	git := adapters.New(worktreePath)
+func scopeContainmentCheck(pio ports.IO, worktreePath, baseCommit, head string, scope []string) checkResult {
+	git := pio.Git.Open(worktreePath)
 
 	entries, err := git.DiffNameStatusRange(baseCommit, head)
 	if err != nil {
@@ -105,8 +105,8 @@ func scopeContainmentCheck(worktreePath, baseCommit, head string, scope []string
 	return checkResult{Pass: true, Remediation: ""}
 }
 
-func commitReferenceCheck(worktreePath, baseCommit, issueID string) (deliveryRange, checkResult) {
-	git := adapters.New(worktreePath)
+func commitReferenceCheck(pio ports.IO, worktreePath, baseCommit, issueID string) (deliveryRange, checkResult) {
+	git := pio.Git.Open(worktreePath)
 	return deliveryRef(git, baseCommit, issueID)
 }
 
@@ -115,7 +115,7 @@ type deliveryRange struct {
 	head string
 }
 
-func deliveryRef(git *adapters.Client, baseCommit, issueID string) (deliveryRange, checkResult) {
+func deliveryRef(git ports.Git, baseCommit, issueID string) (deliveryRange, checkResult) {
 	worktreeRange := deliveryRange{base: baseCommit, head: "HEAD"}
 	worktreeResult := commitReferenceAgainst(git, worktreeRange.base, worktreeRange.head, issueID)
 	if worktreeResult.Pass {
@@ -132,7 +132,7 @@ func deliveryRef(git *adapters.Client, baseCommit, issueID string) (deliveryRang
 	return worktreeRange, worktreeResult
 }
 
-func hasMatchingReference(git *adapters.Client, baseCommit, head, issueID string) bool {
+func hasMatchingReference(git ports.Git, baseCommit, head, issueID string) bool {
 	entries, err := git.LogRange(baseCommit, head)
 	if err != nil {
 		return false
@@ -140,7 +140,7 @@ func hasMatchingReference(git *adapters.Client, baseCommit, head, issueID string
 	return logContainsMatchingReference(entries, issueID)
 }
 
-func logContainsMatchingReference(entries []adapters.LogEntry, issueID string) bool {
+func logContainsMatchingReference(entries []ports.LogEntry, issueID string) bool {
 	for _, entry := range entries {
 		if commitref.IsValidReference(entry.Subject, entry.ParentCount(), issueID) {
 			return true
@@ -149,7 +149,7 @@ func logContainsMatchingReference(entries []adapters.LogEntry, issueID string) b
 	return false
 }
 
-func isolatedPrimaryEvidence(git *adapters.Client, baseCommit, primary, issueID string) (deliveryRange, checkResult, bool) {
+func isolatedPrimaryEvidence(git ports.Git, baseCommit, primary, issueID string) (deliveryRange, checkResult, bool) {
 	entries, err := git.LogRange(baseCommit, primary)
 	if err != nil {
 		return deliveryRange{}, checkResult{}, false
@@ -170,14 +170,14 @@ func isolatedPrimaryEvidence(git *adapters.Client, baseCommit, primary, issueID 
 	return deliveryRange{}, checkResult{}, false
 }
 
-func completePrimaryLanding(git *adapters.Client, rangeEntries []adapters.LogEntry, matching adapters.LogEntry) deliveryRange {
+func completePrimaryLanding(git ports.Git, rangeEntries []ports.LogEntry, matching ports.LogEntry) deliveryRange {
 	if rng, ok := enclosingMergeLanding(git, rangeEntries, matching); ok {
 		return rng
 	}
 	return deliveryRange{base: matching.Parents[0], head: matching.SHA}
 }
 
-func enclosingMergeLanding(git *adapters.Client, rangeEntries []adapters.LogEntry, matching adapters.LogEntry) (deliveryRange, bool) {
+func enclosingMergeLanding(git ports.Git, rangeEntries []ports.LogEntry, matching ports.LogEntry) (deliveryRange, bool) {
 	for _, merge := range rangeEntries {
 		if len(merge.Parents) < 2 {
 			continue
@@ -198,7 +198,7 @@ func enclosingMergeLanding(git *adapters.Client, rangeEntries []adapters.LogEntr
 	return deliveryRange{}, false
 }
 
-func primaryBranchRefs(git *adapters.Client) []string {
+func primaryBranchRefs(git ports.Git) []string {
 	var refs []string
 	for _, ref := range []string{"refs/heads/main", "refs/heads/master"} {
 		if _, err := git.ResolveRevision(ref); err == nil {
@@ -208,7 +208,7 @@ func primaryBranchRefs(git *adapters.Client) []string {
 	return refs
 }
 
-func commitReferenceAgainst(git *adapters.Client, baseCommit, head, issueID string) checkResult {
+func commitReferenceAgainst(git ports.Git, baseCommit, head, issueID string) checkResult {
 	entries, err := git.LogRange(baseCommit, head)
 	if err != nil {
 		return checkResult{
@@ -248,7 +248,7 @@ func commitReferenceAgainst(git *adapters.Client, baseCommit, head, issueID stri
 	return checkResult{Pass: true, Remediation: ""}
 }
 
-func netDeliveryEmpty(git *adapters.Client, baseCommit, head string) (bool, error) {
+func netDeliveryEmpty(git ports.Git, baseCommit, head string) (bool, error) {
 	diffEntries, err := git.DiffNameStatusRange(baseCommit, head)
 	if err != nil {
 		return false, err

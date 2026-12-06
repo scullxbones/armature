@@ -49,7 +49,7 @@ func appendRawCreate(logPath, workerID, id, dod, scope string) error {
 }
 
 func appendRawCreateConfidence(logPath, workerID, id, dod, scope, confidence string) error {
-	return ops.AppendOp(logPath, ops.Op{
+	return ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpCreate,
 		TargetID:  id,
 		Timestamp: nowEpoch(),
@@ -84,7 +84,7 @@ func plantVerifiedTaskUnder(t *testing.T, repo, id, scope, parent string) {
 	ctx := getTestContext(t, repo)
 	workerID, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	err = ops.AppendOp(logPath, ops.Op{
+	err = ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpCreate,
 		TargetID:  id,
 		Timestamp: nowEpoch(),
@@ -104,14 +104,14 @@ func plantVerifiedTaskUnder(t *testing.T, repo, id, scope, parent string) {
 
 func getTestContext(t *testing.T, repo string) *config.Context {
 	t.Helper()
-	ctx, err := config.ResolveContext(repo)
+	ctx, err := config.ResolveContext(armIO(), repo)
 	require.NoError(t, err, "failed to resolve context for test repo %q", repo)
 	return ctx
 }
 
 func landDelivery(t *testing.T, repo, issueID string) (base, tip string) {
 	t.Helper()
-	loaded, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", issueID+".json"))
+	loaded, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", issueID+".json"))
 	require.NoError(t, err)
 	issue := &loaded
 	require.NotEmpty(t, issue.Base, "issue %s missing delivery base", issueID)
@@ -402,7 +402,7 @@ func inferTestIssueType(issueID string) string {
 }
 
 func testIssueType(repo, issueID string) string {
-	ctx, err := config.ResolveContext(repo)
+	ctx, err := config.ResolveContext(armIO(), repo)
 	if err != nil {
 		return inferTestIssueType(issueID)
 	}
@@ -670,7 +670,7 @@ func TestMaterializeCommandPassesOpsWorktree_REQ_CLAIMORD_W14(t *testing.T) {
 	cmdMat.SetArgs([]string{"materialize", "--repo", repo})
 	require.NoError(t, cmdMat.Execute())
 
-	cp, err := materialize.LoadCheckpoint(filepath.Join(getTestStateDir(t, repo), "checkpoint.json"))
+	cp, err := materialize.LoadCheckpoint(armIO(), filepath.Join(getTestStateDir(t, repo), "checkpoint.json"))
 	require.NoError(t, err)
 	require.NotEmpty(t, cp.LastCommitSHA, "arm materialize must pass OpsWorktree so the commit checkpoint is written")
 }
@@ -756,7 +756,7 @@ func writeArmatureLayout(repo, workerID string) (string, error) {
 		return "", err
 	}
 	cfg := config.DefaultConfig("go")
-	if err := config.WriteConfig(filepath.Join(armatureDir, "config.json"), cfg); err != nil {
+	if err := config.WriteConfig(armIO(), filepath.Join(armatureDir, "config.json"), cfg); err != nil {
 		return "", err
 	}
 	if err := gittest.SetLocalConfig(repo, "armature.ops-worktree-path", armatureDir); err != nil {
@@ -769,7 +769,7 @@ func writeArmatureLayout(repo, workerID string) (string, error) {
 }
 
 func appendTemplateTask(repo string) error {
-	ctx, err := config.ResolveContext(repo)
+	ctx, err := config.ResolveContext(armIO(), repo)
 	if err != nil {
 		return err
 	}
@@ -777,7 +777,7 @@ func appendTemplateTask(repo string) error {
 	if err != nil {
 		return err
 	}
-	return ops.AppendOp(logPath, ops.Op{
+	return ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpCreate,
 		TargetID:  "task-01",
 		Timestamp: nowEpoch(),
@@ -865,7 +865,7 @@ func TestSetupRepoWithTaskCopiesAreIndependent(t *testing.T) {
 	ctx := getTestContext(t, b)
 	_, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	logged, err := ops.ReadLog(logPath)
+	logged, err := ops.ReadLog(armIO(), logPath)
 	require.NoError(t, err)
 	for _, op := range logged {
 		assert.NotEqual(t, "task-99", op.TargetID)
@@ -1233,7 +1233,7 @@ func TestSync_TransitionsMergedBranchIssuesToMerged(t *testing.T) {
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	index, err := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, err := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, err)
 	assert.Equal(t, "merged", index["T-001"].Status)
 }
@@ -1283,7 +1283,7 @@ func TestSync_DryRun_PrintsPlanWithoutWritingOps(t *testing.T) {
 	landDeliveryAndAttest(t, repo, "T-001")
 
 	issuesDir := filepath.Join(repo, ".armature")
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 	workerID = slottedWorkerID(workerID)
 	logPath := filepath.Join(issuesDir, "ops", workerID+".log")
@@ -1297,7 +1297,7 @@ func TestSync_DryRun_PrintsPlanWithoutWritingOps(t *testing.T) {
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	index, err := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, err := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, err)
 	assert.Equal(t, "done", index["T-001"].Status)
 
@@ -1343,7 +1343,7 @@ func TestDecomposeRevert_DryRun_PrintsPlanWithoutWritingOps(t *testing.T) {
 	require.NoError(t, err)
 
 	issuesDir := filepath.Join(repo, ".armature")
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 	logPath := filepath.Join(issuesDir, "ops", workerID+".log")
 	statBefore, err := os.Stat(logPath)
@@ -1361,7 +1361,7 @@ func TestDecomposeRevert_DryRun_PrintsPlanWithoutWritingOps(t *testing.T) {
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	index, err := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, err := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, err)
 	assert.Equal(t, "open", index["PLAN-001"].Status)
 	assert.Equal(t, "open", index["PLAN-002"].Status)
@@ -1609,7 +1609,7 @@ func TestDualBranch_DoneToMergedWorkflow(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	index, err := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, err := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, err)
 	assert.Equal(t, "merged", index["F-001"].Status)
 
@@ -1637,7 +1637,7 @@ func TestAppCtxStateDirSet(t *testing.T) {
 
 	_, err = runTrls(t, repo, "worker-init")
 	require.NoError(t, err)
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 
 	_, err = runTrls(t, repo, "list")
@@ -1944,7 +1944,7 @@ func TestReopenCommand(t *testing.T) {
 	ctx := getTestContext(t, repo)
 	workerID, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpAmend,
 		TargetID:  "task-01",
 		Timestamp: nowEpoch(),
@@ -2100,7 +2100,7 @@ func TestValidateCmd_CoverageOutput_HumanFormat(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 	logPath := filepath.Join(repo, ".armature", "ops", fmt.Sprintf("%s.log", workerID))
 
@@ -2112,7 +2112,7 @@ func TestValidateCmd_CoverageOutput_HumanFormat(t *testing.T) {
 			WorkerID:  workerID,
 			Payload:   ops.Payload{SourceID: "src-abc"},
 		}
-		require.NoError(t, ops.AppendOp(logPath, sourceLinkOp))
+		require.NoError(t, ops.AppendOp(armIO(), logPath, sourceLinkOp))
 
 		out, err := runTrls(t, repo, "validate", "--format", "human")
 		require.NoError(t, err)
@@ -2129,7 +2129,7 @@ func TestValidateCmd_CoverageOutput_HumanFormat(t *testing.T) {
 			WorkerID:  workerID,
 			Payload:   ops.Payload{Confirmed: true},
 		}
-		require.NoError(t, ops.AppendOp(logPath, citationAcceptedOp))
+		require.NoError(t, ops.AppendOp(armIO(), logPath, citationAcceptedOp))
 
 		out, err := runTrls(t, repo, "validate", "--format", "human")
 		require.NoError(t, err)
@@ -2181,7 +2181,7 @@ func TestClaimAutoAdvancesParentToInProgress(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	index, loadErr := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, loadErr := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, loadErr)
 	require.Equal(t, "open", index["story-01"].Status, "story should start as open")
 
@@ -2202,7 +2202,7 @@ func TestClaimAutoAdvancesParentToInProgress(t *testing.T) {
 			continue
 		}
 		logPath := opsDir + "/" + entry.Name()
-		logOps, readOpErr := ops.ReadLog(logPath)
+		logOps, readOpErr := ops.ReadLog(armIO(), logPath)
 		require.NoError(t, readOpErr)
 		for _, op := range logOps {
 			if op.Type == ops.OpTransition && op.TargetID == "story-01" && op.Payload.To == ops.StatusInProgress {
@@ -2230,7 +2230,7 @@ func TestUnassignReleasesClaimedToOpen(t *testing.T) {
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	index, loadErr := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, loadErr := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, loadErr)
 	require.Equal(t, ops.StatusClaimed, index["task-01"].Status, "task should be claimed before unassign")
 
@@ -2251,7 +2251,7 @@ func TestUnassignReleasesClaimedToOpen(t *testing.T) {
 			continue
 		}
 		logPath := filepath.Join(opsDir, entry.Name())
-		logOps, readOpErr := ops.ReadLog(logPath)
+		logOps, readOpErr := ops.ReadLog(armIO(), logPath)
 		require.NoError(t, readOpErr)
 		for _, op := range logOps {
 			if op.Type == ops.OpTransition && op.TargetID == "task-01" && op.Payload.To == ops.StatusOpen {
@@ -2263,7 +2263,7 @@ func TestUnassignReleasesClaimedToOpen(t *testing.T) {
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	index2, loadErr2 := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index2, loadErr2 := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, loadErr2)
 	assert.Equal(t, ops.StatusOpen, index2["task-01"].Status, "task status should be open after unassign")
 }
@@ -3669,7 +3669,7 @@ func TestCreateCommand_WithAcceptanceFlag(t *testing.T) {
 
 	stateDir := getTestStateDir(t, repo)
 	issuePath := filepath.Join(stateDir, "issues", "acc-01.json")
-	issue, err := materialize.LoadIssue(issuePath)
+	issue, err := materialize.LoadIssue(armIO(), issuePath)
 	require.NoError(t, err)
 	assert.NotEmpty(t, issue.Acceptance, "acceptance should be set from --acceptance flag on create")
 
@@ -3698,7 +3698,7 @@ func TestCreateCommand_WithContextFilesFlag(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "ctx-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "ctx-01.json"))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"docs/adr.md", "docs/design.md"}, issue.ContextFiles)
 }
@@ -3728,7 +3728,7 @@ func TestAmendCommand_ReplacesAndClearsContextFiles(t *testing.T) {
 	require.NoError(t, err)
 
 	issuePath := filepath.Join(getTestStateDir(t, repo), "issues", "ctx-amend-01.json")
-	issue, err := materialize.LoadIssue(issuePath)
+	issue, err := materialize.LoadIssue(armIO(), issuePath)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"docs/replaced.md", "docs/extra.md"}, issue.ContextFiles)
 
@@ -3737,7 +3737,7 @@ func TestAmendCommand_ReplacesAndClearsContextFiles(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err = materialize.LoadIssue(issuePath)
+	issue, err = materialize.LoadIssue(armIO(), issuePath)
 	require.NoError(t, err)
 	assert.Empty(t, issue.ContextFiles)
 }
@@ -4080,7 +4080,7 @@ func TestReparentCommand_HappyPath(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	index, err := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, err := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, err)
 	entry, ok := index["task-01"]
 	require.True(t, ok, "task-01 must exist")
@@ -4207,7 +4207,7 @@ func TestCommand_RefusesUnmigratedLayout_REQ_LNGHZN_S1_T4(t *testing.T) {
 	require.NoError(t, os.MkdirAll(issuesDir, 0o755), "create .arm/.armature directory structure")
 
 	cfg := config.DefaultConfig("go")
-	require.NoError(t, config.WriteConfig(filepath.Join(issuesDir, "config.json"), cfg))
+	require.NoError(t, config.WriteConfig(armIO(), filepath.Join(issuesDir, "config.json"), cfg))
 
 	require.NoError(t, os.MkdirAll(filepath.Join(issuesDir, "ops"), 0o755))
 
@@ -4237,7 +4237,7 @@ func TestCommand_RefusesUnmigratedLayout_REQ_LNGHZN_S1_T4(t *testing.T) {
 
 	armatureWorktreePath := filepath.Join(repo, ".armature")
 	require.NoError(t, os.MkdirAll(filepath.Join(armatureWorktreePath, "ops"), 0o755), "create collapsed layout")
-	require.NoError(t, config.WriteConfig(filepath.Join(armatureWorktreePath, "config.json"), cfg))
+	require.NoError(t, config.WriteConfig(armIO(), filepath.Join(armatureWorktreePath, "config.json"), cfg))
 	run(t, repo, "git", "config", "armature.ops-worktree-path", armatureWorktreePath)
 
 	_, err = runTrls(t, repo, "list")
@@ -4255,7 +4255,7 @@ func TestCommand_CustomOpsWorktreeLayout_REQ_LNGHZN_S1_T4(t *testing.T) {
 	legacyIssuesDir := filepath.Join(customWorktree, config.StateDirName)
 	cfg := config.DefaultConfig("go")
 	require.NoError(t, os.MkdirAll(filepath.Join(legacyIssuesDir, "ops"), 0o755))
-	require.NoError(t, config.WriteConfig(filepath.Join(legacyIssuesDir, "config.json"), cfg))
+	require.NoError(t, config.WriteConfig(armIO(), filepath.Join(legacyIssuesDir, "config.json"), cfg))
 	run(t, repo, "git", "config", "armature.ops-worktree-path", customWorktree)
 
 	_, err := runTrls(t, repo, "list")
@@ -4271,7 +4271,7 @@ func TestCommand_CustomOpsWorktreeLayout_REQ_LNGHZN_S1_T4(t *testing.T) {
 
 	require.NoError(t, os.RemoveAll(legacyIssuesDir))
 	require.NoError(t, os.MkdirAll(filepath.Join(customWorktree, "ops"), 0o755))
-	require.NoError(t, config.WriteConfig(filepath.Join(customWorktree, "config.json"), cfg))
+	require.NoError(t, config.WriteConfig(armIO(), filepath.Join(customWorktree, "config.json"), cfg))
 
 	_, err = runTrls(t, repo, "list")
 	if err != nil {
@@ -4488,7 +4488,7 @@ func TestBareArmForwardsSnapshotWarnings_REQ_AOC_S2_T5(t *testing.T) {
 	repo := setupRepoWithTask(t)
 	opsDir := filepath.Join(repo, ".armature", "ops")
 	unknownLog := filepath.Join(opsDir, "worker-unknown.log")
-	require.NoError(t, ops.AppendOp(unknownLog, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), unknownLog, ops.Op{
 		Type:      "unknown_future_type",
 		TargetID:  "task-01",
 		Timestamp: nowEpoch(),

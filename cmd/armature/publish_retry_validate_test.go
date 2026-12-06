@@ -59,7 +59,7 @@ func TestPublishRetryRevalidates_REQ_PUBLISH_VALIDATE(t *testing.T) {
 
 	rivalLog := filepath.Join(competing, "ops", "retry-rival-worker.log")
 	require.NoError(t, os.MkdirAll(filepath.Dir(rivalLog), 0o755))
-	require.NoError(t, ops.AppendOp(rivalLog, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), rivalLog, ops.Op{
 		Type:      ops.OpCreate,
 		TargetID:  "RETRY-RIVAL-TASK",
 		Timestamp: nowEpoch(),
@@ -117,14 +117,14 @@ func TestOverlayIncludesRemoteSources_REQ_PUBLISH_VALIDATE(t *testing.T) {
 	staleID := "00000000-0000-0000-0000-000000000001"
 	stale := sources.Manifest{}
 	stale.Upsert(sources.SourceEntry{ID: staleID, Title: "stale-local"})
-	require.NoError(t, sources.WriteManifest(filepath.Join(worktree, "sources"), stale))
+	require.NoError(t, sources.WriteManifest(armIO(), filepath.Join(worktree, "sources"), stale))
 
 	gc := adapters.New(worktree)
 	valCtx, cleanup, err := contextWithPublishedOps(&config.Context{IssuesDir: worktree}, gc)
 	require.NoError(t, err)
 	t.Cleanup(cleanup)
 
-	got, err := sources.ReadManifest(filepath.Join(valCtx.IssuesDir, "sources"))
+	got, err := sources.ReadManifest(armIO(), filepath.Join(valCtx.IssuesDir, "sources"))
 	require.NoError(t, err)
 	_, ok := got.Get(sourceID)
 	assert.True(t, ok, "overlay must union remote sources/manifest.json into the candidate graph")

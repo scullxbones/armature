@@ -114,7 +114,7 @@ func countAssessmentAttestedOps(t *testing.T, repo string) int {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".log") {
 			continue
 		}
-		logged, err := ops.ReadLog(filepath.Join(opsDir, entry.Name()))
+		logged, err := ops.ReadLog(armIO(), filepath.Join(opsDir, entry.Name()))
 		require.NoError(t, err)
 		for _, op := range logged {
 			if op.Type == ops.OpAssessmentAttested {

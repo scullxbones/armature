@@ -100,7 +100,7 @@ func TestFoldWorkerStatusFromClaimOwnerActivity_ForeignTransitionDoesNotExtendLe
 func TestWorkersCommand_SlottedRowsDoNotInheritSiblingClaim_REQ_CLAIMTTL(t *testing.T) {
 	t.Parallel()
 	repo := setupRepoWithTask(t)
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 
 	opsDir := filepath.Join(repo, ".armature", "ops")
@@ -108,14 +108,14 @@ func TestWorkersCommand_SlottedRowsDoNotInheritSiblingClaim_REQ_CLAIMTTL(t *test
 	now := time.Now().Unix()
 	slotA := workerID + "~slot-a"
 	slotB := workerID + "~slot-b"
-	require.NoError(t, ops.AppendOp(filepath.Join(opsDir, slotA+".log"), ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), filepath.Join(opsDir, slotA+".log"), ops.Op{
 		Type:      ops.OpClaim,
 		TargetID:  "task-01",
 		Timestamp: now - 30,
 		WorkerID:  slotA,
 		Payload:   ops.Payload{TTL: 60, ClaimToken: "tok-a"},
 	}))
-	require.NoError(t, ops.AppendOp(filepath.Join(opsDir, slotB+".log"), ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), filepath.Join(opsDir, slotB+".log"), ops.Op{
 		Type:      ops.OpNote,
 		TargetID:  "task-02",
 		Timestamp: now - 10,
@@ -148,16 +148,16 @@ func TestWorkersCommand_ReplaysOwnershipOnce_REQ_CLAIMTTL(t *testing.T) {
 	}
 
 	repo := setupRepoWithTask(t)
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 	opsDir := filepath.Join(repo, ".armature", "ops")
 	require.NoError(t, os.MkdirAll(opsDir, 0o755))
 	now := time.Now().Unix()
-	require.NoError(t, ops.AppendOp(filepath.Join(opsDir, workerID+"~slot-a.log"), ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), filepath.Join(opsDir, workerID+"~slot-a.log"), ops.Op{
 		Type: ops.OpClaim, TargetID: "task-01", Timestamp: now - 30, WorkerID: workerID + "~slot-a",
 		Payload: ops.Payload{TTL: 60},
 	}))
-	require.NoError(t, ops.AppendOp(filepath.Join(opsDir, workerID+"~slot-b.log"), ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), filepath.Join(opsDir, workerID+"~slot-b.log"), ops.Op{
 		Type: ops.OpNote, TargetID: "task-02", Timestamp: now - 10, WorkerID: workerID + "~slot-b",
 	}))
 

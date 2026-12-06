@@ -40,7 +40,7 @@ func rollbackClaim(
 
 func createWorktreeAndBranch(repoPath, worktreePath, issueID string, issue materialize.Issue, stillOwns func() bool, sourceArgs ...string) error {
 	workerID := "test-worker"
-	if ident, err := worker.ResolveIdentity(worker.IdentityInput{RepoPath: repoPath}); err == nil && ident.ID != "" {
+	if ident, err := worker.ResolveIdentity(armIO(), worker.IdentityInput{RepoPath: repoPath}); err == nil && ident.ID != "" {
 		workerID = ident.ID
 	}
 	return createWorktreeAndBranchWithExclusion(repoPath, worktreePath, issueID, workerID, issue, stillOwns, "", nil, sourceArgs...)
@@ -159,7 +159,7 @@ func TestClaimExistingWorktreePersistsComputedForkPointWhenDiverged_REQ_LNGHZN_S
 	}
 	_, err = os.ReadFile(filepath.Join(actualGitDir, "armature-base-commit")) //nolint:gosec
 	assert.Error(t, err, "existing worktree must not receive a guessed base commit")
-	_, err = deliverygate.GatedBaseCommit(worktreePath, "task-01", adapters.New(worktreePath))
+	_, err = deliverygate.GatedBaseCommit(armIO(), worktreePath, "task-01", adapters.New(worktreePath))
 	assert.Error(t, err, "delivery gate must fail closed when legacy provenance is missing")
 	assert.Contains(t, err.Error(), "no recorded base commit")
 }
@@ -195,7 +195,7 @@ func TestClaimExistingWorktreeBaseCommitGoesStaleAfterRebase_REQ_LNGHZN_S4(t *te
 
 	run(t, worktreePath, "git", "rebase", defaultBranch)
 
-	_, err := deliverygate.GatedBaseCommit(worktreePath, "task-01", adapters.New(worktreePath))
+	_, err := deliverygate.GatedBaseCommit(armIO(), worktreePath, "task-01", adapters.New(worktreePath))
 	assert.Error(t, err, "pre-existing worktree provenance must fail closed after rebase")
 	assert.Contains(t, err.Error(), "no recorded base commit")
 }
@@ -214,7 +214,7 @@ func TestClaimExistingWorktreePersistsBaseCommitWhenNotDiverged_REQ_LNGHZN_S4(t 
 	cmd.SetArgs([]string{"claim", "--repo", repo, "--issue", "task-01", "--worktree"})
 	require.NoError(t, cmd.Execute())
 
-	_, err := deliverygate.GatedBaseCommit(worktreePath, "task-01", adapters.New(worktreePath))
+	_, err := deliverygate.GatedBaseCommit(armIO(), worktreePath, "task-01", adapters.New(worktreePath))
 	assert.Error(t, err, "a pre-existing worktree must not receive a guessed base commit")
 	assert.Contains(t, err.Error(), "no recorded base commit")
 }
@@ -316,7 +316,7 @@ func TestClaim_AllEntryPathsPersistBaseCommitViaConsolidatedFunction(t *testing.
 		cmd.SetArgs([]string{"claim", "--repo", repo, "--issue", "task-01", "--worktree"})
 		require.NoError(t, cmd.Execute())
 
-		_, err := deliverygate.GatedBaseCommit(worktreePath, "task-01", adapters.New(worktreePath))
+		_, err := deliverygate.GatedBaseCommit(armIO(), worktreePath, "task-01", adapters.New(worktreePath))
 		assert.Error(t, err, "existing-worktree path must not synthesize branch-point metadata")
 	})
 }
@@ -998,7 +998,7 @@ func TestClaimDoesNotCreateWorktreeWhenOverlapFails(t *testing.T) {
 		WorkerID:  otherWorker,
 		Payload:   ops.Payload{TTL: 60},
 	}
-	require.NoError(t, ops.AppendOp(logPath, claimOp))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, claimOp))
 
 	worktreePath := filepath.Join(repo, ".worktrees", "task-02")
 	_, stderr, claimErr := runTrlsWithStderr(t, repo, "claim", "task-02", "--worktree")
@@ -1034,7 +1034,7 @@ func TestClaimIgnoresNonTaskIssuesInOverlapCheck_REQ_LNGHZN_S10_T8(t *testing.T)
 		WorkerID:  otherWorker,
 		Payload:   ops.Payload{To: ops.StatusInProgress},
 	}
-	require.NoError(t, ops.AppendOp(logPath, transitionOp))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, transitionOp))
 
 	_, stderr, claimErr := runTrlsWithStderr(t, repo, "claim", "task-target", "--worktree")
 	require.NoError(t, claimErr, "an in-progress story's aggregate scope must not block an unrelated task claim. stderr: %s", stderr)
@@ -1064,7 +1064,7 @@ func TestClaimStillBlocksOnOverlappingClaimedTask_REQ_LNGHZN_S10_T8(t *testing.T
 		WorkerID:  otherWorker,
 		Payload:   ops.Payload{TTL: 60},
 	}
-	require.NoError(t, ops.AppendOp(logPath, claimOp))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, claimOp))
 
 	_, stderr, claimErr := runTrlsWithStderr(t, repo, "claim", "task-02", "--worktree")
 	require.Error(t, claimErr, "a genuinely overlapping claimed task must still block the claim. stderr: %s", stderr)
@@ -1181,7 +1181,7 @@ func TestClaimReleasesClaimOnWorktreeSetupFailure(t *testing.T) {
 	_, err := runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 
 	assert.NotEqual(t, ops.StatusClaimed, issue.Status, "task should not be stuck in claimed state after worktree setup failure")
@@ -1212,7 +1212,7 @@ func TestClaimReleasesPushesInDualBranchMode(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-rb-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-rb-01.json"))
 	require.NoError(t, err)
 	assert.NotEqual(t, ops.StatusClaimed, issue.Status,
 		"task must not be stuck in claimed state after worktree setup failure in dual-branch mode")
@@ -1291,7 +1291,7 @@ func TestClaimDoesNotReleaseExistingClaimOnWorktreeRetryFailure(t *testing.T) {
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	require.Equal(t, ops.StatusClaimed, issue.Status, "task should be claimed after first claim")
 	before := issue
@@ -1305,7 +1305,7 @@ func TestClaimDoesNotReleaseExistingClaimOnWorktreeRetryFailure(t *testing.T) {
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	issueAfter, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issueAfter, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 
 	assert.Equal(t, ops.StatusClaimed, issueAfter.Status,
@@ -1345,7 +1345,7 @@ func TestClaimRollsBackStaleTakeoverToOpen(t *testing.T) {
 		WorkerID:  otherWorker,
 		Payload:   ops.Payload{TTL: 1, WorktreePath: "/legacy/task-01"},
 	}
-	require.NoError(t, ops.AppendOp(logPath, staleClaimOp))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, staleClaimOp))
 	ctx := getTestContext(t, repo)
 	gittest.Git(t, ctx.WorktreePath, "add", "ops/"+otherWorker+".log")
 	gittest.Git(t, ctx.WorktreePath, "commit", "-m", "stale foreign claim")
@@ -1353,7 +1353,7 @@ func TestClaimRollsBackStaleTakeoverToOpen(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	require.Equal(t, ops.StatusClaimed, issue.Status, "task should be claimed by stale worker")
 	require.Equal(t, otherWorker, issue.ClaimedBy, "task should be claimed by other-worker-uuid")
@@ -1368,7 +1368,7 @@ func TestClaimRollsBackStaleTakeoverToOpen(t *testing.T) {
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	issueAfter, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issueAfter, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 
 	assert.Equal(t, ops.StatusOpen, issueAfter.Status,
@@ -1430,12 +1430,12 @@ func TestClaimRollsBackStaleSameWorkerClaimToOpen(t *testing.T) {
 		WorkerID:  workerID,
 		Payload:   ops.Payload{TTL: 1},
 	}
-	require.NoError(t, ops.AppendOp(logPath, staleClaimOp))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, staleClaimOp))
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	require.Equal(t, ops.StatusClaimed, issue.Status, "task should be claimed by stale worker")
 	require.Equal(t, workerID, issue.ClaimedBy, "task should be claimed by same worker")
@@ -1450,7 +1450,7 @@ func TestClaimRollsBackStaleSameWorkerClaimToOpen(t *testing.T) {
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	issueAfter, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issueAfter, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 
 	assert.Equal(t, ops.StatusOpen, issueAfter.Status,
@@ -1480,7 +1480,7 @@ func TestClaimLegacyZeroTTLReplaysAs60Minutes_REQ_CLAIMTTL(t *testing.T) {
 	require.NoError(t, err, "should resolve worker ID and log path")
 
 	claimedAt := time.Now().Unix() - 7200
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpClaim,
 		TargetID:  "task-01",
 		Timestamp: claimedAt,
@@ -1491,7 +1491,7 @@ func TestClaimLegacyZeroTTLReplaysAs60Minutes_REQ_CLAIMTTL(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	assert.Equal(t, workerID, issue.ClaimedBy)
 	assert.Equal(t, 0, issue.ClaimTTL)
@@ -1508,7 +1508,7 @@ func TestClaimCompensationRestoreVsRelease_REQ_ARCHIMP_S20_T4(t *testing.T) {
 
 		_, err = runTrls(t, repo, "materialize")
 		require.NoError(t, err)
-		before, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+		before, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 		require.NoError(t, err)
 		require.Equal(t, ops.StatusClaimed, before.Status)
 
@@ -1518,7 +1518,7 @@ func TestClaimCompensationRestoreVsRelease_REQ_ARCHIMP_S20_T4(t *testing.T) {
 
 		_, err = runTrls(t, repo, "materialize")
 		require.NoError(t, err)
-		after, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+		after, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 		require.NoError(t, err)
 		assert.Equal(t, ops.StatusClaimed, after.Status, "live same-worker lease must be restored")
 		assert.Equal(t, before.ClaimedBy, after.ClaimedBy)
@@ -1544,7 +1544,7 @@ func TestClaimCompensationRestoreVsRelease_REQ_ARCHIMP_S20_T4(t *testing.T) {
 			WorkerID:  otherWorker,
 			Payload:   ops.Payload{TTL: 1, WorktreePath: "/legacy/task-01"},
 		}
-		require.NoError(t, ops.AppendOp(filepath.Join(repo, ".armature", "ops", otherWorker+".log"), staleClaimOp))
+		require.NoError(t, ops.AppendOp(armIO(), filepath.Join(repo, ".armature", "ops", otherWorker+".log"), staleClaimOp))
 		relCtx := getTestContext(t, repo)
 		gittest.Git(t, relCtx.WorktreePath, "add", "ops/"+otherWorker+".log")
 		gittest.Git(t, relCtx.WorktreePath, "commit", "-m", "stale foreign claim")
@@ -1559,7 +1559,7 @@ func TestClaimCompensationRestoreVsRelease_REQ_ARCHIMP_S20_T4(t *testing.T) {
 
 		_, err = runTrls(t, repo, "materialize")
 		require.NoError(t, err)
-		after, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+		after, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 		require.NoError(t, err)
 		assert.Equal(t, ops.StatusOpen, after.Status, "stale foreign lease must be released")
 		assert.Equal(t, "", after.ClaimedBy)
@@ -2214,7 +2214,7 @@ func TestClaimFromFlagRejectsDetachedSource_REQ_LNGHZN_S9_T1(t *testing.T) {
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	assert.Equal(t, ops.StatusOpen, issue.Status)
 }
@@ -2242,7 +2242,7 @@ func TestClaimFromFlagRejectsMismatchedExistingTaskBranch_REQ_LNGHZN_S9_T1(t *te
 		assert.Equal(t, branchBefore, strings.TrimSpace(runGitOutput(t, repo, "rev-parse", "refs/heads/task/task-01")))
 		_, err = runTrls(t, repo, "materialize")
 		require.NoError(t, err)
-		issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+		issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 		require.NoError(t, err)
 		assert.Equal(t, ops.StatusOpen, issue.Status)
 		_, err = exec.CommandContext(context.Background(), "git", "-C", repo, "config", "--get", "branch.task/task-01.armature-parent").Output()
@@ -2281,7 +2281,7 @@ func TestClaimFromFlagRejectsConflictingExistingProvenance_REQ_LNGHZN_S9_T1(t *t
 		assert.NoDirExists(t, destination)
 		_, err := runTrls(t, repo, "materialize")
 		require.NoError(t, err)
-		issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+		issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 		require.NoError(t, err)
 		assert.Equal(t, ops.StatusOpen, issue.Status)
 	}
@@ -2491,14 +2491,14 @@ func TestDefaultTTLGovernsClaim_REQ_LNGHZN_S7_T1(t *testing.T) {
 
 	cfg := config.DefaultConfig("go")
 	cfg.DefaultTTL = 45
-	require.NoError(t, config.WriteConfig(filepath.Join(repo, ".armature", "config.json"), cfg))
+	require.NoError(t, config.WriteConfig(armIO(), filepath.Join(repo, ".armature", "config.json"), cfg))
 
 	_, err := runTrls(t, repo, "claim", "--issue", "task-01", "--worktree")
 	require.NoError(t, err)
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	assert.Equal(t, 45, issue.ClaimTTL, "claim TTL should default to config.json's default_ttl")
 }
@@ -2508,14 +2508,14 @@ func TestClaimFallsBackToBuiltInTTLWhenConfigAbsent_REQ_LNGHZN_S7_T1(t *testing.
 	repo := setupRepoWithTask(t)
 
 	cfg := config.Config{ProjectType: "go"}
-	require.NoError(t, config.WriteConfig(filepath.Join(repo, ".armature", "config.json"), cfg))
+	require.NoError(t, config.WriteConfig(armIO(), filepath.Join(repo, ".armature", "config.json"), cfg))
 
 	_, err := runTrls(t, repo, "claim", "--issue", "task-01", "--worktree")
 	require.NoError(t, err)
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	assert.Equal(t, 60, issue.ClaimTTL, "claim TTL should fall back to the built-in default of 60 when config's default_ttl is absent/zero")
 }
@@ -2526,14 +2526,14 @@ func TestClaimExplicitTTLOverridesConfigDefault_REQ_LNGHZN_S7_T1(t *testing.T) {
 
 	cfg := config.DefaultConfig("go")
 	cfg.DefaultTTL = 45
-	require.NoError(t, config.WriteConfig(filepath.Join(repo, ".armature", "config.json"), cfg))
+	require.NoError(t, config.WriteConfig(armIO(), filepath.Join(repo, ".armature", "config.json"), cfg))
 
 	_, err := runTrls(t, repo, "claim", "--issue", "task-01", "--worktree", "--ttl", "120")
 	require.NoError(t, err)
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	assert.Equal(t, 120, issue.ClaimTTL, "explicit --ttl must override config.json's default_ttl")
 }
@@ -2544,7 +2544,7 @@ func TestTokenBudgetHonoredByRenderContext_REQ_LNGHZN_S7_T1(t *testing.T) {
 
 	cfg := config.DefaultConfig("go")
 	cfg.TokenBudget = 1
-	require.NoError(t, config.WriteConfig(filepath.Join(repo, ".armature", "config.json"), cfg))
+	require.NoError(t, config.WriteConfig(armIO(), filepath.Join(repo, ".armature", "config.json"), cfg))
 
 	tinyOut, err := runTrls(t, repo, "render-context", "--issue", "task-01", "--format", "agent")
 	require.NoError(t, err)
@@ -2561,7 +2561,7 @@ func TestRenderContextFallsBackToBuiltInBudgetWhenConfigAbsent_REQ_LNGHZN_S7_T1(
 	repo := setupRepoWithTask(t)
 
 	cfg := config.Config{ProjectType: "go"}
-	require.NoError(t, config.WriteConfig(filepath.Join(repo, ".armature", "config.json"), cfg))
+	require.NoError(t, config.WriteConfig(armIO(), filepath.Join(repo, ".armature", "config.json"), cfg))
 
 	defaultOut, err := runTrls(t, repo, "render-context", "--issue", "task-01", "--format", "agent")
 	require.NoError(t, err)
@@ -2807,7 +2807,7 @@ func TestCleanupClaimExclusionsLockedPreservesProtectedPattern_REQ_LNGHZN_S9_T1(
 func plantForeignClaim(t *testing.T, repo, issueID, workerID string) {
 	t.Helper()
 	logPath := filepath.Join(repo, ".armature", "ops", workerID+".log")
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpClaim,
 		TargetID:  issueID,
 		Timestamp: time.Now().Unix(),
@@ -2879,7 +2879,7 @@ func TestClaimForceWritesReciprocalNotesInOrder_REQ_ARCHIMP_S20_T2(t *testing.T)
 	ctx := getTestContext(t, repo)
 	_, logPath, resolveErr := resolveWorkerAndLog(ctx)
 	require.NoError(t, resolveErr)
-	logged, readErr := ops.ReadLog(logPath)
+	logged, readErr := ops.ReadLog(armIO(), logPath)
 	require.NoError(t, readErr)
 
 	var notes []ops.Op

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -23,14 +24,14 @@ func TestConfigUnitFieldsLoadFromDisk_REQ_NOCOMMENTS(t *testing.T) {
 		"hooks": []
 	}`), 0o600))
 
-	loaded, err := LoadConfig(configPath)
+	loaded, err := LoadConfig(portfake.IO(), configPath)
 	require.NoError(t, err)
 	assert.Equal(t, int64(90), int64(loaded.DefaultTTL), "default_ttl JSON minutes must load as 90 minutes")
 	assert.Equal(t, 90*time.Minute, loaded.DefaultTTL.Duration())
 	assert.Equal(t, int64(90*60), loaded.DefaultTTL.Seconds())
 	assert.Equal(t, int64(7), int64(loaded.LowStakesPushThreshold), "low_stakes_push_threshold JSON count must load as 7")
 
-	require.NoError(t, WriteConfig(configPath, loaded))
+	require.NoError(t, WriteConfig(portfake.IO(), configPath, loaded))
 	raw, err := os.ReadFile(configPath)
 	require.NoError(t, err)
 	var disk map[string]json.RawMessage
@@ -43,7 +44,7 @@ func TestDefaultConfigDiskUnits_REQ_NOCOMMENTS(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")
-	require.NoError(t, WriteConfig(configPath, DefaultConfig("go")))
+	require.NoError(t, WriteConfig(portfake.IO(), configPath, DefaultConfig("go")))
 	raw, err := os.ReadFile(configPath)
 	require.NoError(t, err)
 	var disk struct {
@@ -67,9 +68,9 @@ func TestConfigRoundTrip(t *testing.T) {
 		Hooks:       []HookConfig{},
 	}
 
-	require.NoError(t, WriteConfig(configPath, cfg))
+	require.NoError(t, WriteConfig(portfake.IO(), configPath, cfg))
 
-	loaded, err := LoadConfig(configPath)
+	loaded, err := LoadConfig(portfake.IO(), configPath)
 	require.NoError(t, err)
 	assert.Equal(t, "go", loaded.ProjectType)
 	assert.Equal(t, TTLMinutes(60), loaded.DefaultTTL)
@@ -81,7 +82,7 @@ func TestLoadConfigRejectsUnknownField_REQ_LNGHZN_S7_T6(t *testing.T) {
 	configPath := filepath.Join(dir, "config.json")
 	require.NoError(t, os.WriteFile(configPath, []byte(`{"project_type":"go","token_budegt":1600}`), 0o600))
 
-	_, err := LoadConfig(configPath)
+	_, err := LoadConfig(portfake.IO(), configPath)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "token_budegt")
 }
@@ -99,7 +100,7 @@ func TestLoadConfigAcceptsRetiredModeField(t *testing.T) {
 		"hooks": []
 	}`), 0o600))
 
-	loaded, err := LoadConfig(configPath)
+	loaded, err := LoadConfig(portfake.IO(), configPath)
 	require.NoError(t, err)
 	assert.Equal(t, "go", loaded.ProjectType)
 	assert.Equal(t, TTLMinutes(60), loaded.DefaultTTL)
@@ -111,10 +112,10 @@ func TestDetectProjectType(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	assert.Equal(t, "unknown", DetectProjectType(dir))
+	assert.Equal(t, "unknown", DetectProjectType(portfake.IO(), dir))
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module test"), 0644))
-	assert.Equal(t, "go", DetectProjectType(dir))
+	assert.Equal(t, "go", DetectProjectType(portfake.IO(), dir))
 }
 
 func TestDetectProjectTypePriority(t *testing.T) {
@@ -123,7 +124,7 @@ func TestDetectProjectTypePriority(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module test"), 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "package.json"), []byte("{}"), 0644))
-	assert.Equal(t, "go", DetectProjectType(dir))
+	assert.Equal(t, "go", DetectProjectType(portfake.IO(), dir))
 }
 
 func TestConfigGatesRoundTrip(t *testing.T) {
@@ -138,9 +139,9 @@ func TestConfigGatesRoundTrip(t *testing.T) {
 			"fast":             {Command: []string{"make", "check-fast"}},
 		},
 	}
-	require.NoError(t, WriteConfig(configPath, cfg))
+	require.NoError(t, WriteConfig(portfake.IO(), configPath, cfg))
 
-	loaded, err := LoadConfig(configPath)
+	loaded, err := LoadConfig(portfake.IO(), configPath)
 	require.NoError(t, err)
 	full, ok := loaded.Gates[PublishGateProfile]
 	require.True(t, ok)
@@ -166,13 +167,13 @@ func TestDefaultConfigHasNoOrchestratorSection(t *testing.T) {
 	configPath := filepath.Join(dir, "config.json")
 
 	cfg := DefaultConfig("go")
-	require.NoError(t, WriteConfig(configPath, cfg))
+	require.NoError(t, WriteConfig(portfake.IO(), configPath, cfg))
 
 	raw, err := os.ReadFile(configPath)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), "orchestrator", "default config must not contain orchestrator section")
 
-	loaded, err := LoadConfig(configPath)
+	loaded, err := LoadConfig(portfake.IO(), configPath)
 	require.NoError(t, err)
 	assert.Equal(t, "go", loaded.ProjectType)
 }

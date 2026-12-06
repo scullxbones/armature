@@ -3,6 +3,8 @@ package sources
 import (
 	"testing"
 	"time"
+
+	"github.com/scullxbones/armature/internal/portfake"
 )
 
 func TestManifestPersistence(t *testing.T) {
@@ -21,11 +23,11 @@ func TestManifestPersistence(t *testing.T) {
 	m := Manifest{}
 	m.Upsert(entry)
 
-	if err := WriteManifest(dir, m); err != nil {
+	if err := WriteManifest(portfake.IO(), dir, m); err != nil {
 		t.Fatalf("WriteManifest: %v", err)
 	}
 
-	got, err := ReadManifest(dir)
+	got, err := ReadManifest(portfake.IO(), dir)
 	if err != nil {
 		t.Fatalf("ReadManifest: %v", err)
 	}
@@ -60,7 +62,7 @@ func TestReadManifestMissingReturnsEmpty(t *testing.T) {
 	dir := t.TempDir()
 	nonexistent := dir + "/no-such-dir"
 
-	m, err := ReadManifest(nonexistent)
+	m, err := ReadManifest(portfake.IO(), nonexistent)
 	if err != nil {
 		t.Fatalf("expected no error for missing manifest, got: %v", err)
 	}

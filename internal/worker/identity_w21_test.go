@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/claim"
 	"github.com/scullxbones/armature/internal/gittest"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -28,7 +28,7 @@ func TestInvalidLogSlotRejectedNamedError_REQ_CLAIMORD_W21(t *testing.T) {
 	err := ValidateLogSlot("COM1")
 	require.Error(t, err)
 	assert.ErrorIs(t, err, claim.ErrLogSlotInvalid)
-	_, err = ResolveIdentity(IdentityInput{RepoPath: initTempRepo(t), FlagWorkerID: "okid", EnvLogSlot: "NOPE"})
+	_, err = ResolveIdentity(portfake.IO(), IdentityInput{RepoPath: initTempRepo(t), FlagWorkerID: "okid", EnvLogSlot: "NOPE"})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, claim.ErrLogSlotInvalid)
 	assert.Equal(t, "LOG-SLOT-INVALID", err.Error())
@@ -36,8 +36,8 @@ func TestInvalidLogSlotRejectedNamedError_REQ_CLAIMORD_W21(t *testing.T) {
 
 func TestEnvUsedWhenNoWorktreeId_REQ_CLAIMORD_W21(t *testing.T) { //nolint:paralleltest
 	repo := initTempRepo(t)
-	require.NoError(t, adapters.New(repo).SetGitConfig(gitConfigKey, "clone-baked-id"))
-	ident, err := ResolveIdentity(IdentityInput{
+	require.NoError(t, gittest.Open(repo).SetGitConfig(gitConfigKey, "clone-baked-id"))
+	ident, err := ResolveIdentity(portfake.IO(), IdentityInput{
 		RepoPath:         repo,
 		EnvWorkerID:      "env-worker-id",
 		CloneGitConfigID: "clone-baked-id",
@@ -49,10 +49,10 @@ func TestEnvUsedWhenNoWorktreeId_REQ_CLAIMORD_W21(t *testing.T) { //nolint:paral
 
 func TestInheritedEnvDoesNotOverrideWorktreeId_REQ_CLAIMORD_W21(t *testing.T) { //nolint:paralleltest
 	repo := initTempRepo(t)
-	ident, err := Init(InitWorkerInput{RepoPath: repo, ID: "wt-child-id"})
+	ident, err := Init(portfake.IO(), InitWorkerInput{RepoPath: repo, ID: "wt-child-id"})
 	require.NoError(t, err)
 	assert.Equal(t, "wt-child-id", ident.ID)
-	got, err := ResolveIdentity(IdentityInput{
+	got, err := ResolveIdentity(portfake.IO(), IdentityInput{
 		RepoPath:    repo,
 		EnvWorkerID: "coord",
 	})
@@ -68,9 +68,9 @@ func TestTwoWorktreesDistinctIdsWithoutEnv_REQ_CLAIMORD_W21(t *testing.T) { //no
 	gittest.Git(t, repo, "commit", "--allow-empty", "-m", "init")
 	wt := t.TempDir()
 	gittest.Git(t, repo, "worktree", "add", wt, "HEAD")
-	a, err := Init(InitWorkerInput{RepoPath: repo})
+	a, err := Init(portfake.IO(), InitWorkerInput{RepoPath: repo})
 	require.NoError(t, err)
-	b, err := Init(InitWorkerInput{RepoPath: wt})
+	b, err := Init(portfake.IO(), InitWorkerInput{RepoPath: wt})
 	require.NoError(t, err)
 	assert.NotEqual(t, a.ID, b.ID)
 	assert.NotEqual(t, a.LogPath, b.LogPath)
@@ -80,10 +80,10 @@ func TestWorkerInitDoesNotCopyCloneConfigIntoNewWorktree_REQ_CLAIMORD_W21(t *tes
 	fx := gittest.InitWithOrigin(t)
 	repo := fx.Dir
 	gittest.Git(t, repo, "commit", "--allow-empty", "-m", "init")
-	require.NoError(t, adapters.New(repo).SetGitConfig(gitConfigKey, "baked-clone-id"))
+	require.NoError(t, gittest.Open(repo).SetGitConfig(gitConfigKey, "baked-clone-id"))
 	wt := t.TempDir()
 	gittest.Git(t, repo, "worktree", "add", wt, "HEAD")
-	ident, err := Init(InitWorkerInput{RepoPath: wt})
+	ident, err := Init(portfake.IO(), InitWorkerInput{RepoPath: wt})
 	require.NoError(t, err)
 	assert.NotEqual(t, "baked-clone-id", ident.ID)
 }
@@ -99,7 +99,7 @@ func TestWorkerInitRefusesPublishedDuplicateId_REQ_CLAIMORD_W21(t *testing.T) { 
 	gittest.Git(t, repo, "add", "ops/taken-id.log")
 	gittest.Git(t, repo, "commit", "-m", "publish log")
 	gittest.Git(t, repo, "push", "-u", "origin", "HEAD:refs/heads/_armature")
-	_, err := Init(InitWorkerInput{RepoPath: repo, ID: "taken-id"})
+	_, err := Init(portfake.IO(), InitWorkerInput{RepoPath: repo, ID: "taken-id"})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, claim.ErrWorkerIDInUse)
 	assert.Equal(t, "WORKER-ID-IN-USE", err.Error())
@@ -107,10 +107,10 @@ func TestWorkerInitRefusesPublishedDuplicateId_REQ_CLAIMORD_W21(t *testing.T) { 
 
 func TestLogSlotCollisionDetected_REQ_CLAIMORD_W21(t *testing.T) { //nolint:paralleltest
 	repo := initTempRepo(t)
-	unlock, err := LockLogID(repo, "same-id")
+	unlock, err := LockLogID(portfake.IO(), repo, "same-id")
 	require.NoError(t, err)
 	defer unlock()
-	_, err = LockLogID(repo, "same-id")
+	_, err = LockLogID(portfake.IO(), repo, "same-id")
 	require.Error(t, err)
 	assert.ErrorIs(t, err, claim.ErrLogSlotCollision)
 	assert.Equal(t, "LOG-SLOT-COLLISION", err.Error())
@@ -118,9 +118,9 @@ func TestLogSlotCollisionDetected_REQ_CLAIMORD_W21(t *testing.T) { //nolint:para
 
 func TestWorkerInitEnablesWorktreeConfigAndMovesCoreKeys_REQ_CLAIMORD_W21(t *testing.T) { //nolint:paralleltest
 	repo := initTempRepo(t)
-	gc := adapters.New(repo)
+	gc := gittest.Open(repo)
 	require.NoError(t, gc.SetGitConfig("core.worktree", repo))
-	require.NoError(t, enableWorktreeConfig(repo))
+	require.NoError(t, enableWorktreeConfig(portfake.IO(), repo))
 	ext, err := gc.ReadGitConfig("extensions.worktreeConfig")
 	require.NoError(t, err)
 	assert.Equal(t, "true", ext)
@@ -133,9 +133,9 @@ func TestWorkerInitEnablesWorktreeConfigAndMovesCoreKeys_REQ_CLAIMORD_W21(t *tes
 
 func TestFlagBeatsWorktreeConfig(t *testing.T) { //nolint:paralleltest
 	repo := initTempRepo(t)
-	_, err := Init(InitWorkerInput{RepoPath: repo, ID: "wt-id"})
+	_, err := Init(portfake.IO(), InitWorkerInput{RepoPath: repo, ID: "wt-id"})
 	require.NoError(t, err)
-	ident, err := ResolveIdentity(IdentityInput{RepoPath: repo, FlagWorkerID: "flag-id", EnvWorkerID: "env-id"})
+	ident, err := ResolveIdentity(portfake.IO(), IdentityInput{RepoPath: repo, FlagWorkerID: "flag-id", EnvWorkerID: "env-id"})
 	require.NoError(t, err)
 	assert.Equal(t, "flag-id", ident.ID)
 	assert.Equal(t, "flag", ident.Source)

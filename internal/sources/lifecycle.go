@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/scullxbones/armature/internal/clock"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 type Lifecycle struct {
@@ -16,18 +17,21 @@ type Lifecycle struct {
 	fileCommitter worktreeCommitter
 	worktreePath  string
 	now           clock.Clock
+	fs            ports.FS
 }
+
+func (l *Lifecycle) io() ports.IO { return ports.IO{FS: l.fs} }
 
 type providerRegistry interface {
 	ProviderForType(providerType string) (provider, error)
 }
 
-type defaultProviderRegistry struct{}
+type defaultProviderRegistry struct{ fs ports.FS }
 
 func (r *defaultProviderRegistry) ProviderForType(providerType string) (provider, error) {
 	switch providerType {
 	case "filesystem":
-		return &filesystemProvider{}, nil
+		return &filesystemProvider{fs: r.fs}, nil
 	case "confluence":
 		return nil, fmt.Errorf("provider %q not configured: base URL and credentials are required", providerType)
 	case "sharepoint":
@@ -39,27 +43,28 @@ func (r *defaultProviderRegistry) ProviderForType(providerType string) (provider
 
 // NewLifecycle creates a new source lifecycle manager.
 // manifestPath is the directory where manifest.json and cache files are stored.
-func NewLifecycle(manifestPath string) *Lifecycle {
-	return newLifecycle(manifestPath, &defaultProviderRegistry{}, "", nil)
+func NewLifecycle(pio ports.IO, manifestPath string) *Lifecycle {
+	return newLifecycle(pio.FS, manifestPath, &defaultProviderRegistry{fs: pio.FS}, "", nil)
 }
 
 // Pass worktreePath="" to disable auto-commit.
-func NewLifecycleWithCommitter(manifestPath, worktreePath string, fc worktreeCommitter) *Lifecycle {
-	return newLifecycle(manifestPath, &defaultProviderRegistry{}, worktreePath, fc)
+func NewLifecycleWithCommitter(pio ports.IO, manifestPath, worktreePath string, fc worktreeCommitter) *Lifecycle {
+	return newLifecycle(pio.FS, manifestPath, &defaultProviderRegistry{fs: pio.FS}, worktreePath, fc)
 }
 
-func newLifecycle(manifestPath string, registry providerRegistry, worktreePath string, fc worktreeCommitter) *Lifecycle {
+func newLifecycle(fs ports.FS, manifestPath string, registry providerRegistry, worktreePath string, fc worktreeCommitter) *Lifecycle {
 	return &Lifecycle{
 		manifestPath:  manifestPath,
 		provider:      registry,
 		fileCommitter: fc,
 		worktreePath:  worktreePath,
 		now:           clock.System,
+		fs:            fs,
 	}
 }
 
 func (l *Lifecycle) Register(entry SourceEntry) (SourceEntry, error) {
-	manifest, err := ReadManifest(l.manifestPath)
+	manifest, err := ReadManifest(l.io(), l.manifestPath)
 	if err != nil {
 		return SourceEntry{}, fmt.Errorf("read manifest: %w", err)
 	}
@@ -149,7 +154,7 @@ func (l *Lifecycle) syncedAt() time.Time {
 // SyncAll synchronizes all sources in the manifest.
 // Returns a slice of results (one per source) and a combined error if all sources failed.
 func (l *Lifecycle) SyncAll(ctx context.Context) ([]syncResult, error) {
-	manifest, err := ReadManifest(l.manifestPath)
+	manifest, err := ReadManifest(l.io(), l.manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
@@ -217,7 +222,7 @@ func (l *Lifecycle) verifyEntry(manifest *Manifest, id string) verifyResult {
 		}
 	}
 
-	data, err := ReadCache(l.manifestPath, id)
+	data, err := ReadCache(l.io(), l.manifestPath, id)
 	if err != nil {
 		return verifyResult{
 			ID:     id,
@@ -256,7 +261,7 @@ func (l *Lifecycle) verifyEntry(manifest *Manifest, id string) verifyResult {
 // VerifyAll checks freshness of all sources in the manifest.
 // Returns a slice of results and an error if any source is not OK.
 func (l *Lifecycle) VerifyAll() ([]verifyResult, error) {
-	manifest, err := ReadManifest(l.manifestPath)
+	manifest, err := ReadManifest(l.io(), l.manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
@@ -280,7 +285,7 @@ func (l *Lifecycle) VerifyAll() ([]verifyResult, error) {
 }
 
 func (l *Lifecycle) ListAll() ([]SourceEntry, error) {
-	manifest, err := ReadManifest(l.manifestPath)
+	manifest, err := ReadManifest(l.io(), l.manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
@@ -299,7 +304,7 @@ func (l *Lifecycle) Content(id string) ([]byte, error) {
 	if _, err := l.Get(id); err != nil {
 		return nil, err
 	}
-	return ReadCache(l.manifestPath, id)
+	return ReadCache(l.io(), l.manifestPath, id)
 }
 
 func (l *Lifecycle) Get(id string) (*SourceEntry, error) {
@@ -315,7 +320,7 @@ func (l *Lifecycle) GetByURL(url string) (*SourceEntry, error) {
 }
 
 func (l *Lifecycle) entryFromManifest(find func(Manifest) (*SourceEntry, bool), notFound string) (*SourceEntry, error) {
-	manifest, err := ReadManifest(l.manifestPath)
+	manifest, err := ReadManifest(l.io(), l.manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
@@ -328,14 +333,14 @@ func (l *Lifecycle) entryFromManifest(find func(Manifest) (*SourceEntry, bool), 
 
 func (l *Lifecycle) writeManifest(manifest Manifest) error {
 	if l.fileCommitter != nil && l.worktreePath != "" {
-		return writeManifestAndCommit(l.manifestPath, l.worktreePath, manifest, l.fileCommitter)
+		return writeManifestAndCommit(l.io(), l.manifestPath, l.worktreePath, manifest, l.fileCommitter)
 	}
-	return WriteManifest(l.manifestPath, manifest)
+	return WriteManifest(l.io(), l.manifestPath, manifest)
 }
 
 func (l *Lifecycle) writeCache(id string, data []byte) error {
 	if l.fileCommitter != nil && l.worktreePath != "" {
-		return writeCacheAndCommit(l.manifestPath, l.worktreePath, id, data, l.fileCommitter)
+		return writeCacheAndCommit(l.io(), l.manifestPath, l.worktreePath, id, data, l.fileCommitter)
 	}
-	return WriteCache(l.manifestPath, id, data)
+	return WriteCache(l.io(), l.manifestPath, id, data)
 }

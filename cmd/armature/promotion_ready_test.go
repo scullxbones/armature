@@ -144,7 +144,7 @@ func plantCIGateEvidence(t *testing.T, repo, head string) {
 	ctx := getTestContext(t, repo)
 	workerID, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	require.NoError(t, ops.AppendGateEvidence(logPath, workerID, ops.GateEvidence{
+	require.NoError(t, ops.AppendGateEvidence(armIO(), logPath, workerID, ops.GateEvidence{
 		Profile: "full",
 		Command: []string{"true"},
 		HeadSHA: head,
@@ -160,7 +160,7 @@ func plantEmptyContractTask(t *testing.T, repo, id string) {
 	ctx := getTestContext(t, repo)
 	workerID, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type:      ops.OpCreate,
 		TargetID:  id,
 		Timestamp: nowEpoch(),

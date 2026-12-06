@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/delivery"
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/scullxbones/armature/internal/ops"
@@ -65,7 +64,7 @@ func TestPromoteAncestorSquashAndStack_REQ_LNGHZN_S11_T2(t *testing.T) {
 
 func TestPromoteRequiresMatchingAssessment_REQ_LNGHZN_S11_T2(t *testing.T) {
 	t.Parallel()
-	land := func(t *testing.T) (git *adapters.Client, base, tip string) {
+	land := func(t *testing.T) (git *gittest.Repo, base, tip string) {
 		t.Helper()
 		dir, git, base := deliveryRepo(t)
 		writeCommit(t, dir, "feat.txt", "one\n", "feat: add feat")
@@ -275,12 +274,12 @@ func TestEvaluateDedupsPromotionCheck(t *testing.T) {
 	assert.False(t, second.AppendCheck)
 }
 
-func deliveryRepo(t *testing.T) (dir string, git *adapters.Client, base string) {
+func deliveryRepo(t *testing.T) (dir string, git *gittest.Repo, base string) {
 	t.Helper()
 	dir = gittest.InitRepo(t)
 	gittest.Git(t, dir, "commit", "--allow-empty", "-m", "init")
 	gittest.Git(t, dir, "branch", "-M", "main")
-	git = adapters.New(dir)
+	git = gittest.Open(dir)
 	base = head(t, git)
 	gittest.Git(t, dir, "checkout", "-b", "delivery")
 	return dir, git, base
@@ -293,10 +292,10 @@ func writeCommit(t *testing.T, dir, rel, content, msg string) string {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
 	gittest.Git(t, dir, "add", rel)
 	gittest.Git(t, dir, "commit", "-m", msg)
-	return head(t, adapters.New(dir))
+	return head(t, gittest.Open(dir))
 }
 
-func head(t *testing.T, git *adapters.Client) string {
+func head(t *testing.T, git *gittest.Repo) string {
 	t.Helper()
 	sha, err := git.HeadSHA()
 	require.NoError(t, err)
@@ -458,7 +457,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		gittest.Git(t, dir, "add", "old.txt")
 		gittest.Git(t, dir, "commit", "-m", "init")
 		gittest.Git(t, dir, "branch", "-M", "main")
-		git := adapters.New(dir)
+		git := gittest.Open(dir)
 		base := head(t, git)
 		gittest.Git(t, dir, "checkout", "-b", "delivery")
 		require.NoError(t, os.Remove(filepath.Join(dir, "old.txt")))
@@ -484,7 +483,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		gittest.Git(t, dir, "add", "gone.txt")
 		gittest.Git(t, dir, "commit", "-m", "init")
 		gittest.Git(t, dir, "branch", "-M", "main")
-		git := adapters.New(dir)
+		git := gittest.Open(dir)
 		base := head(t, git)
 		gittest.Git(t, dir, "checkout", "-b", "delivery")
 		require.NoError(t, os.Remove(filepath.Join(dir, "gone.txt")))
@@ -510,7 +509,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		gittest.Git(t, dir, "add", "old.txt")
 		gittest.Git(t, dir, "commit", "-m", "init")
 		gittest.Git(t, dir, "branch", "-M", "main")
-		git := adapters.New(dir)
+		git := gittest.Open(dir)
 		base := head(t, git)
 		gittest.Git(t, dir, "checkout", "-b", "delivery")
 		require.NoError(t, os.Remove(filepath.Join(dir, "old.txt")))
@@ -533,7 +532,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		gittest.Git(t, dir, "add", "old.txt")
 		gittest.Git(t, dir, "commit", "-m", "init")
 		gittest.Git(t, dir, "branch", "-M", "main")
-		git := adapters.New(dir)
+		git := gittest.Open(dir)
 		base := head(t, git)
 		gittest.Git(t, dir, "checkout", "-b", "delivery")
 		require.NoError(t, os.Remove(filepath.Join(dir, "old.txt")))

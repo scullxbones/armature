@@ -15,7 +15,7 @@ func locatePublishedOps(ctx *config.Context) ([]oporder.LocatedOp, error) {
 	if ctx == nil || ctx.WorktreePath == "" {
 		return nil, fmt.Errorf("published Owner: ops worktree path is required")
 	}
-	located, err := oporder.LocateOps(oporder.LocateInput{
+	located, err := oporder.LocateOps(armIO().Git, oporder.LocateInput{
 		OpsWorktree:  ctx.WorktreePath,
 		PublishedRef: oporder.DefaultPublishedRef,
 	})

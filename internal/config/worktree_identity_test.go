@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/gittest"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -18,7 +18,7 @@ func TestResolveContextKeepsInvokingWorktree_REQ_AGTFND(t *testing.T) {
 	opsWorktree := filepath.Join(parent, ".arm")
 	opsIssuesDir := filepath.Join(opsWorktree, ".armature")
 	require.NoError(t, os.MkdirAll(opsIssuesDir, 0o755))
-	require.NoError(t, WriteConfig(filepath.Join(opsIssuesDir, "config.json"), DefaultConfig("go")))
+	require.NoError(t, WriteConfig(portfake.IO(), filepath.Join(opsIssuesDir, "config.json"), DefaultConfig("go")))
 	gittest.Git(t, parent, "config", "armature.ops-worktree-path", opsWorktree)
 	gittest.Git(t, parent, "config", "extensions.worktreeConfig", "true")
 	gittest.Git(t, parent, "config", "--worktree", "armature.worker-id", "wt-main")
@@ -30,7 +30,7 @@ func TestResolveContextKeepsInvokingWorktree_REQ_AGTFND(t *testing.T) {
 	gittest.Git(t, first, "config", "--worktree", "armature.worker-id", "wt-one")
 	gittest.Git(t, second, "config", "--worktree", "armature.worker-id", "wt-two")
 
-	ctx, err := ResolveContext(first)
+	ctx, err := ResolveContext(portfake.IO(), first)
 	require.NoError(t, err)
 
 	assert.Equal(t, absClean(t, first), absClean(t, ctx.invokingWorktree().String()))
@@ -43,7 +43,7 @@ func TestResolveContextKeepsInvokingWorktree_REQ_AGTFND(t *testing.T) {
 	assert.Equal(t, "wt-one", worktreeWorkerID(t, ctx.invokingWorktree().String()))
 	assert.Equal(t, "wt-main", worktreeWorkerID(t, ctx.gitDir().String()))
 
-	secondCtx, err := ResolveContext(second)
+	secondCtx, err := ResolveContext(portfake.IO(), second)
 	require.NoError(t, err)
 	assert.Equal(t, absClean(t, second), absClean(t, secondCtx.invokingWorktree().String()))
 	assert.Equal(t, "wt-two", worktreeWorkerID(t, secondCtx.invokingWorktree().String()))
@@ -53,7 +53,7 @@ func TestResolveContextKeepsInvokingWorktree_REQ_AGTFND(t *testing.T) {
 
 func worktreeWorkerID(t *testing.T, checkout string) string {
 	t.Helper()
-	id, err := adapters.New(checkout).ReadGitConfigWorktree("armature.worker-id")
+	id, err := gittest.Open(checkout).ReadGitConfigWorktree("armature.worker-id")
 	require.NoError(t, err, "read armature.worker-id from %s", checkout)
 	return id
 }

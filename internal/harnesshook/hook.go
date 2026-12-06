@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/scullxbones/armature/internal/harnesspolicy"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 // AbsolutizePaths resolves each of paths against cwd (or, failing that,
@@ -63,15 +64,16 @@ type EvaluateInput struct {
 
 type hook struct {
 	resolver policyResolver
+	pio      ports.IO
 }
 
 // NewHook builds the harness-hook evaluator. The resolver loads task policy.
-func NewHook(resolver policyResolver) *hook {
-	return &hook{resolver: resolver}
+func NewHook(pio ports.IO, resolver policyResolver) *hook {
+	return &hook{resolver: resolver, pio: pio}
 }
 
 func (h *hook) Evaluate(ctx context.Context, input EvaluateInput) (RunResult, error) {
-	adapter, err := NewAdapterForPlatform(input.Platform)
+	adapter, err := NewAdapterForPlatform(h.pio, input.Platform)
 	if err != nil {
 		return RunResult{}, err
 	}

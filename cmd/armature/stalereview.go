@@ -29,7 +29,7 @@ func newStaleReviewCmd() *cobra.Command {
 				return fmt.Errorf("worker not initialized: %w", err)
 			}
 
-			lc := sources.NewLifecycle(sourcesDir(appCtx))
+			lc := sources.NewLifecycle(armIO(), sourcesDir(appCtx))
 
 			store := newSnapshotStore(appCtx)
 			snap, err := store.Load(context.Background())

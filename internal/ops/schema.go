@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 type schemaOpDoc struct {
@@ -132,5 +132,5 @@ func GenerateSchema() string {
 
 // GenerateOpsGitignore returns the ops-worktree .gitignore this binary writes.
 func GenerateOpsGitignore() string {
-	return scaffoldingVersionPrefix + strconv.Itoa(ScaffoldingVersion) + "\n" + adapters.OpsGitignore
+	return scaffoldingVersionPrefix + strconv.Itoa(ScaffoldingVersion) + "\n" + ports.OpsGitignore
 }

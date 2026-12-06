@@ -8,6 +8,7 @@ import (
 
 	"github.com/scullxbones/armature/internal/attestation"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/scullxbones/armature/internal/review"
 
 	"github.com/stretchr/testify/assert"
@@ -201,7 +202,7 @@ func TestUSDFromTokensUsesPerMillion(t *testing.T) {
 }
 
 func loadValidatedOps(opsDir string) ([]ops.Op, error) {
-	loaded, err := ops.LoadFromDirValidated(opsDir)
+	loaded, err := ops.LoadFromDirValidated(portfake.IO(), opsDir)
 	if err != nil {
 		return nil, err
 	}

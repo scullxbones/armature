@@ -111,7 +111,7 @@ func TestSyncExitNonZeroWhenLandedDeliveryLacksAssessment_REQ_LNGHZN_S11_T3(t *t
 	require.NoError(t, showErr)
 	assert.Equal(t, "done\n", status)
 
-	logged, err := ops.ReadLog(logPath)
+	logged, err := ops.ReadLog(armIO(), logPath)
 	require.NoError(t, err)
 	foundCheck := false
 	for _, op := range logged {
@@ -270,7 +270,7 @@ func TestSyncIntoOverrideUsedInLockedPersist_REQ_LNGHZN_S11_T3(t *testing.T) {
 	_, err := runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	require.NotEmpty(t, issue.Base)
 	require.NotEmpty(t, issue.Tip)

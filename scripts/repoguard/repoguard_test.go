@@ -1281,10 +1281,10 @@ func TestResidualTrls_WaiverLineDoesNotCoverNewHit_REQ_421(t *testing.T) {
 	t.Parallel()
 	root := writeTree(t, map[string]string{
 		"go.mod": "module fixture\n\ngo 1.22\n",
-		"internal/worker/residual_trls_test.go": strings.Repeat("\n", 16) +
+		"internal/worker/residual_trls_test.go": strings.Repeat("\n", 17) +
 			`assert.NotContains(t, err.Error(), "trls")` + "\n" +
 			`// trls new` + "\n",
-		"internal/tui/app/model_test.go": strings.Repeat("\n", 75) +
+		"internal/tui/app/model_test.go": strings.Repeat("\n", 76) +
 			`if strings.Contains(nav, "trls") {` + "\n" +
 			`t.Errorf("nav must not retain pre-rename trls brand, got: %q", nav)` + "\n",
 	})
@@ -1292,7 +1292,7 @@ func TestResidualTrls_WaiverLineDoesNotCoverNewHit_REQ_421(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("expected fail on // trls new after waived line, stderr=%s", errOut)
 	}
-	if !strings.Contains(errOut, "residual_trls_test.go:18") && !strings.Contains(errOut, "trls new") {
+	if !strings.Contains(errOut, "residual_trls_test.go:19") && !strings.Contains(errOut, "trls new") {
 		t.Fatalf("must flag the new line, got %s", errOut)
 	}
 }
@@ -1302,8 +1302,8 @@ func TestResidualTrls_RejectsLineZeroWaiver_REQ_421(t *testing.T) {
 	if allowedResidualTrlsSite("internal/worker/residual_trls_test.go", 0, "trls") {
 		t.Fatal("Line == 0 must not waive residual-trls")
 	}
-	if !allowedResidualTrlsSite("internal/worker/residual_trls_test.go", 17, "trls") {
-		t.Fatal("line 17 + needle must waive")
+	if !allowedResidualTrlsSite("internal/worker/residual_trls_test.go", 18, "trls") {
+		t.Fatal("line 18 + needle must waive")
 	}
 }
 

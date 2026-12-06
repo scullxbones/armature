@@ -192,7 +192,7 @@ func mergeSourceManifestFile(destSources string, remoteBlob []byte) error {
 	if err := os.MkdirAll(destSources, 0o750); err != nil {
 		return err
 	}
-	local, err := sources.ReadManifest(destSources)
+	local, err := sources.ReadManifest(armIO(), destSources)
 	if err != nil {
 		return err
 	}
@@ -209,7 +209,7 @@ func mergeSourceManifestFile(destSources string, remoteBlob []byte) error {
 		}
 		local.Entries[id] = entry
 	}
-	return sources.WriteManifest(destSources, local)
+	return sources.WriteManifest(armIO(), destSources, local)
 }
 
 func remoteOpsRefMissing(err error) bool {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/scullxbones/armature/internal/audit"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -17,7 +18,7 @@ func writeLog(t *testing.T, opsDir, workerID string, entries []ops.Op) {
 	require.NoError(t, os.MkdirAll(opsDir, 0755))
 	logPath := filepath.Join(opsDir, workerID+".log")
 	for _, op := range entries {
-		require.NoError(t, ops.AppendOp(logPath, op))
+		require.NoError(t, ops.AppendOp(portfake.IO(), logPath, op))
 	}
 }
 
@@ -31,7 +32,7 @@ func readLogContents(t *testing.T, opsDir string) []audit.Input {
 	for _, entry := range entries {
 		if !entry.IsDir() && filepath.Ext(entry.Name()) == ".log" {
 			logPath := filepath.Join(opsDir, entry.Name())
-			logOps, err := ops.ReadLog(logPath)
+			logOps, err := ops.ReadLog(portfake.IO(), logPath)
 			require.NoError(t, err)
 			var lines []string
 			for _, op := range logOps {

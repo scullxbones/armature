@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/harnesspolicy"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -36,7 +37,7 @@ func TestHook_Evaluate_AllowsInScopeEdit_REQ_ARCHIMP_S17_T1(t *testing.T) {
 		},
 	}
 
-	hook := NewHook(resolver)
+	hook := NewHook(portfake.IO(), resolver)
 	result, err := hook.Evaluate(context.Background(), EvaluateInput{
 		Input:    input,
 		Binding:  "task-01",
@@ -62,7 +63,7 @@ func TestHook_Evaluate_ResolverErrorPropagates_REQ_ARCHIMP_S17_T1(t *testing.T) 
 		err: resolverErr,
 	}
 
-	hook := NewHook(resolver)
+	hook := NewHook(portfake.IO(), resolver)
 	_, err := hook.Evaluate(context.Background(), EvaluateInput{
 		Input:    input,
 		Binding:  "task-01",
@@ -94,7 +95,7 @@ func TestHook_Evaluate_AllowsAbsolutePathWithWorktreeRoot_REQ_ARCHIMP_S18_T1(t *
 		},
 	}
 
-	hook := NewHook(resolver)
+	hook := NewHook(portfake.IO(), resolver)
 	result, err := hook.Evaluate(context.Background(), EvaluateInput{
 		Input:    input,
 		Binding:  "task-01",
@@ -129,7 +130,7 @@ func TestHook_Evaluate_BlocksOutOfScopeRelativePathWithSubdirectoryCwd_P1_SECURI
 		},
 	}
 
-	hook := NewHook(resolver)
+	hook := NewHook(portfake.IO(), resolver)
 	result, err := hook.Evaluate(context.Background(), EvaluateInput{
 		Input:    input,
 		Binding:  "task-01",
@@ -162,7 +163,7 @@ func TestHook_Evaluate_RelativePathNoCwdWithRoot_EvaluatedAgainstRoot(t *testing
 		},
 	}
 
-	hook := NewHook(resolver)
+	hook := NewHook(portfake.IO(), resolver)
 	result, err := hook.Evaluate(context.Background(), EvaluateInput{
 		Input:    input,
 		Binding:  "task-01",
@@ -194,7 +195,7 @@ func TestHook_Evaluate_RelativePathNoCwdWithRoot_InScopeAllowed(t *testing.T) {
 		},
 	}
 
-	hook := NewHook(resolver)
+	hook := NewHook(portfake.IO(), resolver)
 	result, err := hook.Evaluate(context.Background(), EvaluateInput{
 		Input:    input,
 		Binding:  "task-01",

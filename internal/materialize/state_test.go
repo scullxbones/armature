@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 )
 
 func TestIssueStateRoundTrip(t *testing.T) {
@@ -26,9 +27,9 @@ func TestIssueStateRoundTrip(t *testing.T) {
 		Scope:  []string{"src/auth/**"},
 	}
 
-	require.NoError(t, WriteIssue(issuesDir, issue))
+	require.NoError(t, WriteIssue(portfake.IO(), issuesDir, issue))
 
-	loaded, err := LoadIssue(filepath.Join(issuesDir, "task-01.json"))
+	loaded, err := LoadIssue(portfake.IO(), filepath.Join(issuesDir, "task-01.json"))
 	require.NoError(t, err)
 	assert.Equal(t, "task-01", loaded.ID)
 	assert.Equal(t, "Fix auth", loaded.Title)
@@ -49,7 +50,7 @@ func TestLoadIssue_NormalizesLegacyEmptyEntries(t *testing.T) {
 	}`)
 	require.NoError(t, os.WriteFile(issuePath, raw, 0644))
 
-	loaded, err := LoadIssue(issuePath)
+	loaded, err := LoadIssue(portfake.IO(), issuePath)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"src/auth/**", "src/session/**"}, loaded.Scope)
 	assert.Equal(t, []string{"docs/design.md", "docs/adr.md"}, loaded.ContextFiles)
@@ -64,9 +65,9 @@ func TestIndexRoundTrip(t *testing.T) {
 		"task-01": IndexEntry{Status: "open", Type: "task", Title: "Fix auth", Parent: "story-01"},
 	}
 
-	require.NoError(t, WriteIndex(indexPath, index))
+	require.NoError(t, WriteIndex(portfake.IO(), indexPath, index))
 
-	loaded, err := LoadIndex(indexPath)
+	loaded, err := LoadIndex(portfake.IO(), indexPath)
 	require.NoError(t, err)
 	assert.Equal(t, "open", loaded["task-01"].Status)
 }
@@ -86,9 +87,9 @@ func TestLoadIssueNormalization(t *testing.T) {
 		ContextFiles: []string{"", "docs/plan.md", "   "},
 	}
 
-	require.NoError(t, WriteIssue(issuesDir, issue))
+	require.NoError(t, WriteIssue(portfake.IO(), issuesDir, issue))
 
-	loaded, err := LoadIssue(filepath.Join(issuesDir, "task-normalize.json"))
+	loaded, err := LoadIssue(portfake.IO(), filepath.Join(issuesDir, "task-normalize.json"))
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"src/auth/**", "src/db/**, src/cache/**"}, loaded.Scope)
@@ -110,7 +111,7 @@ func TestLoadIssue_PreservesCommaInScopeAndContextFilePath_REQ_MATENC_S1_T1(t *t
 	}`)
 	require.NoError(t, os.WriteFile(issuePath, raw, 0644))
 
-	loaded, err := LoadIssue(issuePath)
+	loaded, err := LoadIssue(portfake.IO(), issuePath)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a.go,b.go"}, loaded.Scope)
 	assert.Equal(t, []string{"docs/design,v2.md"}, loaded.ContextFiles)

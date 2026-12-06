@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/gitoid"
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/stretchr/testify/assert"
@@ -83,7 +82,7 @@ func TestDecodeReviewBundle_ObjectFormatOIDs_REQ_PV70(t *testing.T) {
 
 func gitOutput(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := adapters.NonInteractiveGitCommand(dir, args...).CombinedOutput()
+	out, err := gittest.GitCommand(dir, args...).CombinedOutput()
 	require.NoError(t, err, strings.TrimSpace(string(out)))
 	return strings.TrimSpace(string(out))
 }

@@ -31,7 +31,7 @@ func appendExternalRefOp(t *testing.T, repo, targetID, url, role, withdraw strin
 		payload.ExternalRef = url
 		payload.ExternalRole = role
 	}
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: targetID, Timestamp: nowEpoch(), WorkerID: workerID,
 		Payload: payload,
 	}))

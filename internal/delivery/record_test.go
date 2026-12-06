@@ -5,9 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/scullxbones/armature/internal/deliverygate"
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/portfake"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,7 +19,7 @@ func commitFile(t *testing.T, repo, name, body, msg string) string {
 	require.NoError(t, os.WriteFile(filepath.Join(repo, name), []byte(body), 0o644))
 	gittest.Git(t, repo, "add", name)
 	gittest.Git(t, repo, "commit", "-m", msg)
-	git := adapters.New(repo)
+	git := gittest.Open(repo)
 	sha, err := git.HeadSHA()
 	require.NoError(t, err)
 	return sha
@@ -32,8 +33,8 @@ func TestRecordWritesRef_REQ_LNGHZN_S11_T1(t *testing.T) {
 	gittest.Git(t, repo, "checkout", "-b", "task/rec-01")
 	tip := commitFile(t, repo, "b.txt", "two\n", "feat(rec-01): add b")
 
-	git := adapters.New(repo)
-	snap, err := Record(git, Request{
+	git := gittest.Open(repo)
+	snap, err := Record(portfake.IO(), git, Request{
 		IssueID:           "rec-01",
 		IssueType:         "task",
 		Base:              base,
@@ -56,9 +57,9 @@ func TestValidateRejectsMissingObjects_REQ_LNGHZN_S11_T1(t *testing.T) {
 	t.Parallel()
 	repo := gittest.InitRepo(t)
 	commitFile(t, repo, "a.txt", "one\n", "init")
-	git := adapters.New(repo)
+	git := gittest.Open(repo)
 
-	_, err := validate(git, Request{
+	_, err := validate(portfake.IO(), git, Request{
 		IssueID:   "rec-missing",
 		IssueType: "task",
 		Base:      gitoid.PadSHA1("deadbeef"),
@@ -76,9 +77,9 @@ func TestValidateRejectsEmptyRange(t *testing.T) {
 	repo := gittest.InitRepo(t)
 	sha := commitFile(t, repo, "a.txt", "one\n", "init")
 	gittest.Git(t, repo, "branch", "task/rec-empty")
-	git := adapters.New(repo)
+	git := gittest.Open(repo)
 
-	_, err := validate(git, Request{
+	_, err := validate(portfake.IO(), git, Request{
 		IssueID:   "rec-empty",
 		IssueType: "task",
 		Base:      sha,
@@ -101,8 +102,8 @@ func TestValidateRejectsUnrelatedTip(t *testing.T) {
 	gittest.Git(t, repo, "checkout", "main")
 	other := commitFile(t, repo, "c.txt", "other\n", "unrelated")
 
-	git := adapters.New(repo)
-	_, err := validate(git, Request{
+	git := gittest.Open(repo)
+	_, err := validate(portfake.IO(), git, Request{
 		IssueID:   "rec-unrel",
 		IssueType: "task",
 		Base:      base,
@@ -134,8 +135,8 @@ func TestValidateRejectsUnknownIssueWithoutProvenance_REQ_LNGHZN_S11_T1(t *testi
 	gittest.Git(t, repo, "branch", "-M", "main")
 	tip := commitFile(t, repo, "b.txt", "two\n", "feat: add b")
 
-	git := adapters.New(repo)
-	_, err := validate(git, Request{
+	git := gittest.Open(repo)
+	_, err := validate(portfake.IO(), git, Request{
 		IssueID:   "does-not-exist",
 		IssueType: "",
 		Base:      base,
@@ -149,7 +150,7 @@ func TestValidateRejectsUnknownIssueWithoutProvenance_REQ_LNGHZN_S11_T1(t *testi
 	_, resolveErr := git.ResolveRevision(RefName("does-not-exist"))
 	require.Error(t, resolveErr, "validate must not write a delivery ref")
 
-	_, bareEpicErr := validate(git, Request{
+	_, bareEpicErr := validate(portfake.IO(), git, Request{
 		IssueID:   "epic-bare",
 		IssueType: "epic",
 		Base:      base,
@@ -168,8 +169,8 @@ func TestValidateRejectsUnreadableBoundWorktreeHEAD_REQ_LNGHZN_S11_T1(t *testing
 
 	require.NoError(t, os.WriteFile(filepath.Join(repo, ".git", "HEAD"), []byte("ref: refs/heads/missing-branch\n"), 0o644))
 
-	git := adapters.New(repo)
-	_, err := validate(git, Request{
+	git := gittest.Open(repo)
+	_, err := validate(portfake.IO(), git, Request{
 		IssueID:      "rec-head",
 		IssueType:    "task",
 		Base:         base,
@@ -181,4 +182,38 @@ func TestValidateRejectsUnreadableBoundWorktreeHEAD_REQ_LNGHZN_S11_T1(t *testing
 	var rec *recordError
 	require.ErrorAs(t, err, &rec)
 	assert.Equal(t, "head-unreadable", rec.kind)
+}
+
+func TestClaimedBranchSelectsRecordedBase(t *testing.T) {
+	t.Parallel()
+	repo := gittest.InitRepo(t)
+	root := commitFile(t, repo, "a.txt", "one\n", "init")
+	gittest.Git(t, repo, "branch", "-M", "main")
+	gittest.Git(t, repo, "checkout", "-b", "other-parent")
+	gittest.Git(t, repo, "checkout", "-b", "task/rec-cov")
+	tip := commitFile(t, repo, "b.txt", "two\n", "feat(rec-cov): add b")
+	git := gittest.Open(repo)
+	gitDir := filepath.Join(repo, ".git")
+	require.NoError(t, os.WriteFile(filepath.Join(gitDir, deliverygate.ClaimedBranchFileName), []byte("other-parent\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(gitDir, deliverygate.BaseCommitFileName), []byte(tip+"\n"), 0o600))
+	require.NoError(t, git.SetGitConfig(deliverygate.ParentBranchConfigKey("task/rec-cov"), "other-parent"))
+
+	gotBase, err := resolveBase(portfake.IO(), git, repo, tip, "task/rec-cov", "main")
+	require.NoError(t, err)
+	assert.Equal(t, tip, gotBase)
+	assert.NotEqual(t, root, gotBase)
+
+	req := Request{IssueID: "rec-cov", IssueType: "task", WorktreePath: repo, Tip: tip}
+	assert.Equal(t, "other-parent", inferBranch(portfake.IO(), git, req))
+	require.NoError(t, checkProvenance(portfake.IO(), git, req, tip, ""))
+	parent, err := git.ResolveRevision("refs/heads/other-parent")
+	require.NoError(t, err)
+	assert.Equal(t, parent, resolveClaimedBranchTip(portfake.IO(), git, req, "task/rec-cov"))
+
+	snap, err := ComputeFromWorktree(portfake.IO(), git, repo, "rec-cov", "task", "main")
+	require.NoError(t, err)
+	assert.Equal(t, "other-parent", snap.Branch)
+	require.NoError(t, os.Remove(filepath.Join(gitDir, deliverygate.ClaimedBranchFileName)))
+	gittest.Git(t, repo, "checkout", "other-parent")
+	assert.Equal(t, "other-parent", inferBranch(portfake.IO(), git, req))
 }

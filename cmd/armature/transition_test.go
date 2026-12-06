@@ -198,17 +198,17 @@ func TestDoneAmendmentPreservesIntegrationBranch_REQ_LNGHZN_S11_T1(t *testing.T)
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	before, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	before, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	require.Equal(t, "main", before.IntegrationBranch)
 	require.NotEmpty(t, before.Base)
 	require.NotEmpty(t, before.Tip)
 
 	cfgPath := filepath.Join(getTestContext(t, repo).IssuesDir, "config.json")
-	cfg, err := config.LoadConfig(cfgPath)
+	cfg, err := config.LoadConfig(armIO(), cfgPath)
 	require.NoError(t, err)
 	cfg.IntegrationBranch = "develop"
-	require.NoError(t, config.WriteConfig(cfgPath, cfg))
+	require.NoError(t, config.WriteConfig(armIO(), cfgPath, cfg))
 
 	_, err = runTrls(t, repo, "transition", "--issue", "task-01", "--to", "done",
 		"--outcome", "amended outcome", "--force", "--skip-delivery-gate")
@@ -216,7 +216,7 @@ func TestDoneAmendmentPreservesIntegrationBranch_REQ_LNGHZN_S11_T1(t *testing.T)
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	after, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	after, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	assert.Equal(t, "main", after.IntegrationBranch,
 		"same-status done amendment must keep the recorded integration branch")

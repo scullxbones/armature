@@ -483,7 +483,7 @@ func loadPromotionGraph(t *testing.T, repo string) promotion.Graph {
 	require.NoError(t, err)
 	ctx := getTestContext(t, repo)
 	stateDir := getTestStateDir(t, repo)
-	store := snapshot.NewStore(filepath.Join(ctx.IssuesDir, "ops"), stateDir)
+	store := snapshot.NewStore(armIO(), filepath.Join(ctx.IssuesDir, "ops"), stateDir)
 	index, err := store.ReadIndex()
 	require.NoError(t, err)
 	require.NotEmpty(t, index, "expected materialized index at %s", store.IndexPath())

@@ -62,14 +62,14 @@ func TestJidokaDriftTreeStopOneAndon_REQ_482(t *testing.T) {
 	ctx := getTestContext(t, repo)
 	workerID, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpCreate, TargetID: "story-01", Timestamp: nowEpoch(), WorkerID: workerID,
 		Payload: ops.Payload{
 			Title: "story", NodeType: "story", DefinitionOfDone: "story done",
 			Acceptance: []byte(testAcceptance), Confidence: "verified",
 		},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpReparent, TargetID: "task-01", Timestamp: nowEpoch(), WorkerID: workerID,
 		Payload: ops.Payload{Parent: "story-01"},
 	}))
@@ -93,7 +93,7 @@ func TestJidokaDriftTreeStopOneAndon_REQ_482(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	require.Equal(t, "story-01", issue.Parent)
 
@@ -122,7 +122,7 @@ func TestJidokaDriftTreeStopOneAndon_REQ_482(t *testing.T) {
 	firstAndon := fake.calls[0].title
 	fake.mu.Unlock()
 
-	stops, err := ops.ReadAllPromotionStops(filepath.Join(ctx.IssuesDir, "ops"))
+	stops, err := ops.ReadAllPromotionStops(armIO(), filepath.Join(ctx.IssuesDir, "ops"))
 	require.NoError(t, err)
 	active := promotion.ActiveStops(stops)
 	require.Len(t, active, 1)
@@ -148,11 +148,11 @@ func TestJidokaDriftTreeStopOneAndon_REQ_482(t *testing.T) {
 		"--issue", "task-01", "--msg", "squash landed without attestation")
 	require.NoError(t, err)
 
-	stops, err = ops.ReadAllPromotionStops(filepath.Join(ctx.IssuesDir, "ops"))
+	stops, err = ops.ReadAllPromotionStops(armIO(), filepath.Join(ctx.IssuesDir, "ops"))
 	require.NoError(t, err)
 	assert.Empty(t, promotion.ActiveStops(stops))
 
-	history, err := ops.ReadAllPromotionStops(filepath.Join(ctx.IssuesDir, "ops"))
+	history, err := ops.ReadAllPromotionStops(armIO(), filepath.Join(ctx.IssuesDir, "ops"))
 	require.NoError(t, err)
 	plan := promotion.PlanTrip(g, history, "task-01", promotion.KindMissingAssessment)
 	assert.True(t, plan.OpenDogfood)
@@ -198,7 +198,7 @@ func TestLandDryRunNeverTripsJidoka_REQ_482(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	run(t, repo, "git", "checkout", "main")
 	run(t, repo, "git", "-c", "core.hooksPath=/dev/null", "merge", "--squash", issue.Tip)
@@ -206,7 +206,7 @@ func TestLandDryRunNeverTripsJidoka_REQ_482(t *testing.T) {
 	run(t, repo, "git", "push", "origin", issue.Tip+":refs/pull/66/head")
 
 	ctx := getTestContext(t, repo)
-	opsBefore, err := ops.ReadAllPromotionStops(filepath.Join(ctx.IssuesDir, "ops"))
+	opsBefore, err := ops.ReadAllPromotionStops(armIO(), filepath.Join(ctx.IssuesDir, "ops"))
 	require.NoError(t, err)
 
 	fake := &fakeIssueCreates{}
@@ -222,7 +222,7 @@ func TestLandDryRunNeverTripsJidoka_REQ_482(t *testing.T) {
 	assert.Empty(t, fake.calls, "dry-run must open zero GitHub issues")
 	fake.mu.Unlock()
 
-	opsAfter, err := ops.ReadAllPromotionStops(filepath.Join(ctx.IssuesDir, "ops"))
+	opsAfter, err := ops.ReadAllPromotionStops(armIO(), filepath.Join(ctx.IssuesDir, "ops"))
 	require.NoError(t, err)
 	assert.Equal(t, len(opsBefore), len(opsAfter), "dry-run must append zero promotion-stop ops")
 	assert.Empty(t, promotion.ActiveStops(opsAfter))

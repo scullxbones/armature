@@ -61,7 +61,7 @@ mode (agents) to auto-approve all pending draft items.`,
 			}
 
 			tracePath := store.StatePath("traceability.json")
-			cov, _ := traceability.Read(tracePath) //nolint:errcheck
+			cov, _ := traceability.Read(armIO(), tracePath) //nolint:errcheck
 
 			uncitedSet := uncitedLookup(cov)
 

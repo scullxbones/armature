@@ -69,6 +69,34 @@ linters:
               desc: "mockey is banned (R1); write a fake per port"
             - pkg: "github.com/gojuno/minimock"
               desc: "minimock is banned (R1); write a fake per port"
+        # Concrete adapters are wired only from cmd (and adapter tests).
+        # Domain packages depend on internal/ports.
+        adapters-composition-root:
+          list-mode: lax
+          files:
+            - "**/internal/**/*.go"
+            - "!**/internal/adapters/**"
+          deny:
+            - pkg: "github.com/scullxbones/armature/internal/adapters"
+              desc: "domain code depends on internal/ports; only cmd and adapter tests import concrete adapters"
+        ports-no-io:
+          list-mode: lax
+          files:
+            - "**/internal/ports/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: "os"
+              desc: "ports holds interfaces and plain values, not OS I/O"
+            - pkg: "os/exec"
+              desc: "ports holds interfaces and plain values, not process I/O"
+            - pkg: "net"
+              desc: "ports holds interfaces and plain values, not network I/O"
+            - pkg: "net/http"
+              desc: "ports holds interfaces and plain values, not HTTP I/O"
+            - pkg: "io/fs"
+              desc: "ports must not walk or bind the filesystem"
+            - pkg: "github.com/scullxbones/armature/internal/adapters"
+              desc: "ports must not import concrete adapters"
         internal-no-cmd:
           list-mode: lax
           files:
@@ -133,7 +161,7 @@ linters:
             - "!**/*_test.go"
           allow:
             - "$gostd"
-            - "github.com/scullxbones/armature/internal/adapters"
+            - "github.com/scullxbones/armature/internal/ports"
         claim-boundary:
           list-mode: strict
           files:
@@ -150,7 +178,7 @@ linters:
             - "!**/*_test.go"
           allow:
             - "$gostd"
-            - "github.com/scullxbones/armature/internal/adapters"
+            - "github.com/scullxbones/armature/internal/ports"
             - "github.com/scullxbones/armature/internal/issueref"
         materialize-boundary:
           list-mode: strict
@@ -159,7 +187,7 @@ linters:
             - "!**/*_test.go"
           allow:
             - "$gostd"
-            - "github.com/scullxbones/armature/internal/adapters"
+            - "github.com/scullxbones/armature/internal/ports"
             - "github.com/scullxbones/armature/internal/claim"
             - "github.com/scullxbones/armature/internal/dag"
             - "github.com/scullxbones/armature/internal/issueid"
@@ -175,7 +203,7 @@ linters:
             - "!**/*_test.go"
           allow:
             - "$gostd"
-            - "github.com/scullxbones/armature/internal/adapters"
+            - "github.com/scullxbones/armature/internal/ports"
             - "github.com/scullxbones/armature/internal/clock"
         validate-boundary:
           list-mode: strict
@@ -239,7 +267,7 @@ linters:
             - "!**/*_test.go"
           allow:
             - "$gostd"
-            - "github.com/scullxbones/armature/internal/adapters"
+            - "github.com/scullxbones/armature/internal/ports"
         worker-boundary:
           list-mode: strict
           files:
@@ -248,7 +276,7 @@ linters:
           allow:
             - "$gostd"
             - "github.com/google/uuid"
-            - "github.com/scullxbones/armature/internal/adapters"
+            - "github.com/scullxbones/armature/internal/ports"
             - "github.com/scullxbones/armature/internal/claim"
             - "github.com/scullxbones/armature/internal/filelock"
         deliverygate-boundary:
@@ -258,7 +286,7 @@ linters:
             - "!**/*_test.go"
           allow:
             - "$gostd"
-            - "github.com/scullxbones/armature/internal/adapters"
+            - "github.com/scullxbones/armature/internal/ports"
             - "github.com/scullxbones/armature/internal/commitref"
             - "github.com/scullxbones/armature/internal/scopematch"
             - "github.com/scullxbones/armature/internal/worktree"
@@ -269,7 +297,7 @@ linters:
             - "!**/*_test.go"
           allow:
             - "$gostd"
-            - "github.com/scullxbones/armature/internal/adapters"
+            - "github.com/scullxbones/armature/internal/ports"
             - "github.com/scullxbones/armature/internal/clock"
             - "github.com/scullxbones/armature/internal/gitoid"
             - "github.com/scullxbones/armature/internal/harnesspolicy"
@@ -289,7 +317,7 @@ linters:
             - "!**/*_test.go"
           allow:
             - "$gostd"
-            - "github.com/scullxbones/armature/internal/adapters"
+            - "github.com/scullxbones/armature/internal/ports"
             - "github.com/scullxbones/armature/internal/claim"
             - "github.com/scullxbones/armature/internal/delivery"
             - "github.com/scullxbones/armature/internal/ops"
@@ -300,7 +328,7 @@ linters:
             - "!**/*_test.go"
           allow:
             - "$gostd"
-            - "github.com/scullxbones/armature/internal/adapters"
+            - "github.com/scullxbones/armature/internal/ports"
             - "github.com/scullxbones/armature/internal/config"
             - "github.com/scullxbones/armature/internal/dag"
             - "github.com/scullxbones/armature/internal/harnesspolicy"
@@ -318,6 +346,7 @@ linters:
             - "$gostd"
             - "github.com/google/uuid"
             - "github.com/scullxbones/armature/internal/clock"
+            - "github.com/scullxbones/armature/internal/ports"
             - "github.com/scullxbones/armature/internal/issueid"
             - "github.com/scullxbones/armature/internal/issuetype"
             - "github.com/scullxbones/armature/internal/materialize"

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 // filesystemProvider implements provider for local filesystem paths.
@@ -13,14 +13,14 @@ import (
 // raw content. No remote version ID exists for local files. Callers that need
 // to persist the fingerprint should call Fingerprint on the returned bytes and
 // store it in entry.Fingerprint before upserting into the Manifest.
-type filesystemProvider struct{}
+type filesystemProvider struct{ fs ports.FS }
 
 func (p *filesystemProvider) Type() string {
 	return "filesystem"
 }
 
 func (p *filesystemProvider) Fetch(_ context.Context, entry SourceEntry) ([]byte, error) {
-	data, err := adapters.ReadFile(entry.URL)
+	data, err := p.fs.ReadFile(entry.URL)
 	if err != nil {
 		return nil, fmt.Errorf("filesystem provider: read %q: %w", entry.URL, err)
 	}

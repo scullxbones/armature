@@ -82,7 +82,7 @@ func worktreePathExists(path string) (bool, error) {
 }
 
 func isWorktreeOf(repoPath, worktreePath string, environ []string) bool {
-	worktrees, err := worktree.ListEnv(repoPath, environ)
+	worktrees, err := worktree.ListEnv(armIO(), repoPath, environ)
 	if err != nil {
 		return false
 	}
@@ -147,7 +147,7 @@ func canonicalWorktreePath(repoPath, issueID string) (string, error) {
 }
 
 func refuseCustomWorktreeDestination(repoPath, destination, issueID, expectedBranch string) error {
-	in, err := worktree.PrepareProvisionInput(repoPath, destination, issueID, expectedBranch, nil, false)
+	in, err := worktree.PrepareProvisionInput(armIO(), repoPath, destination, issueID, expectedBranch, nil, false)
 	if err != nil {
 		return err
 	}
@@ -162,7 +162,7 @@ func refuseCustomWorktreeDestination(repoPath, destination, issueID, expectedBra
 }
 
 func evaluateProvisionPlan(repoPath, dest, issueID, expectedBranch string) (worktree.ProvisionPlan, error) {
-	inventory, err := worktree.List(repoPath)
+	inventory, err := worktree.List(armIO(), repoPath)
 	if err != nil {
 		return worktree.ProvisionPlan{}, fmt.Errorf("inspect existing worktrees: %w", err)
 	}
@@ -174,7 +174,7 @@ func evaluateProvisionPlan(repoPath, dest, issueID, expectedBranch string) (work
 }
 
 func provisionInputFromInventory(repoPath, dest, issueID, expectedBranch string, inventory []worktree.Meta) (worktree.ProvisionInput, error) {
-	return worktree.PrepareProvisionInput(repoPath, dest, issueID, expectedBranch, inventory, adoptProvenanceOK(inventory, dest, issueID, expectedBranch))
+	return worktree.PrepareProvisionInput(armIO(), repoPath, dest, issueID, expectedBranch, inventory, adoptProvenanceOK(inventory, dest, issueID, expectedBranch))
 }
 
 func adoptProvenanceOK(inventory []worktree.Meta, dest, issueID, expectedBranch string) bool {
@@ -224,7 +224,7 @@ func sourceAdvancedOnlyByArmature(repoPath, sourcePath, oldTip, newTip string) (
 
 func addWorktreeDetached(repoPath, worktreePath, baseRef string, environ []string) error {
 	addArgs := []string{"worktree", "add", "--detach", worktreePath, baseRef}
-	prunable, err := worktree.HasPrunableRegistration(repoPath, worktreePath)
+	prunable, err := worktree.HasPrunableRegistration(armIO(), repoPath, worktreePath)
 	if err != nil {
 		return fmt.Errorf("check prunable worktree registration: %w", err)
 	}
@@ -356,7 +356,7 @@ func cleanupClaimExclusionsLocked(repoPath string, exclusions []claimExclusion) 
 	if len(exclusions) == 0 {
 		return nil
 	}
-	worktrees, err := worktree.List(repoPath)
+	worktrees, err := worktree.List(armIO(), repoPath)
 	if err != nil {
 		return fmt.Errorf("inspect worktrees before exclusion rollback: %w", err)
 	}
@@ -408,7 +408,7 @@ func publishedClaimWon(ctx *config.Context, issueID, workerID, claimToken string
 	if worktreeGit(ctx) == nil {
 		return false, fmt.Errorf("published Owner: ops git client unavailable")
 	}
-	located, err := oporder.LocateOps(oporder.LocateInput{OpsWorktree: ctx.WorktreePath})
+	located, err := oporder.LocateOps(armIO().Git, oporder.LocateInput{OpsWorktree: ctx.WorktreePath})
 	if err != nil {
 		return false, fmt.Errorf("published Owner: locate ops: %w", err)
 	}
@@ -562,7 +562,7 @@ func createWorktreeAndBranchWithExclusion(
 	adopted := false
 	adoptedFrom := ""
 	alreadyAtDest := false
-	inventory, inventoryErr := worktree.ListEnv(repoPath, environ)
+	inventory, inventoryErr := worktree.ListEnv(armIO(), repoPath, environ)
 	if inventoryErr != nil {
 		return fmt.Errorf("inspect existing worktrees: %w", inventoryErr)
 	}
@@ -656,14 +656,14 @@ func createWorktreeAndBranchWithExclusion(
 	if err := writeClaimExclusionMarker(worktreePath, exclusionPattern); err != nil {
 		return cleanupPartialWorktree(err, "persist claim exclusion metadata")
 	}
-	if err := worker.SeedWorktreeIdentity(worktreePath, workerID); err != nil {
+	if err := worker.SeedWorktreeIdentity(armIO(), worktreePath, workerID); err != nil {
 		return cleanupPartialWorktree(err, "seed worktree worker identity")
 	}
 	return nil
 }
 
 func hasTrustedBranchPointMetadata(gitClient *adapters.Client, worktreePath, branchName string) bool {
-	if _, err := deliverygate.RecordedBaseCommit(worktreePath); err == nil {
+	if _, err := deliverygate.RecordedBaseCommit(armIO(), worktreePath); err == nil {
 		return true
 	}
 	parentBranch, err := gitClient.ReadGitConfig(deliverygate.ParentBranchConfigKey(branchName))
@@ -1136,7 +1136,7 @@ it creates a new task worktree from the parent worktree's current branch and tip
 						)
 					}
 				}
-				if err := worker.SeedWorktreeIdentity(worktreePath, workerID); err != nil {
+				if err := worker.SeedWorktreeIdentity(armIO(), worktreePath, workerID); err != nil {
 					return compensateClaimIfHeldByToken(
 						cmd, store, logPath, issueID, workerID, "seed worktree worker identity",
 						err, prior, claimToken, true, claimExclusions,

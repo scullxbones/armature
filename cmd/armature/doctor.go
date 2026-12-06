@@ -45,7 +45,7 @@ func newDoctorCmd() *cobra.Command {
 				return pathErr
 			}
 
-			if layout, layoutErr := config.ResolveLayout(absRepoPath); layoutErr == nil &&
+			if layout, layoutErr := config.ResolveLayout(armIO(), absRepoPath); layoutErr == nil &&
 				layout.WorktreePath != "" &&
 				!config.DetectUnmigratedLayout(layout.WorktreePath, layout.IssuesDir) {
 				attachExecutionState(cmd, layout)
@@ -83,7 +83,7 @@ func newDoctorCmd() *cobra.Command {
 				return runDoctorFix(cmd, appCtx, dryRun)
 			}
 
-			report, err := doctor.Run(issuesDir, appCtx.StateDir, repoPath, appCtx.WorktreePath, verbose, time.Now())
+			report, err := doctor.Run(armIO(), issuesDir, appCtx.StateDir, repoPath, appCtx.WorktreePath, verbose, time.Now())
 			if err != nil {
 				return mapDoctorLoadError(err)
 			}
@@ -159,7 +159,7 @@ func newDoctorQuarantineCmd() *cobra.Command {
 				return armerrors.Wrap("DOCTOR-1", "quarantine --log must be an ops *.log basename", []string{"arm doctor"}, nil)
 			}
 			logPath := filepath.Join(opsDir, base)
-			if err := ops.QuarantineLogLine(logPath, line, time.Now().Unix()); err != nil {
+			if err := ops.QuarantineLogLine(armIO(), logPath, line, time.Now().Unix()); err != nil {
 				return mapDoctorLoadError(err)
 			}
 			if gc := worktreeGit(appCtx); gc != nil && appCtx.WorktreePath != "" {
@@ -414,7 +414,7 @@ func runDoctorFix(cmd *cobra.Command, appCtx *config.Context, dryRun bool) error
 		return err
 	}
 
-	_, allIssues, err := doctor.LoadState(appCtx.IssuesDir, appCtx.StateDir)
+	_, allIssues, err := doctor.LoadState(armIO(), appCtx.IssuesDir, appCtx.StateDir)
 	if err != nil {
 		return err
 	}
@@ -424,7 +424,7 @@ func runDoctorFix(cmd *cobra.Command, appCtx *config.Context, dryRun bool) error
 		return err
 	}
 
-	actions := doctor.PlanFixes(allIssues, workerID, time.Now(), appCtx.RepoPath)
+	actions := doctor.PlanFixes(armIO(), allIssues, workerID, time.Now(), appCtx.RepoPath)
 
 	format, _ := cmd.Root().PersistentFlags().GetString("format")
 

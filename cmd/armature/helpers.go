@@ -101,7 +101,7 @@ func slottedWorkerIDBestEffortEnv(repoPath string, env Env) string {
 }
 
 func slottedWorkerIDFromInvoking(invoking invokingWorktreePath, env Env) string {
-	ok, id := worker.CheckWorkerID(invoking.String())
+	ok, id := worker.CheckWorkerID(armIO(), invoking.String())
 	if !ok || id == "" {
 		return ""
 	}
@@ -189,7 +189,7 @@ func isAbsentArmatureLayout(repoPath string, resolveErr error) bool {
 	if !repoPathReachable(repoPath) {
 		return false
 	}
-	_, layoutErr := config.ResolveLayout(repoPath)
+	_, layoutErr := config.ResolveLayout(armIO(), repoPath)
 	if layoutErr == nil {
 		return false
 	}
@@ -326,7 +326,7 @@ func resolveWorkerAndLogWithEnv(ctx *config.Context, env Env) (string, string, e
 	if ctx == nil {
 		return "", "", fmt.Errorf("worker not initialized: command context unavailable")
 	}
-	ident, err := worker.ResolveIdentity(worker.IdentityInput{
+	ident, err := worker.ResolveIdentity(armIO(), worker.IdentityInput{
 		RepoPath:     identityRepoPath(ctx).String(),
 		IssuesDir:    ctx.IssuesDir,
 		FlagWorkerID: ctx.WorkerIDFlag,
@@ -371,7 +371,7 @@ func withWorkerLogLock(ctx *config.Context, logPath string, fn func() error) err
 		return fn()
 	}
 	id := strings.TrimSuffix(filepath.Base(logPath), ".log")
-	unlock, err := worker.LockLogID(contextGitDir(ctx).String(), id)
+	unlock, err := worker.LockLogID(armIO(), contextGitDir(ctx).String(), id)
 	if err != nil {
 		return err
 	}
@@ -502,7 +502,7 @@ func validFlagNames(cmd *cobra.Command) []string {
 
 func initPushDeps(ctx *config.Context) ops.PendingPushTracker {
 	if ctx != nil && ctx.WorktreePath != "" {
-		return ops.NewFilePushTracker(ctx.StateDir)
+		return ops.NewFilePushTracker(armIO(), ctx.StateDir)
 	}
 	return ops.NoTracker{}
 }
@@ -515,7 +515,7 @@ func appendOp(ctx *config.Context, logPath string, op ops.Op) error {
 		return err
 	}
 	return withWorkerLogLock(ctx, logPath, func() error {
-		return ops.AppendAndCommit(logPath, ctx.WorktreePath, op, worktreeGit(ctx))
+		return ops.AppendAndCommit(armIO(), logPath, ctx.WorktreePath, op, worktreeGit(ctx))
 	})
 }
 
@@ -572,7 +572,7 @@ func appendMergedIfCurrent(
 		if err := refuseIntroduction(ctx, []ops.Op{op}); err != nil {
 			return err
 		}
-		if err := ops.AppendAndCommit(logPath, ctx.WorktreePath, op, worktreeGit(ctx)); err != nil {
+		if err := ops.AppendAndCommit(armIO(), logPath, ctx.WorktreePath, op, worktreeGit(ctx)); err != nil {
 			return err
 		}
 		wrote = true
@@ -616,7 +616,7 @@ func appendHighStakesOpsExemptIntroduction(state *executionState, logPath string
 		ctx := state.ctx
 		gc := worktreeGit(ctx)
 		err := withWorkerLogLock(ctx, logPath, func() error {
-			return ops.AppendOpsAndCommit(logPath, ctx.WorktreePath, proposed, gc)
+			return ops.AppendOpsAndCommit(armIO(), logPath, ctx.WorktreePath, proposed, gc)
 		})
 		if err != nil {
 			return err
@@ -655,7 +655,7 @@ func appendHighStakesOpIfAfter(state *executionState, logPath string, op ops.Op,
 	var wrote bool
 	err := withWorkerLogLock(ctx, logPath, func() error {
 		var inner error
-		wrote, inner = ops.AppendAndCommitIf(logPath, ctx.WorktreePath, op, gc, proceed)
+		wrote, inner = ops.AppendAndCommitIf(armIO(), logPath, ctx.WorktreePath, op, gc, proceed)
 		return inner
 	})
 	if err != nil {
@@ -783,7 +783,7 @@ func appendLowStakesOps(state *executionState, logPath string, proposed []ops.Op
 	}
 	err := withWorkerLogLock(ctx, logPath, func() error {
 		for _, op := range proposed {
-			if err := ops.AppendAndCommit(logPath, ctx.WorktreePath, op, gc); err != nil {
+			if err := ops.AppendAndCommit(armIO(), logPath, ctx.WorktreePath, op, gc); err != nil {
 				return err
 			}
 			n, err := tracker.Increment()
@@ -925,7 +925,7 @@ func renderStringSlice(values []string) string {
 }
 
 func readAllOpsFromDir(opsDir string) ([]ops.Op, error) {
-	loaded, err := ops.LoadFromDirValidated(opsDir)
+	loaded, err := ops.LoadFromDirValidated(armIO(), opsDir)
 	if err != nil {
 		return nil, err
 	}
@@ -936,7 +936,7 @@ func readAllOpsFromDir(opsDir string) ([]ops.Op, error) {
 func newSnapshotStore(ctx *config.Context) *snapshot.Store {
 	opsDir := filepath.Join(ctx.IssuesDir, "ops")
 	stateDir := ctx.StateDir
-	return snapshot.NewStore(opsDir, stateDir).WithOpsWorktree(ctx.WorktreePath)
+	return snapshot.NewStore(armIO(), opsDir, stateDir).WithOpsWorktree(ctx.WorktreePath)
 }
 
 func issuesMatchingScope(index materialize.Index, pred func(string) bool) []string {

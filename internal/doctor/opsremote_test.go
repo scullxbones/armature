@@ -12,8 +12,9 @@ import (
 	"time"
 
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/portfake"
+	"github.com/scullxbones/armature/internal/ports"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/scullxbones/armature/internal/testexec"
 	"github.com/stretchr/testify/assert"
@@ -74,7 +75,7 @@ func TestObserveEvaluateD11_FailClosedTable_REQ_TOPTIER_S12_T2(t *testing.T) {
 	staleAfter := 24 * time.Hour
 	freshUnix := now.Add(-time.Hour).Unix()
 	staleUnix := now.Add(-(staleAfter + time.Hour)).Unix()
-	missingFetch := fmt.Errorf("%w: fatal: couldn't find remote ref refs/heads/_armature", adapters.ErrRemoteRefMissing)
+	missingFetch := fmt.Errorf("%w: fatal: couldn't find remote ref refs/heads/_armature", ports.ErrRemoteRefMissing)
 	unreachable := errors.New("fatal: unable to access 'origin': Could not resolve host")
 
 	tests := []struct {
@@ -379,7 +380,7 @@ func TestDoctorD11_WarnsOnMissingRemoteTracking_REQ_TOPTIER_S12_T2(t *testing.T)
 	issuesDir := initIssuesDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "ops", "test-worker.log"), []byte(""), 0o644))
 
-	report, err := Run(issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
+	report, err := Run(portfake.IO(), issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
 	require.NoError(t, err)
 
 	d11 := findCheck(t, report, "D11")
@@ -403,7 +404,7 @@ func TestDoctorD11_WarnsOnStaleLocalOnlyOps_REQ_TOPTIER_S12_T2(t *testing.T) {
 	issuesDir := initIssuesDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "ops", "test-worker.log"), []byte(""), 0o644))
 
-	report, err := Run(issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
+	report, err := Run(portfake.IO(), issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
 	require.NoError(t, err)
 
 	d11 := findCheck(t, report, "D11")
@@ -435,7 +436,7 @@ func TestDoctorD11_AgesMergedSideBranchNotJustFirstParent_REQ_TOPTIER_S12_T2(t *
 	runGit(t, worktree, "merge", "--no-ff", "-m", "recent merge of old side", "side-old")
 	require.NotEqual(t, base, gitOut(t, worktree, "rev-parse", "HEAD"))
 
-	d11 := checkD11OpsRemote(worktree, "", time.Now())
+	d11 := checkD11OpsRemote(portfake.IO(), worktree, "", time.Now())
 	assert.Equal(t, SeverityWarning, d11.Severity, d11.Message)
 	assert.Contains(t, d11.Message, "Local-only ops")
 	require.Equal(t, []string{d11RemediationHint}, d11.Items)
@@ -453,15 +454,9 @@ func TestDoctorD11_AgeGitInvocationsBounded_REQ_TOPTIER_S12_T2(t *testing.T) {
 		worktree, _ := opsWorktreeWithOrigin(t)
 		chainUnpublishedCommits(t, worktree, n, time.Now().Add(-30*time.Hour))
 
-		counterPath := filepath.Join(t.TempDir(), "git-calls")
-		require.NoError(t, os.WriteFile(counterPath, nil, 0o644))
-		env := countingGitEnviron(t, counterPath)
-		gc := adapters.New(worktree).WithEnviron(env)
-
+		gc := gittest.Open(worktree)
 		obs = observeD11OpsRemote(gc, time.Now(), defaultLocalOnlyOpsStaleAfter)
-		raw, err := os.ReadFile(counterPath)
-		require.NoError(t, err)
-		return len(raw), obs
+		return gc.Calls(), obs
 	}
 
 	smallCalls, smallObs := countFor(40)
@@ -527,7 +522,7 @@ func chainUnpublishedCommits(t *testing.T, worktree string, n int, staleWhen tim
 
 func gitOutEnv(t *testing.T, dir string, env map[string]string, args ...string) string {
 	t.Helper()
-	cmd := adapters.NonInteractiveGitCommand(dir, args...)
+	cmd := gittest.GitCommand(dir, args...)
 	cmd.Env = append(os.Environ(), cmd.Env...)
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
@@ -559,7 +554,7 @@ func TestDoctorD11_ConfigStaleHoursOverride_REQ_TOPTIER_S12_T2(t *testing.T) {
 		"hooks": []
 	}`), 0o644))
 
-	report, err := Run(issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
+	report, err := Run(portfake.IO(), issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
 	require.NoError(t, err)
 
 	d11 := findCheck(t, report, "D11")
@@ -575,7 +570,7 @@ func TestRun_D11_OKWhenInSync(t *testing.T) {
 	issuesDir := initIssuesDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "ops", "test-worker.log"), []byte(""), 0o644))
 
-	report, err := Run(issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
+	report, err := Run(portfake.IO(), issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
 	require.NoError(t, err)
 
 	d11 := findCheck(t, report, "D11")
@@ -591,7 +586,7 @@ func TestRun_D11_SkipWhenWorktreeMissing(t *testing.T) {
 	issuesDir := initIssuesDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "ops", "test-worker.log"), []byte(""), 0o644))
 
-	report, err := Run(issuesDir, filepath.Join(issuesDir, "state"), "", "", false, time.Now())
+	report, err := Run(portfake.IO(), issuesDir, filepath.Join(issuesDir, "state"), "", "", false, time.Now())
 	require.NoError(t, err)
 
 	d11 := findCheck(t, report, "D11")
@@ -608,7 +603,7 @@ func TestRun_D11_FreshLocalOnlyUnderThresholdOK(t *testing.T) {
 	issuesDir := initIssuesDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "ops", "test-worker.log"), []byte(""), 0o644))
 
-	report, err := Run(issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
+	report, err := Run(portfake.IO(), issuesDir, filepath.Join(issuesDir, "state"), "", worktree, false, time.Now())
 	require.NoError(t, err)
 
 	d11 := findCheck(t, report, "D11")
@@ -630,7 +625,7 @@ func TestDoctorD11_DoesNotMutateSharedTracking_REQ_TOPTIER_S12_T2(t *testing.T) 
 	advanced := gitOut(t, originClone, "rev-parse", "HEAD")
 	require.NotEqual(t, before, advanced)
 
-	d11 := checkD11OpsRemote(worktree, "", time.Now())
+	d11 := checkD11OpsRemote(portfake.IO(), worktree, "", time.Now())
 	assert.Equal(t, SeverityOK, d11.Severity, "fresh evidence should verify against advanced tip")
 	after := gitOut(t, worktree, "rev-parse", "refs/remotes/origin/_armature")
 	assert.Equal(t, before, after, "D11 must not refresh shared refs/remotes/origin/_armature")
@@ -644,7 +639,7 @@ func TestDoctorD11_UnreachableOriginCouldNotVerify_REQ_TOPTIER_S12_T2(t *testing
 	before := gitOut(t, worktree, "rev-parse", "refs/remotes/origin/_armature")
 	runGit(t, worktree, "remote", "set-url", "origin", "file:///no/such/origin-for-d11-fail.git")
 
-	d11 := checkD11OpsRemote(worktree, "", time.Now())
+	d11 := checkD11OpsRemote(portfake.IO(), worktree, "", time.Now())
 	assert.Equal(t, SeverityError, d11.Severity)
 	assert.Contains(t, d11.Message, "Could not verify")
 	assert.Equal(t, 1, d11DoctorExit(d11, false))
@@ -685,7 +680,7 @@ func TestLoadLocalOnlyOpsStaleAfter(t *testing.T) {
 	assert.Empty(t, zero.fallbackWarn)
 	assert.Contains(t, zero.convertErr, "local_only_ops_stale_hours")
 	assert.Contains(t, zero.convertErr, "must be > 0")
-	d11Zero := checkD11OpsRemote(t.TempDir(), zeroPath, time.Now())
+	d11Zero := checkD11OpsRemote(portfake.IO(), t.TempDir(), zeroPath, time.Now())
 	assert.Equal(t, SeverityError, d11Zero.Severity)
 	assert.Contains(t, d11Zero.Message, "Invalid local_only_ops_stale_hours")
 
@@ -698,7 +693,7 @@ func TestLoadLocalOnlyOpsStaleAfter(t *testing.T) {
 	assert.Empty(t, overflow.fallbackWarn, "overflow is not a silent 24h fallback")
 	assert.NotEmpty(t, overflow.convertErr)
 
-	d11 := checkD11OpsRemote(t.TempDir(), overflowPath, time.Now())
+	d11 := checkD11OpsRemote(portfake.IO(), t.TempDir(), overflowPath, time.Now())
 	assert.Equal(t, SeverityError, d11.Severity)
 	assert.Contains(t, d11.Message, "Invalid local_only_ops_stale_hours")
 	assert.Equal(t, 1, d11DoctorExit(d11, false))
@@ -706,7 +701,7 @@ func TestLoadLocalOnlyOpsStaleAfter(t *testing.T) {
 
 func runGitEnv(t *testing.T, dir string, env map[string]string, args ...string) {
 	t.Helper()
-	cmd := adapters.NonInteractiveGitCommand(dir, args...)
+	cmd := gittest.GitCommand(dir, args...)
 	cmd.Env = append(os.Environ(), cmd.Env...)
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
@@ -717,7 +712,7 @@ func runGitEnv(t *testing.T, dir string, env map[string]string, args ...string) 
 
 func gitOut(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := adapters.NonInteractiveGitCommand(dir, args...)
+	cmd := gittest.GitCommand(dir, args...)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "git %v: %s", args, out)
 	return strings.TrimSpace(string(out))
@@ -725,7 +720,7 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 
 func listRefs(t *testing.T, dir, prefix string) []string {
 	t.Helper()
-	cmd := adapters.NonInteractiveGitCommand(dir, "for-each-ref", "--format=%(refname)", prefix)
+	cmd := gittest.GitCommand(dir, "for-each-ref", "--format=%(refname)", prefix)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "for-each-ref: %s", out)
 	trimmed := strings.TrimSpace(string(out))

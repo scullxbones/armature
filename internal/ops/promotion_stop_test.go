@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,9 +27,9 @@ func TestAppendAndReadPromotionStop_REQ_482(t *testing.T) {
 		AndonURL: "https://github.com/scullxbones/armature/issues/1000",
 		At:       42,
 	}
-	require.NoError(t, AppendPromotionStop(logPath, "worker-1", stop))
+	require.NoError(t, AppendPromotionStop(portfake.IO(), logPath, "worker-1", stop))
 
-	got, err := readPromotionStops(logPath)
+	got, err := readPromotionStops(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, stop, got[0])

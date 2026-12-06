@@ -35,7 +35,7 @@ func TestLandPR_SquashApplyThenNoOp_REQ_481(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	require.NotEmpty(t, issue.Base)
 	require.NotEmpty(t, issue.Tip)
@@ -100,7 +100,7 @@ func TestLandPR_DryRunWritesNothing_REQ_481(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	attestDeliveryForTest(t, repo, "task-01", issue.Base, issue.Tip)
 	run(t, repo, "git", "push", "origin", issue.Tip+":refs/pull/7/head")
@@ -203,7 +203,7 @@ func TestLandPR_LeavesOriginURLTokenFree_REQ_481(t *testing.T) {
 	require.NoError(t, err)
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	attestDeliveryForTest(t, repo, "task-01", issue.Base, issue.Tip)
 

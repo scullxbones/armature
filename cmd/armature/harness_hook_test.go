@@ -1209,7 +1209,7 @@ func TestTryEmitHeartbeatFailsOpenWhenWorkerUnset(t *testing.T) {
 func heartbeatOpsForWorker(t *testing.T, repo, workerID string) []ops.Op {
 	t.Helper()
 	logPath := opsLogPath(filepath.Join(repo, ".armature"), slottedWorkerIDEnv(workerID, testEnv(t)))
-	loggedOps, err := ops.ReadLog(logPath)
+	loggedOps, err := ops.ReadLog(armIO(), logPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -1228,13 +1228,13 @@ func heartbeatOpsForWorker(t *testing.T, repo, workerID string) []ops.Op {
 func backdateAllOps(t *testing.T, repo, workerID string, delta time.Duration) {
 	t.Helper()
 	logPath := opsLogPath(filepath.Join(repo, ".armature"), slottedWorkerIDEnv(workerID, testEnv(t)))
-	loggedOps, err := ops.ReadLog(logPath)
+	loggedOps, err := ops.ReadLog(armIO(), logPath)
 	require.NoError(t, err)
 
 	require.NoError(t, os.Remove(logPath))
 	for _, op := range loggedOps {
 		op.Timestamp -= int64(delta.Seconds())
-		require.NoError(t, ops.AppendOp(logPath, op))
+		require.NoError(t, ops.AppendOp(armIO(), logPath, op))
 	}
 }
 
@@ -1246,7 +1246,7 @@ func TestHookEmitsRateLimitedHeartbeat_REQ_LNGHZN_S3_T1(t *testing.T) {
 	cmd.SetArgs([]string{"claim", "--repo", repo, "task-01", "--worktree"})
 	require.NoError(t, cmd.Execute())
 
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 
 	setCLIEnv(t, "ARMATURE_ISSUE_ID", "task-01")
@@ -1277,7 +1277,7 @@ func TestHookEmitsHeartbeatMatchingSlottedClaimant_REQ_LNGHZN_S3_T1(t *testing.T
 	cmd.SetArgs([]string{"claim", "--repo", repo, "task-01", "--worktree"})
 	require.NoError(t, cmd.Execute())
 
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 
 	setCLIEnv(t, "ARMATURE_ISSUE_ID", "task-01")
@@ -1302,7 +1302,7 @@ func TestHookEmitsHeartbeatMatchingSlottedClaimant_REQ_LNGHZN_S3_T1(t *testing.T
 	materializeCmd.SetArgs([]string{"materialize", "--repo", repo})
 	require.NoError(t, materializeCmd.Execute())
 
-	issues, err := materialize.LoadAllIssues(filepath.Join(repo, ".armature", "state", slottedID, "issues"))
+	issues, err := materialize.LoadAllIssues(armIO(), filepath.Join(repo, ".armature", "state", slottedID, "issues"))
 	require.NoError(t, err)
 	issue, ok := issues["task-01"]
 	require.True(t, ok, "task-01 must be materialized")
@@ -1325,7 +1325,7 @@ func TestHookSkipsHeartbeatWhenUnbound_REQ_LNGHZN_S3_T1(t *testing.T) {
 	hookCmd.SetArgs([]string{"harness-hook", "--repo", repo})
 	require.NoError(t, hookCmd.Execute())
 
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 	assert.Empty(t, heartbeatOpsForWorker(t, repo, workerID), "unbound event must not emit a heartbeat")
 }
@@ -1338,7 +1338,7 @@ func TestShouldHeartbeatSkipsAlreadyStaleClaim_REQ_LNGHZN_S3_T1(t *testing.T) {
 	cmd.SetArgs([]string{"claim", "--repo", repo, "task-01", "--worktree", "--ttl", "10"})
 	require.NoError(t, cmd.Execute())
 
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 
 	backdateAllOps(t, repo, workerID, time.Hour)
@@ -1364,7 +1364,7 @@ func TestHookHeartbeatSourceIsAutoHook_REQ_LNGHZN_S3_T1(t *testing.T) {
 	cmd.SetArgs([]string{"claim", "--repo", repo, "task-01", "--worktree"})
 	require.NoError(t, cmd.Execute())
 
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 
 	setCLIEnv(t, "ARMATURE_ISSUE_ID", "task-01")
@@ -1390,7 +1390,7 @@ func TestManualHeartbeatSourceIsManual_REQ_LNGHZN_S3_T1(t *testing.T) {
 	cmd.SetArgs([]string{"claim", "--repo", repo, "task-01", "--worktree"})
 	require.NoError(t, cmd.Execute())
 
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 
 	heartbeatCmd := testRootCmd(t)
@@ -1414,7 +1414,7 @@ func TestHookHeartbeatFiresOnBlockedToolCall_REQ_LNGHZN_S3_T1(t *testing.T) {
 	cmd.SetArgs([]string{"claim", "--repo", repo, "task-01", "--worktree"})
 	require.NoError(t, cmd.Execute())
 
-	workerID, err := worker.GetWorkerID(repo)
+	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
 
 	setCLIEnv(t, "ARMATURE_ISSUE_ID", "task-01")

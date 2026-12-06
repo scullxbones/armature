@@ -9,6 +9,7 @@ import (
 
 	"github.com/scullxbones/armature/internal/attestation"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/scullxbones/armature/internal/testexec"
 
 	"github.com/stretchr/testify/assert"
@@ -16,11 +17,13 @@ import (
 )
 
 func materializeAndReturn(stateDir string, allOps []ops.Op, byteOffsets map[string]int64) (*State, result, error) {
-	return Run(stateDir, allOps, byteOffsets, Options{WriteStateFiles: true})
+	return Run(stateDir, allOps, byteOffsets, Options{
+		Ports: portfake.IO(), WriteStateFiles: true})
 }
 
 func materializeExcludeWorker(allOps []ops.Op, excludeWorkerID string) (*State, result, error) {
-	return Run("", allOps, nil, Options{ExcludeWorkerID: excludeWorkerID})
+	return Run("", allOps, nil, Options{
+		Ports: portfake.IO(), ExcludeWorkerID: excludeWorkerID})
 }
 
 func TestToTraceabilityRefs_CarriesConfidence_REQ_CITEGATE_T2(t *testing.T) {
@@ -55,14 +58,14 @@ func TestMaterialize_IncrementalReplayNormalizesLoadedIssues(t *testing.T) {
 		"context_files": ["docs/design.md", ""]
 	}`)
 	require.NoError(t, os.WriteFile(filepath.Join(issuesDir, "task-01.json"), legacyIssue, 0644))
-	require.NoError(t, writeCheckpoint(filepath.Join(stateDir, "checkpoint.json"), checkpoint{
+	require.NoError(t, writeCheckpoint(portfake.IO(), filepath.Join(stateDir, "checkpoint.json"), checkpoint{
 		ByteOffsets: map[string]int64{"worker-1.log": 123},
 	}))
 
 	_, _, err := materializeAndReturn(stateDir, nil, nil)
 	require.NoError(t, err)
 
-	loaded, err := LoadIssue(filepath.Join(issuesDir, "task-01.json"))
+	loaded, err := LoadIssue(portfake.IO(), filepath.Join(issuesDir, "task-01.json"))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"src/auth/**"}, loaded.Scope)
 	assert.Equal(t, []string{"docs/design.md"}, loaded.ContextFiles)
@@ -124,24 +127,24 @@ func TestMaterialize_SlottedLogsIncluded(t *testing.T) {
 	workerID := "worker-x"
 
 	plainLog := filepath.Join(opsDir, workerID+".log")
-	require.NoError(t, ops.AppendOp(plainLog, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), plainLog, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: workerID,
 		Payload: ops.Payload{Title: "My task", NodeType: "task"},
 	}))
 
 	slottedLog := filepath.Join(opsDir, workerID+"~slot-a.log")
-	require.NoError(t, ops.AppendOp(slottedLog, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), slottedLog, ops.Op{
 		Type: ops.OpClaim, TargetID: "task-01", Timestamp: 200, WorkerID: workerID,
 		Payload: ops.Payload{TTL: 60},
 	}))
-	require.NoError(t, ops.AppendOp(slottedLog, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), slottedLog, ops.Op{
 		Type: ops.OpTransition, TargetID: "task-01", Timestamp: 300, WorkerID: workerID,
 		Payload: ops.Payload{To: "done", Outcome: "finished"},
 	}))
 
-	allOps, err := ops.ReadLog(plainLog)
+	allOps, err := ops.ReadLog(portfake.IO(), plainLog)
 	require.NoError(t, err)
-	slottedOps, err := ops.ReadLog(slottedLog)
+	slottedOps, err := ops.ReadLog(portfake.IO(), slottedLog)
 	require.NoError(t, err)
 	allOps = append(allOps, slottedOps...)
 
@@ -161,27 +164,27 @@ func TestMaterializeExcludeWorker_AlsoExcludesSlottedLogs(t *testing.T) {
 	workerB := "worker-b"
 
 	logA := filepath.Join(opsDir, workerA+".log")
-	require.NoError(t, ops.AppendOp(logA, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logA, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: workerA,
 		Payload: ops.Payload{Title: "Task one", NodeType: "task"},
 	}))
 	logASlot := filepath.Join(opsDir, workerA+"~s1.log")
-	require.NoError(t, ops.AppendOp(logASlot, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logASlot, ops.Op{
 		Type: ops.OpTransition, TargetID: "task-01", Timestamp: 200, WorkerID: workerA,
 		Payload: ops.Payload{To: "done"},
 	}))
 
 	logB := filepath.Join(opsDir, workerB+".log")
-	require.NoError(t, ops.AppendOp(logB, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logB, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-02", Timestamp: 300, WorkerID: workerB,
 		Payload: ops.Payload{Title: "Task two", NodeType: "task"},
 	}))
 
-	opsA, err := ops.ReadLog(logA)
+	opsA, err := ops.ReadLog(portfake.IO(), logA)
 	require.NoError(t, err)
-	opsASlot, err := ops.ReadLog(logASlot)
+	opsASlot, err := ops.ReadLog(portfake.IO(), logASlot)
 	require.NoError(t, err)
-	opsB, err := ops.ReadLog(logB)
+	opsB, err := ops.ReadLog(portfake.IO(), logB)
 	require.NoError(t, err)
 	allOps := append(append(opsA, opsASlot...), opsB...)
 
@@ -510,41 +513,42 @@ func TestIncremental_MatchesFullReplay(t *testing.T) {
 	workerID := "worker-x"
 	logPath := filepath.Join(opsDir, workerID+".log")
 
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: workerID,
 		Payload: ops.Payload{Title: "Task one", NodeType: "task"},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-02", Timestamp: 200, WorkerID: workerID,
 		Payload: ops.Payload{Title: "Task two", NodeType: "task"},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpNote, TargetID: "task-01", Timestamp: 210, WorkerID: workerID,
 		Payload: ops.Payload{Msg: "first note"},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpDecision, TargetID: "task-01", Timestamp: 220, WorkerID: workerID,
 		Payload: ops.Payload{Topic: "delivery", Choice: "ship", Rationale: "ready", Affects: []string{"task-01"}},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpSourceLink, TargetID: "task-01", Timestamp: 230, WorkerID: workerID,
 		Payload: ops.Payload{SourceID: "src-1", SourceURL: "https://example.com/spec", Title: "Spec"},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpCitationAccepted, TargetID: "task-01", Timestamp: 240, WorkerID: workerID,
 		Payload: ops.Payload{SourceEntryID: "src-1", ConfirmedNoninteractively: true},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 250, WorkerID: workerID,
 		Payload: ops.Payload{ExternalRef: hostURLA, ExternalRole: "engineering"},
 	}))
 
-	opsInitial, err := ops.ReadLog(logPath)
+	opsInitial, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	info, err := os.Stat(logPath)
 	require.NoError(t, err)
 	offsets := map[string]int64{filepath.Base(logPath): info.Size()}
-	fileOpts := Options{WriteStateFiles: true, OpsWorktree: dir}
+	fileOpts := Options{
+		Ports: portfake.IO(), WriteStateFiles: true, OpsWorktree: dir}
 	baselineState, baselineResult, err := Run(stateDir, opsInitial, offsets, fileOpts)
 	require.NoError(t, err)
 	assert.Equal(t, 2, len(baselineState.Issues))
@@ -555,20 +559,20 @@ func TestIncremental_MatchesFullReplay(t *testing.T) {
 	}, baselineState.Issues["task-01"].HostRefs)
 
 	checkpointPath := filepath.Join(stateDir, "checkpoint.json")
-	cp, err := LoadCheckpoint(checkpointPath)
+	cp, err := LoadCheckpoint(portfake.IO(), checkpointPath)
 	require.NoError(t, err)
 	assert.Greater(t, len(cp.ByteOffsets), 0, "checkpoint should have saved byte offsets")
 
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpClaim, TargetID: "task-01", Timestamp: 300, WorkerID: workerID,
 		Payload: ops.Payload{TTL: 60},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpTransition, TargetID: "task-01", Timestamp: 400, WorkerID: workerID,
 		Payload: ops.Payload{To: "done", Outcome: "completed"},
 	}))
 
-	opsAll, err := ops.ReadLog(logPath)
+	opsAll, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	info2, err := os.Stat(logPath)
 	require.NoError(t, err)
@@ -585,44 +589,44 @@ func TestIncremental_MatchesFullReplay(t *testing.T) {
 	require.NoError(t, os.MkdirAll(opsDir2, 0755))
 
 	logPath2 := filepath.Join(opsDir2, workerID+".log")
-	require.NoError(t, ops.AppendOp(logPath2, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath2, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: workerID,
 		Payload: ops.Payload{Title: "Task one", NodeType: "task"},
 	}))
-	require.NoError(t, ops.AppendOp(logPath2, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath2, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-02", Timestamp: 200, WorkerID: workerID,
 		Payload: ops.Payload{Title: "Task two", NodeType: "task"},
 	}))
-	require.NoError(t, ops.AppendOp(logPath2, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath2, ops.Op{
 		Type: ops.OpNote, TargetID: "task-01", Timestamp: 210, WorkerID: workerID,
 		Payload: ops.Payload{Msg: "first note"},
 	}))
-	require.NoError(t, ops.AppendOp(logPath2, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath2, ops.Op{
 		Type: ops.OpDecision, TargetID: "task-01", Timestamp: 220, WorkerID: workerID,
 		Payload: ops.Payload{Topic: "delivery", Choice: "ship", Rationale: "ready", Affects: []string{"task-01"}},
 	}))
-	require.NoError(t, ops.AppendOp(logPath2, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath2, ops.Op{
 		Type: ops.OpSourceLink, TargetID: "task-01", Timestamp: 230, WorkerID: workerID,
 		Payload: ops.Payload{SourceID: "src-1", SourceURL: "https://example.com/spec", Title: "Spec"},
 	}))
-	require.NoError(t, ops.AppendOp(logPath2, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath2, ops.Op{
 		Type: ops.OpCitationAccepted, TargetID: "task-01", Timestamp: 240, WorkerID: workerID,
 		Payload: ops.Payload{SourceEntryID: "src-1", ConfirmedNoninteractively: true},
 	}))
-	require.NoError(t, ops.AppendOp(logPath2, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath2, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 250, WorkerID: workerID,
 		Payload: ops.Payload{ExternalRef: hostURLA, ExternalRole: "engineering"},
 	}))
-	require.NoError(t, ops.AppendOp(logPath2, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath2, ops.Op{
 		Type: ops.OpClaim, TargetID: "task-01", Timestamp: 300, WorkerID: workerID,
 		Payload: ops.Payload{TTL: 60},
 	}))
-	require.NoError(t, ops.AppendOp(logPath2, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath2, ops.Op{
 		Type: ops.OpTransition, TargetID: "task-01", Timestamp: 400, WorkerID: workerID,
 		Payload: ops.Payload{To: "done", Outcome: "completed"},
 	}))
 
-	opsAll2, err := ops.ReadLog(logPath2)
+	opsAll2, err := ops.ReadLog(portfake.IO(), logPath2)
 	require.NoError(t, err)
 	fullReplayState, fullReplayResult, err := materializeAndReturn(stateDir2, opsAll2, nil)
 	require.NoError(t, err)
@@ -689,10 +693,10 @@ func TestIncremental_ReplayRepairsStaleIssueState(t *testing.T) {
 		Blocks:       []string{},
 		DecisionRefs: []string{},
 	}
-	require.NoError(t, WriteIssue(issuesDir, staleIssue))
+	require.NoError(t, WriteIssue(portfake.IO(), issuesDir, staleIssue))
 
 	checkpointPath := filepath.Join(stateDir, "checkpoint.json")
-	require.NoError(t, writeCheckpoint(checkpointPath, checkpoint{
+	require.NoError(t, writeCheckpoint(portfake.IO(), checkpointPath, checkpoint{
 		ByteOffsets: map[string]int64{"worker-a.log": 128},
 	}))
 
@@ -700,7 +704,7 @@ func TestIncremental_ReplayRepairsStaleIssueState(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, result.FullReplay, "checkpointed replay should take the incremental path")
 
-	loadedIssue, err := LoadIssue(filepath.Join(issuesDir, "task-01.json"))
+	loadedIssue, err := LoadIssue(portfake.IO(), filepath.Join(issuesDir, "task-01.json"))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"src/task.go"}, loadedIssue.Scope)
 	assert.Equal(t, []string{"docs/spec.md"}, loadedIssue.ContextFiles)
@@ -746,7 +750,8 @@ func TestRun_WriteStateFilesControlsDiskWrites_REQ_ARCHIMP_S13(t *testing.T) {
 
 	allOps := []ops.Op{createOp}
 
-	state, result, err := Run(stateDir, allOps, nil, Options{WriteStateFiles: false})
+	state, result, err := Run(stateDir, allOps, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: false})
 	require.NoError(t, err, "Run should succeed with WriteStateFiles=false")
 
 	assert.Equal(t, 1, result.IssueCount, "should have one issue in memory")
@@ -776,7 +781,8 @@ func TestRun_WriteStateFilesControlsDiskWrites_REQ_ARCHIMP_S13(t *testing.T) {
 	assert.True(t, os.IsNotExist(err), "ready.json should not exist when WriteStateFiles=false")
 
 	require.NoError(t, os.MkdirAll(stateDir, 0755))
-	state2, result2, err := Run(stateDir, allOps, nil, Options{WriteStateFiles: true})
+	state2, result2, err := Run(stateDir, allOps, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true})
 	require.NoError(t, err, "Run should succeed with WriteStateFiles=true")
 
 	_, err = os.Stat(indexPath)
@@ -823,7 +829,8 @@ func TestRun_ExcludeWorkerFiltersOpsAndSkipsWrites_REQ_ARCHIMP_S13(t *testing.T)
 
 	allOps := []ops.Op{opFromA, opFromB}
 
-	state, result, err := Run(stateDir, allOps, nil, Options{ExcludeWorkerID: workerA})
+	state, result, err := Run(stateDir, allOps, nil, Options{
+		Ports: portfake.IO(), ExcludeWorkerID: workerA})
 	require.NoError(t, err, "Run should succeed with ExcludeWorkerID set")
 
 	assert.Equal(t, 1, result.IssueCount, "should have one issue (only from worker-b)")
@@ -850,7 +857,8 @@ func TestRun_ExcludeWorkerFiltersOpsAndSkipsWrites_REQ_ARCHIMP_S13(t *testing.T)
 	assert.True(t, os.IsNotExist(err), "ready.json should not exist in diagnostic mode")
 
 	require.NoError(t, os.MkdirAll(stateDir, 0755))
-	state2, result2, err := Run(stateDir, allOps, nil, Options{WriteStateFiles: true})
+	state2, result2, err := Run(stateDir, allOps, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true})
 	require.NoError(t, err, "normal Run should succeed")
 
 	_, err = os.Stat(indexPath)
@@ -893,7 +901,8 @@ func TestRun_UnhandledOpsPopulateResultWarnings_REQ_NOCOMMENTS(t *testing.T) {
 
 	allOps := []ops.Op{createOp, unknownOp}
 
-	_, result, runErr := Run(stateDir, allOps, nil, Options{WriteStateFiles: true})
+	_, result, runErr := Run(stateDir, allOps, nil, Options{
+		Ports: portfake.IO(), WriteStateFiles: true})
 	require.NoError(t, runErr, "Run should not error")
 	assert.Equal(t, 1, len(result.UnhandledOps), "unhandled op should be captured in result")
 	assert.Equal(t, "unknown_emit_test_type", result.UnhandledOps[0].Type)
@@ -989,10 +998,10 @@ func TestIncremental_RetractsCachedPromotionBeforeReplay_REQ_TOPTIER_B1(t *testi
 			Payload: ops.Payload{To: ops.StatusMerged}},
 	}
 	for _, op := range seed {
-		require.NoError(t, ops.AppendOp(logPath, op))
+		require.NoError(t, ops.AppendOp(portfake.IO(), logPath, op))
 	}
 
-	seedOps, err := ops.ReadLog(logPath)
+	seedOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	info, err := os.Stat(logPath)
 	require.NoError(t, err)
@@ -1008,10 +1017,10 @@ func TestIncremental_RetractsCachedPromotionBeforeReplay_REQ_TOPTIER_B1(t *testi
 		{Type: ops.OpClaim, TargetID: "task-01", Timestamp: 104, WorkerID: "w1",
 			Payload: ops.Payload{TTL: 60}},
 	} {
-		require.NoError(t, ops.AppendOp(logPath, op))
+		require.NoError(t, ops.AppendOp(portfake.IO(), logPath, op))
 	}
 
-	allOps, err := ops.ReadLog(logPath)
+	allOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	info2, err := os.Stat(logPath)
 	require.NoError(t, err)
@@ -1060,7 +1069,7 @@ func TestMaterialize_PreVersionCheckpointForcesFullReplay_REQ_TOPTIER_B1(t *test
 	assert.Equal(t, ops.StatusOpen, state.Issues["story-01"].Status,
 		"the stale derived promotion must not survive the upgrade")
 
-	cp, err := LoadCheckpoint(filepath.Join(stateDir, "checkpoint.json"))
+	cp, err := LoadCheckpoint(portfake.IO(), filepath.Join(stateDir, "checkpoint.json"))
 	require.NoError(t, err)
 	assert.Equal(t, currentStateVersion, cp.StateVersion,
 		"the rewritten checkpoint must carry the current state version")

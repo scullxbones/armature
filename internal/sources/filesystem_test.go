@@ -5,11 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/scullxbones/armature/internal/portfake"
 )
 
 func TestFilesystemProviderType(t *testing.T) {
 	t.Parallel()
-	p := &filesystemProvider{}
+	p := &filesystemProvider{fs: portfake.Disk{}}
 	if got := p.Type(); got != "filesystem" {
 		t.Errorf("Type() = %q; want %q", got, "filesystem")
 	}
@@ -25,7 +27,7 @@ func TestFilesystemFetchContent(t *testing.T) {
 		t.Fatalf("setup: write temp file: %v", err)
 	}
 
-	p := &filesystemProvider{}
+	p := &filesystemProvider{fs: portfake.Disk{}}
 	entry := SourceEntry{
 		ID:           "test-id",
 		URL:          path,
@@ -53,7 +55,7 @@ func TestFilesystemFetchFingerprint(t *testing.T) {
 		t.Fatalf("setup: write temp file: %v", err)
 	}
 
-	p := &filesystemProvider{}
+	p := &filesystemProvider{fs: portfake.Disk{}}
 	entry := SourceEntry{
 		ID:           "test-fp",
 		URL:          path,
@@ -81,7 +83,7 @@ func TestFilesystemFetchEmptyVersionID(t *testing.T) {
 		t.Fatalf("setup: write temp file: %v", err)
 	}
 
-	p := &filesystemProvider{}
+	p := &filesystemProvider{fs: portfake.Disk{}}
 	entry := SourceEntry{
 		ID:           "test-version",
 		URL:          path,
@@ -101,7 +103,7 @@ func TestFilesystemFetchEmptyVersionID(t *testing.T) {
 
 func TestFilesystemFetchMissingFile(t *testing.T) {
 	t.Parallel()
-	p := &filesystemProvider{}
+	p := &filesystemProvider{fs: portfake.Disk{}}
 	entry := SourceEntry{
 		ID:           "missing",
 		URL:          "/nonexistent/path/does_not_exist.txt",
@@ -116,5 +118,5 @@ func TestFilesystemFetchMissingFile(t *testing.T) {
 
 func TestFilesystemImplementsProvider(t *testing.T) {
 	t.Parallel()
-	var _ provider = &filesystemProvider{}
+	var _ provider = &filesystemProvider{fs: portfake.Disk{}}
 }

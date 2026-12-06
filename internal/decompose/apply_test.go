@@ -9,6 +9,7 @@ import (
 	"github.com/scullxbones/armature/internal/clock"
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/scullxbones/armature/internal/sources"
 	"github.com/scullxbones/armature/internal/validate"
 	"github.com/stretchr/testify/assert"
@@ -59,12 +60,12 @@ func TestApplyPlan_SplitsCommaSeparatedScope(t *testing.T) {
 
 	state := materialize.NewState()
 
-	created, err := ApplyPlan(plan, dir, workerID, state, ApplyOptions{}, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, workerID, state, ApplyOptions{}, clock.System)
 	require.NoError(t, err)
 	assert.Len(t, created, 1)
 
 	logPath := filepath.Join(dir, workerID+".log")
-	readOps, err := ops.ReadLog(logPath)
+	readOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(readOps), 1)
 	assert.Equal(t, ops.OpCreate, readOps[0].Type)
@@ -97,12 +98,12 @@ func TestApplyPlan_SingleScopeUnchanged(t *testing.T) {
 
 	state := materialize.NewState()
 
-	created, err := ApplyPlan(plan, dir, workerID, state, ApplyOptions{}, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, workerID, state, ApplyOptions{}, clock.System)
 	require.NoError(t, err)
 	assert.Len(t, created, 1)
 
 	logPath := filepath.Join(dir, workerID+".log")
-	readOps, err := ops.ReadLog(logPath)
+	readOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(readOps), 1)
 	assert.Equal(t, []string{"internal/foo/bar.go"}, readOps[0].Payload.Scope,
@@ -126,12 +127,12 @@ func TestApplyPlan_InjectsClockTimestamp(t *testing.T) {
 	state := materialize.NewState()
 	fixedClock := func() int64 { return fixedTimestamp }
 
-	created, err := ApplyPlan(plan, dir, workerID, state, ApplyOptions{}, fixedClock)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, workerID, state, ApplyOptions{}, fixedClock)
 	require.NoError(t, err)
 	assert.Len(t, created, 1)
 
 	logPath := filepath.Join(dir, workerID+".log")
-	readOps, err := ops.ReadLog(logPath)
+	readOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(readOps), 1)
 	assert.Equal(t, fixedTimestamp, readOps[0].Timestamp,
@@ -153,12 +154,12 @@ func TestApplyPlan_AppliesRootToTopLevelIssues(t *testing.T) {
 
 	state := materialize.NewState()
 	state.Issues["EPIC-001"] = &materialize.Issue{ID: "EPIC-001", Type: "epic", Status: ops.StatusOpen, Title: "Root epic"}
-	created, err := ApplyPlan(plan, dir, workerID, state, ApplyOptions{Root: "EPIC-001"}, func() int64 { return 42 })
+	created, err := ApplyPlan(portfake.IO(), plan, dir, workerID, state, ApplyOptions{Root: "EPIC-001"}, func() int64 { return 42 })
 	require.NoError(t, err)
 	assert.Len(t, created, 1)
 
 	logPath := filepath.Join(dir, workerID+".log")
-	readOps, err := ops.ReadLog(logPath)
+	readOps, err := ops.ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(readOps), 1)
 	assert.Equal(t, "EPIC-001", readOps[0].Payload.Parent)
@@ -214,7 +215,7 @@ func TestApplyRefusesUncitedPlan_REQ_LNGHZN_S10_T12(t *testing.T) {
 	}
 	state := materialize.NewState()
 
-	created, err := ApplyPlan(plan, dir, "worker-test", state, ApplyOptions{}, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, "worker-test", state, ApplyOptions{}, clock.System)
 	require.Error(t, err, "plans without per-issue source must fail apply")
 	assert.Empty(t, created)
 	assert.Contains(t, err.Error(), "source")
@@ -271,7 +272,7 @@ func TestValidateSourcesAndDryRun_RejectMalformedManifestEntries(t *testing.T) {
 			assert.Contains(t, dryErr.Error(), "parse source manifest")
 
 			dir := t.TempDir()
-			created, applyErr := ApplyPlan(plan, dir, "worker-test", materialize.NewState(), ApplyOptions{Sources: src}, clock.System)
+			created, applyErr := ApplyPlan(portfake.IO(), plan, dir, "worker-test", materialize.NewState(), ApplyOptions{Sources: src}, clock.System)
 			require.Error(t, applyErr, "ApplyPlan must reject a malformed source entry")
 			assert.Contains(t, applyErr.Error(), "parse source manifest")
 			assert.Empty(t, created)
@@ -298,7 +299,7 @@ func TestApplyPlan_RefusesUnknownSourceWhenManifestProvided(t *testing.T) {
 		}},
 	}
 	opts := ApplyOptions{Sources: sourceSetFromJSON(t, []byte(`{"entries":{"src-real":{"id":"src-real"}}}`))}
-	created, err := ApplyPlan(plan, dir, "worker-test", materialize.NewState(), opts, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, "worker-test", materialize.NewState(), opts, clock.System)
 	require.Error(t, err, "apply must refuse a source ID that is not in the manifest")
 	assert.Empty(t, created)
 	assert.Contains(t, err.Error(), "00000000-0000-0000-0000-000000000001")
@@ -322,11 +323,11 @@ func TestApplyPlan_WritesCreateAndSourceLinkAtomically(t *testing.T) {
 			taskPlanIssue("PLAN-002", "Second"),
 		},
 	}
-	created, err := ApplyPlan(plan, dir, "worker-test", materialize.NewState(), ApplyOptions{}, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, "worker-test", materialize.NewState(), ApplyOptions{}, clock.System)
 	require.NoError(t, err)
 	assert.Len(t, created, 2)
 
-	readOps, err := ops.ReadLog(filepath.Join(dir, "worker-test.log"))
+	readOps, err := ops.ReadLog(portfake.IO(), filepath.Join(dir, "worker-test.log"))
 	require.NoError(t, err)
 	types := make([]string, 0, len(readOps))
 	for _, op := range readOps {
@@ -344,7 +345,7 @@ func TestApplyPlan_UsesRealAppenderWhenUnset(t *testing.T) {
 		Title:   "Default appender",
 		Issues:  []PlanIssue{taskPlanIssue("PLAN-001", "Only")},
 	}
-	created, err := ApplyPlan(plan, dir, "worker-test", materialize.NewState(), ApplyOptions{}, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, "worker-test", materialize.NewState(), ApplyOptions{}, clock.System)
 	require.NoError(t, err)
 	assert.Len(t, created, 1)
 	data, readErr := os.ReadFile(filepath.Join(dir, "worker-test.log"))
@@ -363,7 +364,7 @@ func TestApplyPlan_FailedAppendLeavesNoPartialLog(t *testing.T) {
 		Title:   "Failing plan",
 		Issues:  []PlanIssue{taskPlanIssue("PLAN-001", "Only")},
 	}
-	created, err := ApplyPlan(plan, dir, "worker-test", materialize.NewState(), ApplyOptions{}, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, "worker-test", materialize.NewState(), ApplyOptions{}, clock.System)
 	require.Error(t, err)
 	assert.Empty(t, created)
 	assert.Contains(t, err.Error(), "append plan ops")
@@ -401,7 +402,7 @@ func TestApplyPlan_InvalidType_AlwaysFatal(t *testing.T) {
 	state := materialize.NewState()
 	dir := t.TempDir()
 
-	created, err := ApplyPlan(plan, dir, "worker-1", state, ApplyOptions{}, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, "worker-1", state, ApplyOptions{}, clock.System)
 	require.Error(t, err)
 	assert.Empty(t, created)
 	assert.Contains(t, err.Error(), "invalid type")
@@ -443,7 +444,7 @@ func TestApplyPlan_ReturnsAppendedCreateIDs_REQ_AOC_S2_T4(t *testing.T) {
 			taskPlanIssue("FOREIGN-001", "Already exists"),
 		},
 	}
-	created, err := ApplyPlan(plan, dir, "worker-test", state, ApplyOptions{}, clock.System)
+	created, err := ApplyPlan(portfake.IO(), plan, dir, "worker-test", state, ApplyOptions{}, clock.System)
 	require.NoError(t, err)
 	require.Len(t, created, 1)
 	assert.Equal(t, "PLAN-001", created[0].ID)

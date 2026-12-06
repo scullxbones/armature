@@ -33,7 +33,7 @@ func newTUICmd() *cobra.Command {
 
 			if !uiFrom(cmd).IsInteractive() {
 				tuiOpsDir := filepath.Join(appCtx.IssuesDir, "ops")
-				store := snapshot.NewStore(tuiOpsDir, stateDir).WithOpsWorktree(appCtx.WorktreePath)
+				store := snapshot.NewStore(armIO(), tuiOpsDir, stateDir).WithOpsWorktree(appCtx.WorktreePath)
 				snap, err := store.Load(context.Background())
 				if err != nil {
 					return fmt.Errorf("load snapshot: %w", err)
@@ -52,7 +52,7 @@ func newTUICmd() *cobra.Command {
 }
 
 func runBoardTUI(issuesDir, stateDir, workerID string) error {
-	m := app.New(issuesDir, stateDir, workerID).WithScreens(
+	m := app.New(armIO(), issuesDir, stateDir, workerID).WithScreens(
 		dagtree.New(),
 		workers.New(),
 		tuivalidate.New(),

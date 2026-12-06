@@ -215,7 +215,7 @@ class ShimGuardTest(unittest.TestCase):
             )
             self.assertEqual(
                 seen.read_text(encoding="utf-8").splitlines(),
-                ["test", "-timeout", "1s", "-failfast", "."],
+                ["test", "-count=1", "-timeout", "1s", "-failfast", "."],
             )
 
     def test_shim_rewrites_module_path_to_cmd_armature_at_module_root(self):
@@ -340,6 +340,13 @@ class PlatformExcludeTest(unittest.TestCase):
 
 
 class ChangedFileScopeTest(unittest.TestCase):
+    def test_test_doubles_are_outside_the_gate(self):
+        self.assertFalse(mutate_guard.gate_go_change("internal/portfake/disk.go"))
+        self.assertFalse(mutate_guard.gate_go_change("internal/gittest/gitport.go"))
+        self.assertTrue(mutate_guard.gate_go_change("internal/adapters/git.go"))
+        self.assertTrue(mutate_guard.gate_go_change("internal/ports/version.go"))
+
+
     def test_parser_keeps_added_lines_only(self):
         lines = mutate_guard.changed_lines(DIFF)
         self.assertEqual(

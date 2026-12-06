@@ -244,7 +244,7 @@ plan, or --schema to view the JSON schema.`,
 				return err
 			}
 
-			created, err := decompose.ApplyPlan(plan, filepath.Dir(logPath), workerID, state, applyOpts, clock.System)
+			created, err := decompose.ApplyPlan(armIO(), plan, filepath.Dir(logPath), workerID, state, applyOpts, clock.System)
 			if err != nil {
 				return err
 			}
@@ -478,7 +478,7 @@ func loadDecomposeSourceContent(issuesDir string, sourceIDs []string) []decompos
 	if issuesDir == "" || len(sourceIDs) == 0 {
 		return nil
 	}
-	lc := sources.NewLifecycle(filepath.Join(issuesDir, "sources"))
+	lc := sources.NewLifecycle(armIO(), filepath.Join(issuesDir, "sources"))
 	var out []decompose.SourceContent
 	for _, id := range sourceIDs {
 		data, err := lc.Content(id)

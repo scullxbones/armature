@@ -1,25 +1,25 @@
 package ops
 
 import (
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 // AppendOp appends a single op to the log file as a JSONL line.
-func AppendOp(logPath string, op Op) error {
-	_, err := appendOpIf(logPath, op, nil)
+func AppendOp(pio ports.IO, logPath string, op Op) error {
+	_, err := appendOpIf(pio, logPath, op, nil)
 	return err
 }
 
-func appendOpIf(logPath string, op Op, proceed func() (bool, error)) (bool, error) {
+func appendOpIf(pio ports.IO, logPath string, op Op, proceed func() (bool, error)) (bool, error) {
 	line, err := MarshalOp(op)
 	if err != nil {
 		return false, err
 	}
-	return adapters.NewAppendLog(logPath).AppendIf(append(line, '\n'), proceed)
+	return pio.FS.AppendIf(logPath, append(line, '\n'), proceed)
 }
 
 // AppendOps appends multiple ops atomically in a single file write.
-func AppendOps(logPath string, ops []Op) error {
+func AppendOps(pio ports.IO, logPath string, ops []Op) error {
 	var buf []byte
 	for _, op := range ops {
 		line, err := MarshalOp(op)
@@ -29,17 +29,17 @@ func AppendOps(logPath string, ops []Op) error {
 		buf = append(buf, line...)
 		buf = append(buf, '\n')
 	}
-	return adapters.NewAppendLog(logPath).Append(buf)
+	return pio.FS.Append(logPath, buf)
 }
 
 // ReadLog reads all ops from a log file.
-func ReadLog(logPath string) ([]Op, error) {
-	return ReadLogFromOffset(logPath, 0)
+func ReadLog(pio ports.IO, logPath string) ([]Op, error) {
+	return ReadLogFromOffset(pio, logPath, 0)
 }
 
 // ReadLogFromOffset reads ops starting from a byte offset.
-func ReadLogFromOffset(logPath string, offset int64) ([]Op, error) {
-	lines, err := adapters.ReadLogFromOffset(logPath, offset)
+func ReadLogFromOffset(pio ports.IO, logPath string, offset int64) ([]Op, error) {
+	lines, err := pio.FS.ReadLogFromOffset(logPath, offset)
 	if err != nil {
 		return nil, err
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -19,7 +20,7 @@ func TestTornFinalLineIgnored_REQ_AGTFND(t *testing.T) {
 
 	valid := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-a1",
 		Payload: Payload{Title: "Valid", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath, valid))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, valid))
 
 	before, err := os.ReadFile(logPath)
 	require.NoError(t, err)
@@ -35,12 +36,12 @@ func TestTornFinalLineIgnored_REQ_AGTFND(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, strings.HasSuffix(string(raw), "\n"))
 
-	got, err := ReadLogFromOffset(logPath, 0)
+	got, err := ReadLogFromOffset(portfake.IO(), logPath, 0)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, OpCreate, got[0].Type)
 
-	loaded, err := LoadFromDirValidated(dir)
+	loaded, err := LoadFromDirValidated(portfake.IO(), dir)
 	require.NoError(t, err)
 	require.Len(t, loaded.Items, 1)
 	require.NotEmpty(t, loaded.Warnings)
@@ -59,7 +60,7 @@ func TestNewerSchemaUpgradeMessage_REQ_AGTFND(t *testing.T) {
 
 	valid := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-a1",
 		Payload: Payload{Title: "Valid", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath, valid))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, valid))
 
 	newer := CurrentSchemaVersion + 1
 	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o644)
@@ -68,14 +69,14 @@ func TestNewerSchemaUpgradeMessage_REQ_AGTFND(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
 
-	_, err = LoadFromDirValidated(dir)
+	_, err = LoadFromDirValidated(portfake.IO(), dir)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "upgrade arm")
 	var newerErr *NewerSchemaVersionError
 	require.ErrorAs(t, err, &newerErr)
 	assert.Equal(t, newer, newerErr.Seen)
 
-	_, readErr := ReadLogFromOffset(logPath, 0)
+	_, readErr := ReadLogFromOffset(portfake.IO(), logPath, 0)
 	require.Error(t, readErr)
 	assert.Contains(t, readErr.Error(), "upgrade arm")
 }
@@ -87,7 +88,7 @@ func TestCorruptLineStillFailsLoad_REQ_AGTFND(t *testing.T) {
 
 	valid := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-a1",
 		Payload: Payload{Title: "Valid", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath, valid))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, valid))
 
 	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o644)
 	require.NoError(t, err)
@@ -98,7 +99,7 @@ func TestCorruptLineStillFailsLoad_REQ_AGTFND(t *testing.T) {
 	before, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 
-	_, err = LoadFromDirValidated(dir)
+	_, err = LoadFromDirValidated(portfake.IO(), dir)
 	require.Error(t, err)
 	var located *ParseLoadError
 	require.ErrorAs(t, err, &located)
@@ -119,7 +120,7 @@ func TestQuarantineCorruptLineLoadSucceeds_REQ_AGTFND(t *testing.T) {
 
 	valid := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-a1",
 		Payload: Payload{Title: "Valid", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath, valid))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, valid))
 
 	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0o644)
 	require.NoError(t, err)
@@ -129,17 +130,17 @@ func TestQuarantineCorruptLineLoadSucceeds_REQ_AGTFND(t *testing.T) {
 
 	after := Op{Type: OpNote, TargetID: "task-01", Timestamp: 200, WorkerID: "worker-a1",
 		Payload: Payload{Msg: "after corrupt"}}
-	require.NoError(t, AppendOp(logPath, after))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, after))
 
 	before, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 	require.Contains(t, string(before), "not json")
 
-	_, err = LoadFromDirValidated(dir)
+	_, err = LoadFromDirValidated(portfake.IO(), dir)
 	require.Error(t, err)
 
-	require.NoError(t, QuarantineLogLine(logPath, 2, 300))
-	require.NoError(t, QuarantineLogLine(logPath, 2, 301), "quarantine must be idempotent")
+	require.NoError(t, QuarantineLogLine(portfake.IO(), logPath, 2, 300))
+	require.NoError(t, QuarantineLogLine(portfake.IO(), logPath, 2, 301), "quarantine must be idempotent")
 
 	sidecar, err := os.ReadFile(quarantinePath(logPath))
 	require.NoError(t, err)
@@ -151,7 +152,7 @@ func TestQuarantineCorruptLineLoadSucceeds_REQ_AGTFND(t *testing.T) {
 	assert.Contains(t, string(afterBytes), "not json")
 	assert.Equal(t, 1, strings.Count(string(afterBytes), `"log-quarantine"`))
 
-	loaded, err := LoadFromDirValidated(dir)
+	loaded, err := LoadFromDirValidated(portfake.IO(), dir)
 	require.NoError(t, err)
 	types := make([]string, 0, len(loaded.Items))
 	for _, item := range loaded.Items {

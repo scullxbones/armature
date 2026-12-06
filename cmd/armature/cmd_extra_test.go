@@ -161,7 +161,7 @@ func TestReadyExpiredClaims_REQ_TOPTIER_S4_T3(t *testing.T) {
 	opsDir := filepath.Join(repo, ".armature", "ops")
 	logPath := filepath.Join(opsDir, "expired-worker.log")
 	staleClaimTime := time.Now().Unix() - 7200
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpClaim, TargetID: "task-01", Timestamp: staleClaimTime,
 		WorkerID: "expired-worker", Payload: ops.Payload{TTL: 1},
 	}))
@@ -207,7 +207,7 @@ func TestReadyExpiredClaims_ParentFilterScopesExpiredClaims_REQ_TOPTIER_S4_PRFIX
 	opsDir := filepath.Join(repo, ".armature", "ops")
 	logPath := filepath.Join(opsDir, "expired-worker.log")
 	staleClaimTime := time.Now().Unix() - 7200
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpClaim, TargetID: "task-outside", Timestamp: staleClaimTime,
 		WorkerID: "expired-worker", Payload: ops.Payload{TTL: 1},
 	}))
@@ -727,7 +727,7 @@ func TestAmendCmd_PatchesType(t *testing.T) {
 
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-	index, err := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, err := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, err)
 	assert.Equal(t, "story", index["task-01"].Type)
 }
@@ -832,7 +832,7 @@ func TestSourceLinkCmd_MakesNodeCited(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	issue, err := materialize.LoadIssue(filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
+	issue, err := materialize.LoadIssue(armIO(), filepath.Join(getTestStateDir(t, repo), "issues", "task-01.json"))
 	require.NoError(t, err)
 	require.NotEmpty(t, issue.SourceLinks, "expected SourceLinks to be non-empty after source-link op")
 	assert.Equal(t, sourceID, issue.SourceLinks[0].SourceEntryID)
@@ -961,14 +961,14 @@ func setupRepoWithTwoTasks(t *testing.T) string {
 	ctx := getTestContext(t, repo)
 	workerID, logPath, resolveErr := resolveWorkerAndLog(ctx)
 	require.NoError(t, resolveErr)
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-01", Timestamp: nowEpoch(), WorkerID: workerID,
 		Payload: ops.Payload{
 			Title: "Task one", NodeType: "task", Scope: []string{"cmd/armature/one.go"},
 			DefinitionOfDone: "Task one is complete and tested", Confidence: "verified",
 		},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-02", Timestamp: nowEpoch(), WorkerID: workerID,
 		Payload: ops.Payload{
 			Title: "Task two", NodeType: "task", Scope: []string{"cmd/armature/two.go"},
@@ -1032,7 +1032,7 @@ func setupRepoWithStoryAndTask(t *testing.T) string {
 	ctx := getTestContext(t, repo)
 	workerID, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-01", Timestamp: nowEpoch(), WorkerID: workerID,
 		Payload: ops.Payload{
 			Title: "My Task", NodeType: "task", Parent: "story-01",
@@ -1040,7 +1040,7 @@ func setupRepoWithStoryAndTask(t *testing.T) string {
 			DefinitionOfDone: "My Task is complete and tested", Confidence: "verified",
 		},
 	}))
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-02", Timestamp: nowEpoch(), WorkerID: workerID,
 		Payload: ops.Payload{
 			Title: "Other Task", NodeType: "task", Scope: []string{"cmd/armature/other_task.go"},
@@ -1343,7 +1343,7 @@ func TestDecomposeApplyGenerateIds_REQ_AOC_S2_T4(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	index, err := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, err := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, err)
 
 	_, hasGEN001 := index["GEN-001"]
@@ -1385,7 +1385,7 @@ func TestDecomposeApplyRoot_REQ_AOC_S2_T4(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	index, err := materialize.LoadIndex(filepath.Join(getTestStateDir(t, repo), "index.json"))
+	index, err := materialize.LoadIndex(armIO(), filepath.Join(getTestStateDir(t, repo), "index.json"))
 	require.NoError(t, err)
 
 	entry, ok := index["ROOT-001"]
@@ -1506,7 +1506,7 @@ func TestDoctorCmd_BrokenParentRef(t *testing.T) {
 			Parent:   "nonexistent-parent",
 		},
 	}
-	require.NoError(t, ops.AppendOp(logPath, brokenOp), "injecting broken op must succeed")
+	require.NoError(t, ops.AppendOp(armIO(), logPath, brokenOp), "injecting broken op must succeed")
 
 	out, err := runTrls(t, repo, "doctor")
 	assert.Error(t, err, "doctor should fail on broken parent ref (D4 error)")
@@ -2120,10 +2120,10 @@ func TestLoadDecomposeSourceContent_SkipsMissingAndLoadsCache(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	sourcesDir := filepath.Join(dir, "sources")
-	require.NoError(t, sources.WriteCache(sourcesDir, "prd", []byte("# PRD\n")))
+	require.NoError(t, sources.WriteCache(armIO(), sourcesDir, "prd", []byte("# PRD\n")))
 	m := sources.Manifest{}
 	m.Upsert(sources.SourceEntry{ID: "prd", ProviderType: "filesystem"})
-	require.NoError(t, sources.WriteManifest(sourcesDir, m))
+	require.NoError(t, sources.WriteManifest(armIO(), sourcesDir, m))
 
 	got := loadDecomposeSourceContent(dir, []string{"prd", "missing"})
 	require.Len(t, got, 1)

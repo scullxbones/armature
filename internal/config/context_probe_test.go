@@ -3,6 +3,7 @@ package config
 import (
 	"testing"
 
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -15,7 +16,7 @@ func TestResolveContextAlwaysUsesOpsWorktree_REQ_SB_T5(t *testing.T) {
 
 func TestResolveContextErrorsWhenOpsWorktreePathEmpty_REQ_SB_T5(t *testing.T) {
 	t.Parallel()
-	_, err := ResolveLayout(initTestRepo(t))
+	_, err := ResolveLayout(portfake.IO(), initTestRepo(t))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "armature.ops-worktree-path")
 }

@@ -10,12 +10,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	claimpkg "github.com/scullxbones/armature/internal/claim"
 	"github.com/scullxbones/armature/internal/issueid"
 	"github.com/scullxbones/armature/internal/issueref"
 	"github.com/scullxbones/armature/internal/oporder"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/ports"
 	"github.com/scullxbones/armature/internal/traceability"
 )
 
@@ -23,6 +23,7 @@ type Options struct {
 	WriteStateFiles bool
 	ExcludeWorkerID string
 	OpsWorktree     string
+	Ports           ports.IO
 }
 
 // result is the replay report returned by Run.
@@ -99,8 +100,8 @@ func applyOpsWithTolerance(state *State, allOps []ops.Op, toleratedMissingTarget
 	return unhandledOps, nil
 }
 
-func purgeOrphanedIssues(issuesDir string, keep map[string]*Issue) error {
-	issueIDs, err := adapters.ReadIssuesDir(issuesDir)
+func purgeOrphanedIssues(pio ports.IO, issuesDir string, keep map[string]*Issue) error {
+	issueIDs, err := pio.FS.ReadIssuesDir(issuesDir)
 	if err != nil {
 		return fmt.Errorf("read issues dir: %w", err)
 	}
@@ -108,7 +109,7 @@ func purgeOrphanedIssues(issuesDir string, keep map[string]*Issue) error {
 		if _, ok := keep[issueID]; ok {
 			continue
 		}
-		if err := adapters.RemoveIssueJSON(issuesDir, issueID); err != nil {
+		if err := pio.FS.RemoveIssueJSON(issuesDir, issueID); err != nil {
 			return fmt.Errorf("remove orphaned issue %s: %w", issueID, err)
 		}
 	}
@@ -135,13 +136,13 @@ func skipLogReadError(err error) bool {
 
 func runFileConcat(stateDir string, allOps []ops.Op,
 	byteOffsets map[string]int64, opts Options, lastCommitWorktree string) (*State, result, error) {
-	issuesStateDir, cp, err := prepareWriteState(stateDir, opts.WriteStateFiles)
+	issuesStateDir, cp, err := prepareWriteState(opts.Ports, stateDir, opts.WriteStateFiles)
 	if err != nil {
 		return nil, result{}, err
 	}
 
 	fullReplay := len(cp.ByteOffsets) == 0 || cp.StateVersion != currentStateVersion
-	state, err := loadOrNewState(issuesStateDir, fullReplay)
+	state, err := loadOrNewState(opts.Ports, issuesStateDir, fullReplay)
 	if err != nil {
 		return nil, result{}, err
 	}
@@ -149,7 +150,7 @@ func runFileConcat(stateDir string, allOps []ops.Op,
 	state.RetractDerivedPromotions()
 	applyOps := allOps
 	if !fullReplay && opts.OpsWorktree != "" {
-		delta, deltaErr := ownedLogOps(opts.OpsWorktree, cp.ByteOffsets, keepRecordedOffset)
+		delta, deltaErr := ownedLogOps(opts.Ports, opts.OpsWorktree, cp.ByteOffsets, keepRecordedOffset)
 		if deltaErr != nil {
 			return nil, result{}, deltaErr
 		}
@@ -171,13 +172,13 @@ func runFileConcat(stateDir string, allOps []ops.Op,
 		}
 		newCp := checkpoint{ByteOffsets: offsets}
 		if lastCommitWorktree != "" {
-			head, headErr := adapters.New(lastCommitWorktree).HeadSHA()
+			head, headErr := opts.Ports.Git.Open(lastCommitWorktree).HeadSHA()
 			if headErr != nil {
 				return nil, result{}, fmt.Errorf("ops HEAD: %w", headErr)
 			}
 			newCp.LastCommitSHA = head
 		}
-		if err := persistReplayArtifacts(stateDir, state, fullReplay, newCp); err != nil {
+		if err := persistReplayArtifacts(opts.Ports, stateDir, state, fullReplay, newCp); err != nil {
 			return nil, result{}, err
 		}
 	}
@@ -232,12 +233,12 @@ func Run(stateDir string, allOps []ops.Op, byteOffsets map[string]int64, opts Op
 	return runFullPipeline(stateDir, allOps, byteOffsets, opts)
 }
 
-func loadOrNewState(issuesStateDir string, fullReplay bool) (*State, error) {
+func loadOrNewState(pio ports.IO, issuesStateDir string, fullReplay bool) (*State, error) {
 	state := NewState()
 	if fullReplay {
 		return state, nil
 	}
-	loadedIssues, err := LoadAllIssues(issuesStateDir)
+	loadedIssues, err := LoadAllIssues(pio, issuesStateDir)
 	if err != nil {
 		return nil, fmt.Errorf("load prior state: %w", err)
 	}
@@ -266,13 +267,13 @@ func ApplyOpsSorted(state *State, proposed []ops.Op) error {
 }
 
 func runCommitIncremental(stateDir string, headDiskOps []ops.Op, _ map[string]int64, opts Options) (*State, result, error) {
-	_, cp, err := prepareWriteState(stateDir, opts.WriteStateFiles)
+	_, cp, err := prepareWriteState(opts.Ports, stateDir, opts.WriteStateFiles)
 	if err != nil {
 		return nil, result{}, err
 	}
 	fullReplay := cp.LastCommitSHA == "" || cp.StateVersion != currentStateVersion
 	if !fullReplay {
-		located, err := oporder.LocateOps(oporder.LocateInput{
+		located, err := oporder.LocateOps(opts.Ports.Git, oporder.LocateInput{
 			OpsWorktree:       opts.OpsWorktree,
 			FromCommit:        cp.LastCommitSHA,
 			ExtraPublishedTip: "HEAD",
@@ -285,7 +286,7 @@ func runCommitIncremental(stateDir string, headDiskOps []ops.Op, _ map[string]in
 			return replayFromCheckpoint(stateDir, opts, cp, located, headDiskOps)
 		}
 	}
-	located, err := oporder.LocateOps(oporder.LocateInput{
+	located, err := oporder.LocateOps(opts.Ports.Git, oporder.LocateInput{
 		OpsWorktree:       opts.OpsWorktree,
 		ExtraPublishedTip: "HEAD",
 	})
@@ -329,7 +330,7 @@ func applyCommitLocated(
 	headDiskOps []ops.Op,
 ) (*State, result, error) {
 	oporder.SortLocated(located)
-	state, loadErr := loadOrNewState(filepath.Join(stateDir, "issues"), fullReplay)
+	state, loadErr := loadOrNewState(opts.Ports, filepath.Join(stateDir, "issues"), fullReplay)
 	if loadErr != nil {
 		return nil, result{}, loadErr
 	}
@@ -339,13 +340,13 @@ func applyCommitLocated(
 		offsetHint = nil
 	} else {
 		var skipErr error
-		located, skipErr = skipLocatedCoveredByOffsets(opts.OpsWorktree, located, offsetHint)
+		located, skipErr = skipLocatedCoveredByOffsets(opts.Ports, opts.OpsWorktree, located, offsetHint)
 		if skipErr != nil {
 			return nil, result{}, skipErr
 		}
 	}
 	committed := oporder.Ops(located)
-	pending, pendErr := uncommittedWorktreeOps(opts.OpsWorktree, offsetHint)
+	pending, pendErr := uncommittedWorktreeOps(opts.Ports, opts.OpsWorktree, offsetHint)
 	if pendErr != nil {
 		return nil, result{}, pendErr
 	}
@@ -359,16 +360,16 @@ func applyCommitLocated(
 		warnUnhandled = unhandledPresentOnHeadDisk(unhandledOps, headDiskOps)
 	}
 	state.RunRollup()
-	head, headErr := adapters.New(opts.OpsWorktree).HeadSHA()
+	head, headErr := opts.Ports.Git.Open(opts.OpsWorktree).HeadSHA()
 	if headErr != nil {
 		return nil, result{}, fmt.Errorf("ops HEAD: %w", headErr)
 	}
 	if opts.WriteStateFiles {
-		offsets := diskByteOffsets(opts.OpsWorktree)
+		offsets := diskByteOffsets(opts.Ports, opts.OpsWorktree)
 		if offsets == nil {
 			offsets = make(map[string]int64)
 		}
-		if err := persistReplayArtifacts(stateDir, state, fullReplay, checkpoint{
+		if err := persistReplayArtifacts(opts.Ports, stateDir, state, fullReplay, checkpoint{
 			LastCommitSHA: head,
 			ByteOffsets:   offsets,
 		}); err != nil {
@@ -384,60 +385,60 @@ func applyCommitLocated(
 	}, nil
 }
 
-func prepareWriteState(stateDir string, write bool) (issuesStateDir string, cp checkpoint, err error) {
+func prepareWriteState(pio ports.IO, stateDir string, write bool) (issuesStateDir string, cp checkpoint, err error) {
 	issuesStateDir = filepath.Join(stateDir, "issues")
 	if !write {
 		return issuesStateDir, checkpoint{}, nil
 	}
-	if err := adapters.MkdirAll(issuesStateDir, 0755); err != nil {
+	if err := pio.FS.MkdirAll(issuesStateDir, 0755); err != nil {
 		return "", checkpoint{}, fmt.Errorf("create state dir: %w", err)
 	}
-	cp, err = LoadCheckpoint(filepath.Join(stateDir, "checkpoint.json"))
+	cp, err = LoadCheckpoint(pio, filepath.Join(stateDir, "checkpoint.json"))
 	if err != nil {
 		return "", checkpoint{}, fmt.Errorf("load checkpoint: %w", err)
 	}
 	return issuesStateDir, cp, nil
 }
 
-func persistReplayArtifacts(stateDir string, state *State, fullReplay bool, cp checkpoint) error {
+func persistReplayArtifacts(pio ports.IO, stateDir string, state *State, fullReplay bool, cp checkpoint) error {
 	issuesStateDir := filepath.Join(stateDir, "issues")
 	index := state.BuildIndex()
-	if err := WriteIndex(filepath.Join(stateDir, "index.json"), index); err != nil {
+	if err := WriteIndex(pio, filepath.Join(stateDir, "index.json"), index); err != nil {
 		return fmt.Errorf("write index: %w", err)
 	}
 	for _, issue := range state.Issues {
 		if err := issueid.Validate(issue.ID); err != nil {
 			return fmt.Errorf("validate materialized issue ID %q: %w", issue.ID, err)
 		}
-		if err := WriteIssue(issuesStateDir, *issue); err != nil {
+		if err := WriteIssue(pio, issuesStateDir, *issue); err != nil {
 			return fmt.Errorf("write issue %s: %w", issue.ID, err)
 		}
 	}
 	if fullReplay {
-		if err := purgeOrphanedIssues(issuesStateDir, state.Issues); err != nil {
+		if err := purgeOrphanedIssues(pio, issuesStateDir, state.Issues); err != nil {
 			return err
 		}
 	}
 	readyPath := filepath.Join(stateDir, "ready.json")
-	_ = adapters.WriteFile(readyPath, []byte("[]"), 0644) //nolint:errcheck
-	if err := writeCheckpoint(filepath.Join(stateDir, "checkpoint.json"), cp); err != nil {
+	_ = pio.FS.WriteFile(readyPath, []byte("[]"), 0644) //nolint:errcheck
+	if err := writeCheckpoint(pio, filepath.Join(stateDir, "checkpoint.json"), cp); err != nil {
 		return fmt.Errorf("write checkpoint: %w", err)
 	}
 	cov := traceability.Compute(coverageRefs(state.Issues))
 	tracePath := filepath.Join(stateDir, "traceability.json")
-	_ = traceability.Write(tracePath, cov) //nolint:errcheck
+	_ = traceability.Write(pio, tracePath, cov) //nolint:errcheck
 	return nil
 }
 
 func replayFromCheckpoint(stateDir string, opts Options, cp checkpoint, located []oporder.LocatedOp, headDiskOps []ops.Op) (*State, result, error) {
-	rebuild, err := shouldRebuildFromCommittedHistory(opts.OpsWorktree, cp, located)
+	rebuild, err := shouldRebuildFromCommittedHistory(opts.Ports, opts.OpsWorktree, cp, located)
 	if err != nil {
 		return nil, result{}, err
 	}
 	if !rebuild {
 		return applyCommitLocated(stateDir, opts, cp, located, false, headDiskOps)
 	}
-	located, err = oporder.LocateOps(oporder.LocateInput{
+	located, err = oporder.LocateOps(opts.Ports.Git, oporder.LocateInput{
 		OpsWorktree:       opts.OpsWorktree,
 		ExtraPublishedTip: "HEAD",
 	})
@@ -475,11 +476,11 @@ func unhandledPresentOnHeadDisk(unhandled, headDisk []ops.Op) []ops.Op {
 	return out
 }
 
-func shouldRebuildFromCommittedHistory(worktree string, cp checkpoint, located []oporder.LocatedOp) (bool, error) {
+func shouldRebuildFromCommittedHistory(pio ports.IO, worktree string, cp checkpoint, located []oporder.LocatedOp) (bool, error) {
 	if worktree == "" || cp.LastCommitSHA == "" {
 		return false, nil
 	}
-	gc := adapters.New(worktree)
+	gc := pio.Git.Open(worktree)
 	pendingBeyondLast := false
 	for name, off := range cp.ByteOffsets {
 		if off <= 0 {
@@ -496,15 +497,15 @@ func shouldRebuildFromCommittedHistory(worktree string, cp checkpoint, located [
 	if len(located) > 0 {
 		return true, nil
 	}
-	pending, pendErr := uncommittedWorktreeOps(worktree, cp.ByteOffsets)
+	pending, pendErr := uncommittedWorktreeOps(pio, worktree, cp.ByteOffsets)
 	if pendErr != nil {
 		return false, pendErr
 	}
 	return len(pending) > 0, nil
 }
 
-func skipLocatedCoveredByOffsets(worktree string, located []oporder.LocatedOp, offsets map[string]int64) ([]oporder.LocatedOp, error) {
-	skipLeft, err := skipLeftFromOffsets(worktree, located, offsets)
+func skipLocatedCoveredByOffsets(pio ports.IO, worktree string, located []oporder.LocatedOp, offsets map[string]int64) ([]oporder.LocatedOp, error) {
+	skipLeft, err := skipLeftFromOffsets(pio, worktree, located, offsets)
 	if err != nil {
 		return nil, err
 	}
@@ -522,11 +523,11 @@ func skipLocatedCoveredByOffsets(worktree string, located []oporder.LocatedOp, o
 	return out, nil
 }
 
-func skipLeftFromOffsets(worktree string, located []oporder.LocatedOp, offsets map[string]int64) (map[string]int, error) {
+func skipLeftFromOffsets(pio ports.IO, worktree string, located []oporder.LocatedOp, offsets map[string]int64) (map[string]int, error) {
 	if len(located) == 0 || len(offsets) == 0 {
 		return map[string]int{}, nil
 	}
-	gc := adapters.New(worktree)
+	gc := pio.Git.Open(worktree)
 	head, err := gc.HeadSHA()
 	if err != nil {
 		return nil, fmt.Errorf("ops HEAD: %w", err)
@@ -579,7 +580,7 @@ func parseOwnedLogOps(content []byte, filename string) ([]ops.Op, error) {
 	return out, scanner.Err()
 }
 
-func committedLogBytes(gc *adapters.Client, head, name string) []byte {
+func committedLogBytes(gc ports.Git, head, name string) []byte {
 	for _, rel := range []string{"ops/" + name, ".armature/ops/" + name} {
 		content, err := gc.ShowFileAtCommit(head, rel)
 		if err == nil {
@@ -589,16 +590,16 @@ func committedLogBytes(gc *adapters.Client, head, name string) []byte {
 	return nil
 }
 
-func uncommittedWorktreeOps(worktree string, offsets map[string]int64) ([]ops.Op, error) {
+func uncommittedWorktreeOps(pio ports.IO, worktree string, offsets map[string]int64) ([]ops.Op, error) {
 	if worktree == "" {
 		return nil, nil
 	}
-	gc := adapters.New(worktree)
+	gc := pio.Git.Open(worktree)
 	head, err := gc.HeadSHA()
 	if err != nil {
 		return nil, fmt.Errorf("ops HEAD: %w", err)
 	}
-	return ownedLogOps(worktree, offsets, func(dirRel, name string, recorded int64) int64 {
+	return ownedLogOps(pio, worktree, offsets, func(dirRel, name string, recorded int64) int64 {
 		committed, showErr := gc.ShowFileAtCommit(head, dirRel+"/"+name)
 		if showErr != nil {
 			alt, altErr := gc.ShowFileAtCommit(head, "ops/"+name)
@@ -614,7 +615,7 @@ func uncommittedWorktreeOps(worktree string, offsets map[string]int64) ([]ops.Op
 	})
 }
 
-func ownedLogOps(worktree string, offsets map[string]int64, startAt func(dirRel, name string, recorded int64) int64) ([]ops.Op, error) {
+func ownedLogOps(pio ports.IO, worktree string, offsets map[string]int64, startAt func(dirRel, name string, recorded int64) int64) ([]ops.Op, error) {
 	if worktree == "" {
 		return nil, nil
 	}
@@ -637,7 +638,7 @@ func ownedLogOps(worktree string, offsets map[string]int64, startAt func(dirRel,
 				start = offsets[e.Name()]
 			}
 			start = startAt(dir.rel, e.Name(), start)
-			suffix, readErr := ops.ReadLogFromOffset(diskPath, start)
+			suffix, readErr := ops.ReadLogFromOffset(pio, diskPath, start)
 			if skipLogReadError(readErr) {
 				continue
 			}
@@ -652,10 +653,10 @@ func ownedLogOps(worktree string, offsets map[string]int64, startAt func(dirRel,
 	return extra, nil
 }
 
-func diskByteOffsets(worktree string) map[string]int64 {
+func diskByteOffsets(pio ports.IO, worktree string) map[string]int64 {
 	out := make(map[string]int64)
 	for _, dir := range worktreeOpsLogDirs(worktree) {
-		loaded, err := ops.LoadFromDirValidated(dir.abs)
+		loaded, err := ops.LoadFromDirValidated(pio, dir.abs)
 		if err != nil {
 			continue
 		}

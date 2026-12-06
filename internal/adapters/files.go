@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/scullxbones/armature/internal/filelock"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 func closeOrKeep(errp *error, c io.Closer) {
@@ -215,32 +216,11 @@ const pendingMarkerSuffix = ".pending"
 
 type appendSidecarDir string
 
-const appendSidecarDirName appendSidecarDir = ".arm-append-meta"
+const appendSidecarDirName appendSidecarDir = ports.AppendMetaDirName
 
 func sidecarDirBesideLog(logPath string) string {
 	return filepath.Join(filepath.Dir(logPath), string(appendSidecarDirName))
 }
-
-// OpsGitignore is the ignore body `arm bootstrap` writes into the ops worktree
-// .gitignore (via ops.GenerateOpsGitignore, which prefixes scaffolding-version).
-const OpsGitignore = `# Materialized state — derived from ops logs, regenerated locally by each worker.
-# Never commit. See architecture.md §2 (Directory Structure).
-state/
-
-# Gate-run logs and reviewer assessment JSON. Local sidecars; durable
-# records are gate-evidence and assessment-attested ops. Never commit.
-gates/
-review/
-
-# Hook templates, regenerated from this binary's constants on every bootstrap
-# and read only by the bootstrap that wrote them. Local; never commit, so two
-# clones on different versions cannot fight over them (architecture.md I3).
-hooks/*.sh.template
-
-# Lock and pending-marker sidecar files for AppendRawLines. Never commit;
-# these are ephemeral, worker-local coordination files, not ops state.
-**/` + string(appendSidecarDirName) + `/
-`
 
 func appendMetaDir(logPath string) (string, error) {
 	dir := sidecarDirBesideLog(logPath)

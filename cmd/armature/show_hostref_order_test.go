@@ -88,13 +88,13 @@ func plantClockSkewedHostRefWithdraw(t *testing.T, repo string) string {
 	require.NotEmpty(t, sha)
 	require.NoError(t, gittest.SetLocalConfig(ctx.WorktreePath, "armature.oporder-cutover", sha))
 
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 300, WorkerID: workerID,
 		Payload: ops.Payload{ExternalRef: showHostRefURLA, ExternalRole: "engineering"},
 	}))
 	commitOpsWorktree(t, ctx.WorktreePath, "hostref add A ts300")
 
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 200, WorkerID: workerID,
 		Payload: ops.Payload{WithdrawExternalRef: showHostRefURLA},
 	}))

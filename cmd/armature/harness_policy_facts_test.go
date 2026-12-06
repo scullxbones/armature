@@ -44,10 +44,10 @@ func TestIssuePolicyLoaderMapsMaterializedIssueAndSources(t *testing.T) {
 		LastSynced:   time.Unix(1, 0),
 		ProviderType: "filesystem",
 	})
-	require.NoError(t, sources.WriteManifest(sourcesDir, manifest))
+	require.NoError(t, sources.WriteManifest(armIO(), sourcesDir, manifest))
 
 	acceptance := json.RawMessage(`["go test ./... passes"]`)
-	require.NoError(t, materialize.WriteIssue(issuesDir, materialize.Issue{
+	require.NoError(t, materialize.WriteIssue(armIO(), issuesDir, materialize.Issue{
 		ID:         "TASK-1",
 		Title:      "Implement hook",
 		Type:       "task",

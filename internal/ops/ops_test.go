@@ -9,6 +9,7 @@ import (
 	"github.com/leanovate/gopter"
 	"github.com/leanovate/gopter/gen"
 	"github.com/leanovate/gopter/prop"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -124,10 +125,10 @@ func TestLogAppendAndRead(t *testing.T) {
 	op2 := Op{Type: OpClaim, TargetID: "task-01", Timestamp: 101, WorkerID: "worker-a1",
 		Payload: Payload{TTL: 60}}
 
-	require.NoError(t, AppendOp(logPath, op1))
-	require.NoError(t, AppendOp(logPath, op2))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op1))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op2))
 
-	ops, err := ReadLog(logPath)
+	ops, err := ReadLog(portfake.IO(), logPath)
 	require.NoError(t, err)
 	assert.Len(t, ops, 2)
 	assert.Equal(t, OpCreate, ops[0].Type)
@@ -141,7 +142,7 @@ func TestReadLogFromOffset(t *testing.T) {
 
 	op1 := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-a1",
 		Payload: Payload{Title: "First", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath, op1))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op1))
 
 	info, err := os.Stat(logPath)
 	require.NoError(t, err)
@@ -149,9 +150,9 @@ func TestReadLogFromOffset(t *testing.T) {
 
 	op2 := Op{Type: OpNote, TargetID: "task-01", Timestamp: 200, WorkerID: "worker-a1",
 		Payload: Payload{Msg: "Second"}}
-	require.NoError(t, AppendOp(logPath, op2))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op2))
 
-	ops, err := ReadLogFromOffset(logPath, offset)
+	ops, err := ReadLogFromOffset(portfake.IO(), logPath, offset)
 	require.NoError(t, err)
 	assert.Len(t, ops, 1)
 	assert.Equal(t, "Second", ops[0].Payload.Msg)
@@ -164,7 +165,7 @@ func TestValidateWorkerIDInLog(t *testing.T) {
 
 	op := Op{Type: OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "worker-b2",
 		Payload: Payload{Title: "Bad", NodeType: "task"}}
-	require.NoError(t, AppendOp(logPath, op))
+	require.NoError(t, AppendOp(portfake.IO(), logPath, op))
 
 	stream := newValidatedOpStream()
 	stream.addFile(logPath, "worker-a1")
@@ -272,10 +273,10 @@ func TestReadLogFromOffset_ManyOps(t *testing.T) {
 			WorkerID:  "worker-many",
 			Payload:   Payload{Msg: "note"},
 		}
-		require.NoError(t, AppendOp(logPath, op))
+		require.NoError(t, AppendOp(portfake.IO(), logPath, op))
 	}
 
-	result, err := ReadLogFromOffset(logPath, 0)
+	result, err := ReadLogFromOffset(portfake.IO(), logPath, 0)
 	require.NoError(t, err)
 	assert.Len(t, result, count)
 }

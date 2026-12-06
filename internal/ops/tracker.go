@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 // PendingPushTracker tracks how many low-stakes ops are pending a push.
@@ -25,17 +25,19 @@ func (NoTracker) Reset() error            { return nil }
 func (NoTracker) Count() (int, error)     { return 0, nil }
 
 type filePushTracker struct {
+	fs   ports.FS
 	Path string
 }
 
-func NewFilePushTracker(stateDir string) *filePushTracker {
+func NewFilePushTracker(pio ports.IO, stateDir string) *filePushTracker {
 	return &filePushTracker{
+		fs:   pio.FS,
 		Path: filepath.Join(stateDir, "pending-push-count"),
 	}
 }
 
 func (f *filePushTracker) Count() (int, error) {
-	data, err := adapters.ReadFile(f.Path)
+	data, err := f.fs.ReadFile(f.Path)
 	if err != nil {
 		if data == nil {
 			return 0, nil
@@ -66,8 +68,8 @@ func (f *filePushTracker) Reset() error {
 }
 
 func (f *filePushTracker) write(n int) error {
-	if err := adapters.MkdirAll(filepath.Dir(f.Path), 0755); err != nil {
+	if err := f.fs.MkdirAll(filepath.Dir(f.Path), 0755); err != nil {
 		return fmt.Errorf("mkdir pending-push-count: %w", err)
 	}
-	return adapters.WriteFile(f.Path, []byte(strconv.Itoa(n)), 0644)
+	return f.fs.WriteFile(f.Path, []byte(strconv.Itoa(n)), 0644)
 }

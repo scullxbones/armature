@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/portfake"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,9 +27,9 @@ func TestAppendAndReadGateEvidence_REQ_LNGHZN_S10_T3(t *testing.T) {
 		End:     12,
 		Exit:    0,
 	}
-	require.NoError(t, AppendGateEvidence(logPath, "worker-1", ev))
+	require.NoError(t, AppendGateEvidence(portfake.IO(), logPath, "worker-1", ev))
 
-	got, err := readGateEvidence(logPath)
+	got, err := readGateEvidence(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, ev, got[0])
@@ -103,9 +104,9 @@ func TestAppendGateEvidenceAndCommit_NoWorktreeSkipsCommit(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "worker.log")
 	fc := &fakeCommitter{}
-	require.NoError(t, AppendGateEvidenceAndCommit(logPath, "", "worker-1", testEvidence(), fc))
+	require.NoError(t, AppendGateEvidenceAndCommit(portfake.IO(), logPath, "", "worker-1", testEvidence(), fc))
 	assert.Empty(t, fc.message)
-	got, err := readGateEvidence(logPath)
+	got, err := readGateEvidence(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 }
@@ -117,7 +118,7 @@ func TestAppendGateEvidenceAndCommit_TruncatesLongWorkerID(t *testing.T) {
 	logPath := filepath.Join(worktree, "ops", "worker.log")
 	require.NoError(t, os.MkdirAll(filepath.Dir(logPath), 0o755))
 	fc := &fakeCommitter{}
-	require.NoError(t, AppendGateEvidenceAndCommit(logPath, worktree, "abcdefghij", testEvidence(), fc))
+	require.NoError(t, AppendGateEvidenceAndCommit(portfake.IO(), logPath, worktree, "abcdefghij", testEvidence(), fc))
 	assert.Contains(t, fc.message, "abcdefgh")
 	assert.NotContains(t, fc.message, "abcdefghij")
 	assert.Equal(t, filepath.Join("ops", "worker.log"), fc.rel)
@@ -130,22 +131,22 @@ func TestAppendGateEvidenceAndCommit_ShortWorkerID(t *testing.T) {
 	logPath := filepath.Join(worktree, "ops", "w.log")
 	require.NoError(t, os.MkdirAll(filepath.Dir(logPath), 0o755))
 	fc := &fakeCommitter{}
-	require.NoError(t, AppendGateEvidenceAndCommit(logPath, worktree, "abcd", testEvidence(), fc))
+	require.NoError(t, AppendGateEvidenceAndCommit(portfake.IO(), logPath, worktree, "abcd", testEvidence(), fc))
 	assert.Contains(t, fc.message, "abcd")
 }
 
 func TestAppendGateEvidenceAndCommit_AppendError(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	err := AppendGateEvidenceAndCommit(dir, "", "worker-1", testEvidence(), nil)
+	err := AppendGateEvidenceAndCommit(portfake.IO(), dir, "", "worker-1", testEvidence(), nil)
 	require.Error(t, err)
 }
 
 func TestReadAllGateEvidence_Success(t *testing.T) {
 	t.Parallel()
 	opsDir := t.TempDir()
-	require.NoError(t, AppendGateEvidence(filepath.Join(opsDir, "a.log"), "w1", testEvidence()))
-	got, err := ReadAllGateEvidence(opsDir)
+	require.NoError(t, AppendGateEvidence(portfake.IO(), filepath.Join(opsDir, "a.log"), "w1", testEvidence()))
+	got, err := ReadAllGateEvidence(portfake.IO(), opsDir)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "full", got[0].Profile)
@@ -155,7 +156,7 @@ func TestReadAllGateEvidence_ListError(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "not-a-dir")
 	require.NoError(t, os.WriteFile(path, []byte("x"), 0o644))
-	_, err := ReadAllGateEvidence(path)
+	_, err := ReadAllGateEvidence(portfake.IO(), path)
 	require.Error(t, err)
 }
 
@@ -164,7 +165,7 @@ func TestReadGateEvidence_InvalidPayloadErrors_REQ_LNGHZN_S10_T3(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "worker.log")
 	require.NoError(t, os.WriteFile(logPath, []byte(`["gate-evidence","full",1,"w","not-an-object"]`+"\n"), 0o644))
-	_, err := readGateEvidence(logPath)
+	_, err := readGateEvidence(portfake.IO(), logPath)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid")
 }
@@ -174,8 +175,8 @@ func TestReadGateEvidence_UnrelatedCorruptSkipped_REQ_LNGHZN_S10_T3(t *testing.T
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "worker.log")
 	require.NoError(t, os.WriteFile(logPath, []byte("not-json\n"), 0o644))
-	require.NoError(t, AppendGateEvidence(logPath, "w1", testEvidence()))
-	got, err := readGateEvidence(logPath)
+	require.NoError(t, AppendGateEvidence(portfake.IO(), logPath, "w1", testEvidence()))
+	got, err := readGateEvidence(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 }
@@ -191,13 +192,13 @@ func TestAppendGateEvidenceConcurrent_REQ_LNGHZN_S10_T3(t *testing.T) {
 			ev := testEvidence()
 			ev.Start = int64(i + 1)
 			ev.End = int64(i + 2)
-			errCh <- AppendGateEvidence(logPath, "worker-1", ev)
+			errCh <- AppendGateEvidence(portfake.IO(), logPath, "worker-1", ev)
 		}(i)
 	}
 	for range 2 {
 		require.NoError(t, <-errCh)
 	}
-	got, err := readGateEvidence(logPath)
+	got, err := readGateEvidence(portfake.IO(), logPath)
 	require.NoError(t, err)
 	require.Len(t, got, 2)
 }
@@ -207,6 +208,6 @@ func TestReadAllGateEvidence_ReadError(t *testing.T) {
 	opsDir := t.TempDir()
 	logPath := filepath.Join(opsDir, "blocked.log")
 	require.NoError(t, os.WriteFile(logPath, []byte("x"), 0o000))
-	_, err := ReadAllGateEvidence(opsDir)
+	_, err := ReadAllGateEvidence(portfake.IO(), opsDir)
 	require.Error(t, err)
 }

@@ -312,8 +312,16 @@ def changed_lines(diff_text: str) -> set[tuple[str, int]]:
 
 
 def gate_go_change(path: str) -> bool:
-    """Non-test Go under internal/ or cmd/ is in the changed-line gate."""
+    """Non-test Go under internal/ or cmd/ is in the changed-line gate.
+
+    The filesystem and git doubles mirror the concrete adapter so domain
+    tests can stay off internal/adapters. Scoring every mutant in that copy
+    repeats the adapter gate and deadlocks the append-log double, so the
+    doubles are outside this gate. Adapter changes are still scored.
+    """
     if not path.endswith(".go") or path.endswith("_test.go"):
+        return False
+    if path.startswith("internal/portfake/") or path.startswith("internal/gittest/"):
         return False
     return path.startswith("internal/") or path.startswith("cmd/")
 

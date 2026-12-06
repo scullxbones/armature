@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/config"
+	"github.com/scullxbones/armature/internal/ports"
 	"github.com/scullxbones/armature/internal/redact"
 )
 
@@ -47,7 +47,7 @@ type d11Observation struct {
 	detail         string
 }
 
-func checkD11OpsRemote(worktreePath, configPath string, now time.Time) Finding {
+func checkD11OpsRemote(pio ports.IO, worktreePath, configPath string, now time.Time) Finding {
 	skip := Finding{Check: "D11", Severity: SeverityOK, Message: "Ops remote tracking not checked"}
 	if strings.TrimSpace(worktreePath) == "" {
 		return skip
@@ -57,7 +57,7 @@ func checkD11OpsRemote(worktreePath, configPath string, now time.Time) Finding {
 		return skip
 	}
 
-	gc := adapters.New(worktreePath)
+	gc := pio.Git.Open(worktreePath)
 	stale := loadLocalOnlyOpsStaleAfter(configPath)
 	if stale.convertErr != "" {
 		detail := stale.convertErr
@@ -131,7 +131,7 @@ func observeD11OpsRemote(g d11Git, now time.Time, staleAfter time.Duration) d11O
 
 	fetchErr := g.FetchBranchToRef(d11OpsBranch, runRef)
 	if fetchErr != nil {
-		if adapters.IsRemoteRefMissing(fetchErr) {
+		if ports.IsRemoteRefMissing(fetchErr) {
 			return d11Observation{outcome: d11Missing}
 		}
 		return d11Observation{

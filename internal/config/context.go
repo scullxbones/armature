@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 // StateDirName is the name of the state directory (issues directory) within the ops worktree.
@@ -52,15 +52,15 @@ type repoProbeResult struct {
 	invoking    invokingWorktreePath
 }
 
-func nestedStateDir(worktreePath string) (string, bool) {
+func nestedStateDir(pio ports.IO, worktreePath string) (string, bool) {
 	dir := filepath.Join(worktreePath, StateDirName)
-	info, err := adapters.Stat(dir)
-	return dir, err == nil && info != nil && info.IsDir()
+	exists, isDir, err := pio.FS.Stat(dir)
+	return dir, err == nil && exists && isDir
 }
 
-func hasCollapsedRootConfig(worktreePath string) bool {
-	info, err := adapters.Stat(filepath.Join(worktreePath, "config.json"))
-	return err == nil && info != nil
+func hasCollapsedRootConfig(pio ports.IO, worktreePath string) bool {
+	exists, _, err := pio.FS.Stat(filepath.Join(worktreePath, "config.json"))
+	return err == nil && exists
 }
 
 func issuesDirFor(worktreePath string) string {
@@ -70,31 +70,31 @@ func issuesDirFor(worktreePath string) string {
 	return filepath.Join(worktreePath, StateDirName)
 }
 
-func resolveIssuesDir(worktreePath string) string {
-	if dir, ok := nestedStateDir(worktreePath); ok {
+func resolveIssuesDir(pio ports.IO, worktreePath string) string {
+	if dir, ok := nestedStateDir(pio, worktreePath); ok {
 		return dir
 	}
-	if hasCollapsedRootConfig(worktreePath) {
+	if hasCollapsedRootConfig(pio, worktreePath) {
 		return worktreePath
 	}
 	return issuesDirFor(worktreePath)
 }
 
-func isGitWorktree(path string) (bool, error) {
+func isGitWorktree(pio ports.IO, path string) (bool, error) {
 	gitPath := filepath.Join(path, ".git")
-	info, err := adapters.Stat(gitPath)
+	exists, isDir, err := pio.FS.Stat(gitPath)
 	if err != nil {
 		return false, err
 	}
-	if info == nil {
+	if !exists {
 		return false, nil
 	}
-	return !info.IsDir(), nil
+	return !isDir, nil
 }
 
-func resolveParentRepoFromWorktree(worktreePath string) (string, error) {
+func resolveParentRepoFromWorktree(pio ports.IO, worktreePath string) (string, error) {
 	gitFile := filepath.Join(worktreePath, ".git")
-	content, err := adapters.ReadFile(gitFile)
+	content, err := pio.FS.ReadFile(gitFile)
 	if err != nil {
 		return "", fmt.Errorf("read .git file: %w", err)
 	}
@@ -115,8 +115,8 @@ func resolveParentRepoFromWorktree(worktreePath string) (string, error) {
 		}
 
 		potentialGitDir := filepath.Join(parent, ".git")
-		info, err := adapters.Stat(potentialGitDir)
-		if err == nil && info != nil {
+		exists, _, err := pio.FS.Stat(potentialGitDir)
+		if err == nil && exists {
 			return parent, nil
 		}
 
@@ -127,9 +127,9 @@ func resolveParentRepoFromWorktree(worktreePath string) (string, error) {
 // ResolveLayout locates the ops worktree and issues directory without loading
 // config.json. Use this when config decode failed but the modern worktree is
 // still the right place to diagnose or repair.
-func ResolveLayout(repoPath string) (*Context, error) {
+func ResolveLayout(pio ports.IO, repoPath string) (*Context, error) {
 	invoking := invokingWorktreePath(repoPath)
-	probeResult, err := defaultRepoProbe{}.probe(invoking)
+	probeResult, err := defaultRepoProbe{pio: pio}.probe(invoking)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func ResolveLayout(repoPath string) (*Context, error) {
 	}
 	return &Context{
 		RepoPath:       probeResult.gitDir.String(),
-		IssuesDir:      resolveIssuesDir(probeResult.opsWorktree),
+		IssuesDir:      resolveIssuesDir(pio, probeResult.opsWorktree),
 		WorktreePath:   probeResult.opsWorktree,
 		InvocationPath: probeResult.invoking.String(),
 	}, nil
@@ -146,13 +146,13 @@ func ResolveLayout(repoPath string) (*Context, error) {
 
 // ResolveContext resolves the issues directory path from the ops worktree.
 // It requires armature.ops-worktree-path to be set and returns a clear error if unset.
-func ResolveContext(repoPath string) (*Context, error) {
-	ctx, err := ResolveLayout(repoPath)
+func ResolveContext(pio ports.IO, repoPath string) (*Context, error) {
+	ctx, err := ResolveLayout(pio, repoPath)
 	if err != nil {
 		return nil, err
 	}
 
-	cfg, err := LoadConfig(filepath.Join(ctx.IssuesDir, "config.json"))
+	cfg, err := LoadConfig(pio, filepath.Join(ctx.IssuesDir, "config.json"))
 	if err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
@@ -167,31 +167,31 @@ func DetectUnmigratedLayout(worktreePath, issuesDir string) bool {
 	return filepath.Clean(worktreePath) != filepath.Clean(issuesDir)
 }
 
-type defaultRepoProbe struct{}
+type defaultRepoProbe struct{ pio ports.IO }
 
-func lookupMainGitDir(invoking invokingWorktreePath) (mainGitDir, error) {
+func lookupMainGitDir(pio ports.IO, invoking invokingWorktreePath) (mainGitDir, error) {
 	path := invoking.String()
-	isWorktree, err := isGitWorktree(path)
+	isWorktree, err := isGitWorktree(pio, path)
 	if err != nil {
 		return "", fmt.Errorf("check git worktree: %w", err)
 	}
 	if !isWorktree {
 		return mainGitDir(path), nil
 	}
-	parent, err := resolveParentRepoFromWorktree(path)
+	parent, err := resolveParentRepoFromWorktree(pio, path)
 	if err != nil {
 		return "", fmt.Errorf("resolve parent repo from worktree: %w", err)
 	}
 	return mainGitDir(parent), nil
 }
 
-func (defaultRepoProbe) probe(invoking invokingWorktreePath) (repoProbeResult, error) {
-	gitDir, err := lookupMainGitDir(invoking)
+func (p defaultRepoProbe) probe(invoking invokingWorktreePath) (repoProbeResult, error) {
+	gitDir, err := lookupMainGitDir(p.pio, invoking)
 	if err != nil {
 		return repoProbeResult{}, err
 	}
 
-	worktreePath, err := adapters.GitConfig(gitDir.String(), "armature.ops-worktree-path")
+	worktreePath, err := p.pio.Exec.GitConfig(gitDir.String(), "armature.ops-worktree-path")
 	if err != nil {
 		path := gitDir.String()
 		if info, statErr := os.Stat(path); statErr != nil || info == nil || !info.IsDir() {

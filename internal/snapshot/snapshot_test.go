@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -38,14 +38,14 @@ func commitOps(t *testing.T, worktree string, msg string) {
 
 func pinOporderCutoverAtHEAD(t *testing.T, worktree string) {
 	t.Helper()
-	sha, err := adapters.New(worktree).HeadSHA()
+	sha, err := gittest.Open(worktree).HeadSHA()
 	require.NoError(t, err)
 	require.NotEmpty(t, sha)
 	require.NoError(t, gittest.SetLocalConfig(worktree, "armature.oporder-cutover", sha))
 }
 
 func loadSnap(opsDir, stateDir, worktree string) (*Snapshot, error) {
-	return NewStore(opsDir, stateDir).WithOpsWorktree(worktree).Load(context.Background())
+	return NewStore(portfake.IO(), opsDir, stateDir).WithOpsWorktree(worktree).Load(context.Background())
 }
 
 func TestLoad_RequiresOpsWorktree_REQ_HOSTREF_S1(t *testing.T) {
@@ -56,7 +56,7 @@ func TestLoad_RequiresOpsWorktree_REQ_HOSTREF_S1(t *testing.T) {
 	require.NoError(t, os.MkdirAll(opsDir, 0o755))
 	require.NoError(t, os.MkdirAll(stateDir, 0o755))
 
-	_, err := NewStore(opsDir, stateDir).Load(context.Background())
+	_, err := NewStore(portfake.IO(), opsDir, stateDir).Load(context.Background())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ops worktree is required")
 }
@@ -85,7 +85,7 @@ func TestLoad_EmptyStateDirRefusesCwdMaterialization(t *testing.T) {
 	opsDir := filepath.Join(tmpDir, "ops")
 	require.NoError(t, os.MkdirAll(opsDir, 0o755))
 
-	_, err := NewStore(opsDir, "").WithOpsWorktree(tmpDir).Load(context.Background())
+	_, err := NewStore(portfake.IO(), opsDir, "").WithOpsWorktree(tmpDir).Load(context.Background())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "state dir is required")
 	assert.Contains(t, err.Error(), "refusing cwd materialization")
@@ -99,7 +99,7 @@ func TestLoad_SingleIssue(t *testing.T) {
 	workerID := "test-worker"
 	logPath := filepath.Join(opsDir, workerID+".log")
 	opLine := `["create","issue-1",1000,"test-worker",{"title":"Test Issue","type":"task","scope":[],"context_files":[]}]`
-	require.NoError(t, adapters.WriteFile(logPath, []byte(opLine+"\n"), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(logPath, []byte(opLine+"\n"), 0o644))
 	commitOps(t, worktree, "create issue-1")
 
 	snap, err := loadSnap(opsDir, stateDir, worktree)
@@ -121,7 +121,7 @@ func TestLoad_WorkerIDMismatchWarning(t *testing.T) {
 
 	logPath := filepath.Join(opsDir, "alice.log")
 	opLine := `["create","issue-1",1000,"bob",{"title":"Test Issue","type":"task","scope":[],"context_files":[]}]`
-	require.NoError(t, adapters.WriteFile(logPath, []byte(opLine+"\n"), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(logPath, []byte(opLine+"\n"), 0o644))
 	commitOps(t, worktree, "mismatch")
 
 	snap, err := loadSnap(opsDir, stateDir, worktree)
@@ -150,7 +150,7 @@ func TestLoad_UnknownOpWarningIncluded(t *testing.T) {
 	content := "" +
 		`["create","issue-1",1000,"worker-x",{"title":"Test Issue","type":"task","scope":[],"context_files":[]}]` + "\n" +
 		`["unknown_future_type","issue-1",1001,"worker-x",{}]` + "\n"
-	require.NoError(t, adapters.WriteFile(logPath, []byte(content), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(logPath, []byte(content), 0o644))
 	commitOps(t, worktree, "unknown op")
 
 	snap, err := loadSnap(opsDir, stateDir, worktree)
@@ -177,7 +177,7 @@ func TestLoad_StateAndIssuesAgreement(t *testing.T) {
 	logPath := filepath.Join(opsDir, "worker1.log")
 	op1 := `["create","parent-task",1000,"worker1",{"title":"Parent Task","type":"task","scope":[],"context_files":[]}]`
 	op2 := `["create","child-task",1001,"worker1",{"title":"Child Task","parent":"parent-task","type":"task","scope":[],"context_files":[]}]`
-	require.NoError(t, adapters.WriteFile(logPath, []byte(op1+"\n"+op2+"\n"), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(logPath, []byte(op1+"\n"+op2+"\n"), 0o644))
 	commitOps(t, worktree, "parent child")
 
 	snap, err := loadSnap(opsDir, stateDir, worktree)
@@ -202,7 +202,7 @@ func TestLoad_IndexPopulated(t *testing.T) {
 	logPath := filepath.Join(opsDir, "worker1.log")
 	op1 := `["create","task-1",1000,"worker1",{"title":"Task 1","type":"task","scope":[],"context_files":[]}]`
 	op2 := `["create","task-2",1001,"worker1",{"title":"Task 2","type":"task","scope":[],"context_files":[]}]`
-	require.NoError(t, adapters.WriteFile(logPath, []byte(op1+"\n"+op2+"\n"), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(logPath, []byte(op1+"\n"+op2+"\n"), 0o644))
 	commitOps(t, worktree, "two tasks")
 
 	snap, err := loadSnap(opsDir, stateDir, worktree)
@@ -221,7 +221,7 @@ func TestLoad_StateIndexConsistency(t *testing.T) {
 
 	logPath := filepath.Join(opsDir, "worker1.log")
 	op := `["create","issue-1",1000,"worker1",{"title":"Test Issue","type":"task","scope":["file1.txt"],"context_files":["file2.txt"]}]`
-	require.NoError(t, adapters.WriteFile(logPath, []byte(op+"\n"), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(logPath, []byte(op+"\n"), 0o644))
 	commitOps(t, worktree, "issue-1")
 
 	snap, err := loadSnap(opsDir, stateDir, worktree)
@@ -256,7 +256,7 @@ func TestLoad_CapturedOpsDoNotIncludeLaterAppends(t *testing.T) {
 
 	logPath := filepath.Join(opsDir, "test-worker.log")
 	first := `["create","issue-1",1000,"test-worker",{"title":"First","type":"task","scope":[],"context_files":[]}]` + "\n"
-	require.NoError(t, adapters.WriteFile(logPath, []byte(first), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(logPath, []byte(first), 0o644))
 	commitOps(t, worktree, "first")
 
 	snap, err := loadSnap(opsDir, stateDir, worktree)
@@ -265,7 +265,7 @@ func TestLoad_CapturedOpsDoNotIncludeLaterAppends(t *testing.T) {
 	require.Contains(t, snap.Issues, "issue-1")
 
 	second := first + `["create","issue-2",2000,"test-worker",{"title":"Second","type":"task","scope":[],"context_files":[]}]` + "\n"
-	require.NoError(t, adapters.WriteFile(logPath, []byte(second), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(logPath, []byte(second), 0o644))
 
 	assert.Len(t, snap.MaterializedOps, 1, "captured op set must stay frozen after later appends")
 	assert.NotContains(t, snap.Issues, "issue-2", "snapshot hierarchy must match the captured ops, not a later log read")
@@ -292,10 +292,10 @@ func TestStore_IssueAfterRefresh_REQ_ARCHIMP_S14_T1(t *testing.T) {
 
 	logPath := filepath.Join(opsDir, "test-worker.log")
 	opLine := `["create","issue-1",1000,"test-worker",{"title":"Test Issue","type":"task","scope":[],"context_files":[]}]`
-	require.NoError(t, adapters.WriteFile(logPath, []byte(opLine+"\n"), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(logPath, []byte(opLine+"\n"), 0o644))
 	commitOps(t, worktree, "issue-1")
 
-	store := NewStore(opsDir, stateDir).WithOpsWorktree(worktree)
+	store := NewStore(portfake.IO(), opsDir, stateDir).WithOpsWorktree(worktree)
 	ctx := context.Background()
 
 	snap, err := store.Load(ctx)
@@ -317,7 +317,7 @@ func TestStore_IssueNotFound_REQ_ARCHIMP_S14_T1(t *testing.T) {
 	worktree, opsDir, stateDir := committedOpsLayout(t)
 	gittest.Git(t, worktree, "commit", "--allow-empty", "-m", "init")
 
-	store := NewStore(opsDir, stateDir).WithOpsWorktree(worktree)
+	store := NewStore(portfake.IO(), opsDir, stateDir).WithOpsWorktree(worktree)
 	assert.Nil(t, store.Issue("nonexistent"))
 
 	_, err := store.Load(context.Background())
@@ -331,7 +331,7 @@ func TestStore_Paths_REQ_ARCHIMP_S14_T1(t *testing.T) {
 	opsDir := filepath.Join(tmpDir, "ops")
 	stateDir := filepath.Join(tmpDir, "state")
 
-	store := NewStore(opsDir, stateDir)
+	store := NewStore(portfake.IO(), opsDir, stateDir)
 	assert.Equal(t, filepath.Join(stateDir, "issues", "issue-1.json"), store.IssuePath("issue-1"))
 	assert.Equal(t, filepath.Join(stateDir, "index.json"), store.IndexPath())
 }
@@ -356,11 +356,11 @@ func TestStore_ReadIndex_ReadsFromDiskWithoutMaterialize(t *testing.T) {
     "title": "Completed Task"
   }
 }`
-	require.NoError(t, adapters.WriteFile(filepath.Join(stateDir, "index.json"), []byte(indexContent), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(filepath.Join(stateDir, "index.json"), []byte(indexContent), 0o644))
 	opsDir := filepath.Join(tmpDir, "ops")
 	require.NoError(t, os.MkdirAll(opsDir, 0o755))
 
-	store := NewStore(opsDir, stateDir)
+	store := NewStore(portfake.IO(), opsDir, stateDir)
 	index, err := store.ReadIndex()
 	require.NoError(t, err)
 	assert.Equal(t, 2, len(index))
@@ -395,11 +395,11 @@ func TestStore_ReadIssue_ReadsFromDiskWithoutMaterialize(t *testing.T) {
   },
   "updated": 1000
 }`
-	require.NoError(t, adapters.WriteFile(filepath.Join(issuesDir, "task-1.json"), []byte(issueContent), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(filepath.Join(issuesDir, "task-1.json"), []byte(issueContent), 0o644))
 	opsDir := filepath.Join(tmpDir, "ops")
 	require.NoError(t, os.MkdirAll(opsDir, 0o755))
 
-	store := NewStore(opsDir, stateDir)
+	store := NewStore(portfake.IO(), opsDir, stateDir)
 	issue, err := store.ReadIssue("task-1")
 	require.NoError(t, err)
 	assert.Equal(t, "Test Issue", issue.Title)
@@ -414,7 +414,7 @@ func TestStore_ReadIssue_NotFound(t *testing.T) {
 	opsDir := filepath.Join(tmpDir, "ops")
 	require.NoError(t, os.MkdirAll(opsDir, 0o755))
 
-	_, err := NewStore(opsDir, stateDir).ReadIssue("nonexistent")
+	_, err := NewStore(portfake.IO(), opsDir, stateDir).ReadIssue("nonexistent")
 	assert.Error(t, err)
 }
 
@@ -423,14 +423,14 @@ func TestSnapshotCurrentTruthAccess_REQ_ARCHIMP_S18_T3(t *testing.T) {
 	worktree, opsDir, stateDir := committedOpsLayout(t)
 	gittest.Git(t, worktree, "commit", "--allow-empty", "-m", "init")
 
-	store := NewStore(opsDir, stateDir).WithOpsWorktree(worktree)
+	store := NewStore(portfake.IO(), opsDir, stateDir).WithOpsWorktree(worktree)
 	ctx := context.Background()
 	assert.Nil(t, store.Issue("initial-id"))
 	assert.Empty(t, store.Index())
 
 	logPath := filepath.Join(opsDir, "test-worker.log")
 	opLine := `["create","task-1",1000,"test-worker",{"title":"Task One","type":"task","scope":[],"context_files":[]}]`
-	require.NoError(t, adapters.WriteFile(logPath, []byte(opLine+"\n"), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(logPath, []byte(opLine+"\n"), 0o644))
 	commitOps(t, worktree, "task-1")
 
 	snap1, err := store.Load(ctx)
@@ -439,7 +439,7 @@ func TestSnapshotCurrentTruthAccess_REQ_ARCHIMP_S18_T3(t *testing.T) {
 	assert.Equal(t, "Task One", store.Issue("task-1").Title)
 
 	opLine2 := `["create","task-2",1001,"test-worker",{"title":"Task Two","type":"task","scope":[],"context_files":[]}]`
-	require.NoError(t, adapters.WriteFile(logPath, []byte(opLine+"\n"+opLine2+"\n"), 0o644))
+	require.NoError(t, portfake.Disk{}.WriteFile(logPath, []byte(opLine+"\n"+opLine2+"\n"), 0o644))
 	commitOps(t, worktree, "task-2")
 
 	snap2, err := store.Load(ctx)
@@ -455,26 +455,26 @@ func TestLoadReadOnly_ClockSkewedWithdrawMatchesCold_REQ_HOSTREF_S1(t *testing.T
 	pinOporderCutoverAtHEAD(t, worktree)
 	logPath := filepath.Join(opsDir, "cattle-a.log")
 
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "cattle-a",
 		Payload: ops.Payload{Title: "T", NodeType: "task"},
 	}))
 	commitOps(t, worktree, "create")
 
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 300, WorkerID: "cattle-a",
 		Payload: ops.Payload{ExternalRef: hostRefURLA, ExternalRole: "engineering"},
 	}))
 	commitOps(t, worktree, "add A ts300")
 
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 200, WorkerID: "cattle-a",
 		Payload: ops.Payload{WithdrawExternalRef: hostRefURLA},
 	}))
 	commitOps(t, worktree, "withdraw A ts200")
 
 	before := stateTreeDigest(t, stateDir)
-	store := NewStore(opsDir, stateDir).WithOpsWorktree(worktree)
+	store := NewStore(portfake.IO(), opsDir, stateDir).WithOpsWorktree(worktree)
 	snap, err := store.LoadReadOnly(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, before, stateTreeDigest(t, stateDir), "LoadReadOnly must write no state files")
@@ -490,6 +490,7 @@ func TestLoadReadOnly_ClockSkewedWithdrawMatchesCold_REQ_HOSTREF_S1(t *testing.T
 
 	coldDir := t.TempDir()
 	cold, _, err := materialize.Run(coldDir, nil, nil, materialize.Options{
+		Ports:           portfake.IO(),
 		WriteStateFiles: true,
 		OpsWorktree:     worktree,
 	})
@@ -503,23 +504,23 @@ func TestLoad_ClockSkewedWithdrawWritePathMatchesReadOnly_REQ_HOSTREF_S1(t *test
 	gittest.Git(t, worktree, "commit", "--allow-empty", "-m", "init")
 	pinOporderCutoverAtHEAD(t, worktree)
 	logPath := filepath.Join(opsDir, "cattle-a.log")
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "cattle-a",
 		Payload: ops.Payload{Title: "T", NodeType: "task"},
 	}))
 	commitOps(t, worktree, "create")
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 300, WorkerID: "cattle-a",
 		Payload: ops.Payload{ExternalRef: hostRefURLA},
 	}))
 	commitOps(t, worktree, "add")
-	require.NoError(t, ops.AppendOp(logPath, ops.Op{
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 		Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: 200, WorkerID: "cattle-a",
 		Payload: ops.Payload{WithdrawExternalRef: hostRefURLA},
 	}))
 	commitOps(t, worktree, "withdraw")
 
-	store := NewStore(opsDir, stateDir).WithOpsWorktree(worktree)
+	store := NewStore(portfake.IO(), opsDir, stateDir).WithOpsWorktree(worktree)
 	ro, err := store.LoadReadOnly(context.Background())
 	require.NoError(t, err)
 	rw, err := store.Load(context.Background())
@@ -540,7 +541,7 @@ func FuzzLoadReadOnlyHostRefCommitOrder_REQ_HOSTREF_S1(f *testing.F) {
 		gittest.Git(t, worktree, "commit", "--allow-empty", "-m", "init")
 		pinOporderCutoverAtHEAD(t, worktree)
 		logPath := filepath.Join(opsDir, "cattle-a.log")
-		require.NoError(t, ops.AppendOp(logPath, ops.Op{
+		require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 			Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100, WorkerID: "cattle-a",
 			Payload: ops.Payload{Title: "T", NodeType: "task"},
 		}))
@@ -555,17 +556,17 @@ func FuzzLoadReadOnlyHostRefCommitOrder_REQ_HOSTREF_S1(f *testing.F) {
 			}
 			switch raw % 3 {
 			case 0:
-				require.NoError(t, ops.AppendOp(logPath, ops.Op{
+				require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 					Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: skewed, WorkerID: "cattle-a",
 					Payload: ops.Payload{ExternalRef: hostRefURLA, ExternalRole: "engineering"},
 				}))
 			case 1:
-				require.NoError(t, ops.AppendOp(logPath, ops.Op{
+				require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 					Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: skewed, WorkerID: "cattle-a",
 					Payload: ops.Payload{WithdrawExternalRef: hostRefURLA},
 				}))
 			default:
-				require.NoError(t, ops.AppendOp(logPath, ops.Op{
+				require.NoError(t, ops.AppendOp(portfake.IO(), logPath, ops.Op{
 					Type: ops.OpExternalRef, TargetID: "task-01", Timestamp: skewed, WorkerID: "cattle-a",
 					Payload: ops.Payload{ExternalRef: hostRefURLA, ExternalRole: "support"},
 				}))
@@ -574,10 +575,11 @@ func FuzzLoadReadOnlyHostRefCommitOrder_REQ_HOSTREF_S1(f *testing.F) {
 			_ = i
 		}
 
-		snap, err := NewStore(opsDir, stateDir).WithOpsWorktree(worktree).LoadReadOnly(context.Background())
+		snap, err := NewStore(portfake.IO(), opsDir, stateDir).WithOpsWorktree(worktree).LoadReadOnly(context.Background())
 		require.NoError(t, err)
 		coldDir := t.TempDir()
 		cold, _, err := materialize.Run(coldDir, nil, nil, materialize.Options{
+			Ports:           portfake.IO(),
 			WriteStateFiles: true,
 			OpsWorktree:     worktree,
 		})

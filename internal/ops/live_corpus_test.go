@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/require"
 )
 
@@ -49,7 +50,7 @@ func TestLiveArmatureOpsCorpusLoads_REQ_AGTFND(t *testing.T) {
 	require.Greater(t, logs, 0, "expected ops/*.log in origin/_armature")
 	require.Greater(t, lines, 0)
 
-	_, err = LoadFromDirValidated(opsDir)
+	_, err = LoadFromDirValidated(portfake.IO(), opsDir)
 	require.NoError(t, err, "live _armature corpus must load under the strict parser")
 }
 

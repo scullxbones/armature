@@ -89,7 +89,7 @@ func newRootCmd() *cobra.Command {
 			}
 
 			repoPath := repoPathFromCmd(cmd)
-			ctx, err := config.ResolveContext(repoPath)
+			ctx, err := config.ResolveContext(armIO(), repoPath)
 			if err != nil {
 				if cmd.Parent() == nil && isAbsentArmatureLayout(repoPath, err) {
 					baseCtx := cmd.Context()

@@ -17,14 +17,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/scullxbones/armature/internal/gitoid"
-
 	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/gitoid"
 	"github.com/scullxbones/armature/internal/gittest"
+	"github.com/scullxbones/armature/internal/ports"
 	"github.com/scullxbones/armature/internal/testexec"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestClientImplementsGitPort(t *testing.T) {
+	t.Parallel()
+	var _ ports.Git = (*adapters.Client)(nil)
+}
 
 func initTestRepo(t *testing.T) string {
 	t.Helper()

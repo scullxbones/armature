@@ -9,12 +9,13 @@ import (
 
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func loadDir(opsDir string) (items []ops.OpItem, offsets map[string]int64, warnings []string, err error) {
-	loaded, err := ops.LoadFromDirValidated(opsDir)
+	loaded, err := ops.LoadFromDirValidated(portfake.IO(), opsDir)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -41,7 +42,7 @@ func TestLoadFromDirWithOffsetsValidated_ExcludesCrossWorkerOps(t *testing.T) {
 			NodeType: "task",
 		},
 	}
-	require.NoError(t, ops.AppendOp(validLogPath, validOp))
+	require.NoError(t, ops.AppendOp(portfake.IO(), validLogPath, validOp))
 
 	mismatchLogPath := filepath.Join(opsDir, "worker-a.log")
 	mismatchOp := ops.Op{
@@ -54,7 +55,7 @@ func TestLoadFromDirWithOffsetsValidated_ExcludesCrossWorkerOps(t *testing.T) {
 			NodeType: "task",
 		},
 	}
-	require.NoError(t, ops.AppendOp(mismatchLogPath, mismatchOp))
+	require.NoError(t, ops.AppendOp(portfake.IO(), mismatchLogPath, mismatchOp))
 
 	items, offsets, warnings, err := loadDir(opsDir)
 	require.NoError(t, err)
@@ -79,7 +80,8 @@ func TestLoadFromDirWithOffsetsValidated_ExcludesCrossWorkerOps(t *testing.T) {
 	assert.Contains(t, offsets, "worker-a.log", "offset should be tracked even for all-mismatch file")
 
 	allOpsForMat := ops.ExtractOps(items)
-	state, _, err := materialize.Run(stateDir, allOpsForMat, offsets, materialize.Options{WriteStateFiles: true})
+	state, _, err := materialize.Run(stateDir, allOpsForMat, offsets, materialize.Options{
+		Ports: portfake.IO(), WriteStateFiles: true})
 	require.NoError(t, err)
 
 	assert.Contains(t, state.Issues, "task-valid", "materialized state should contain valid task")
@@ -105,7 +107,7 @@ func TestLoadFromDirWithOffsetsValidated_ReturnsWarningsForMismatches(t *testing
 				NodeType: "task",
 			},
 		}
-		require.NoError(t, ops.AppendOp(logPath, op))
+		require.NoError(t, ops.AppendOp(portfake.IO(), logPath, op))
 	}
 
 	items, _, warnings, err := loadDir(opsDir)
@@ -141,7 +143,7 @@ func TestTUIModel_MixedValidityLoadingCorrectly(t *testing.T) {
 			NodeType: "task",
 		},
 	}
-	require.NoError(t, ops.AppendOp(logPath, validOp))
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, validOp))
 
 	invalidOp := ops.Op{
 		Type:      ops.OpCreate,
@@ -153,7 +155,7 @@ func TestTUIModel_MixedValidityLoadingCorrectly(t *testing.T) {
 			NodeType: "task",
 		},
 	}
-	require.NoError(t, ops.AppendOp(logPath, invalidOp))
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, invalidOp))
 
 	validOp2 := ops.Op{
 		Type:      ops.OpCreate,
@@ -165,7 +167,7 @@ func TestTUIModel_MixedValidityLoadingCorrectly(t *testing.T) {
 			NodeType: "task",
 		},
 	}
-	require.NoError(t, ops.AppendOp(logPath, validOp2))
+	require.NoError(t, ops.AppendOp(portfake.IO(), logPath, validOp2))
 
 	items, offsets, warnings, err := loadDir(opsDir)
 	require.NoError(t, err)
@@ -185,7 +187,8 @@ func TestTUIModel_MixedValidityLoadingCorrectly(t *testing.T) {
 	assert.Contains(t, offsets, "worker-c.log", "offset should be recorded")
 
 	allOps := ops.ExtractOps(items)
-	state, _, err := materialize.Run(stateDir, allOps, offsets, materialize.Options{WriteStateFiles: true})
+	state, _, err := materialize.Run(stateDir, allOps, offsets, materialize.Options{
+		Ports: portfake.IO(), WriteStateFiles: true})
 	require.NoError(t, err)
 
 	assert.Contains(t, state.Issues, "valid-task", "valid-task should be in state")

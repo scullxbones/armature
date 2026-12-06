@@ -826,7 +826,7 @@ func TestDeliveryGateRunsAfterPreTransitionHooks_REQ_LNGHZN_S4_T2(t *testing.T) 
 			)},
 		},
 	}
-	require.NoError(t, config.WriteConfig(filepath.Join(repo, ".armature", "config.json"), cfg))
+	require.NoError(t, config.WriteConfig(armIO(), filepath.Join(repo, ".armature", "config.json"), cfg))
 
 	_, err = runTrls(t, wt, "transition", "--issue", "gate-08", "--to", "done", "--outcome", "test", "--force")
 	assert.Error(t, err, "gate must catch the dirty tree left behind by the pre-transition hook")

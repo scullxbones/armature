@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/deliverygate"
 	"github.com/scullxbones/armature/internal/materialize"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 const refPrefix = "refs/armature/deliveries/"
@@ -77,8 +77,8 @@ func RefName(issueID string) string {
 }
 
 // Record validates the range and writes refs/armature/deliveries/<id> at tip.
-func Record(git *adapters.Client, req Request) (snapshot, error) {
-	snap, err := validate(git, req)
+func Record(pio ports.IO, git ports.Git, req Request) (snapshot, error) {
+	snap, err := validate(pio, git, req)
 	if err != nil {
 		return snapshot{}, err
 	}
@@ -90,7 +90,7 @@ func Record(git *adapters.Client, req Request) (snapshot, error) {
 
 // validate accepts only a non-empty range of existing objects whose base
 // ancestors the tip, sitting on recorded branch/claim provenance.
-func validate(git *adapters.Client, req Request) (snapshot, error) {
+func validate(pio ports.IO, git ports.Git, req Request) (snapshot, error) {
 	if req.IssueID == "" {
 		return snapshot{}, newRecordError("usage", "issue ID is required")
 	}
@@ -128,10 +128,10 @@ func validate(git *adapters.Client, req Request) (snapshot, error) {
 
 	branch := strings.TrimSpace(req.Branch)
 	if branch == "" {
-		branch = inferBranch(git, req)
+		branch = inferBranch(pio, git, req)
 	}
 
-	if err := checkProvenance(git, req, tip, branch); err != nil {
+	if err := checkProvenance(pio, git, req, tip, branch); err != nil {
 		return snapshot{}, err
 	}
 
@@ -152,7 +152,7 @@ func validate(git *adapters.Client, req Request) (snapshot, error) {
 // ComputeFromWorktree fills branch/base/tip from a bound worktree.
 // Base is the recorded parent tip for a --from sub-task, otherwise the
 // merge-base with the integration branch.
-func ComputeFromWorktree(git *adapters.Client, worktreePath, issueID, issueType, integrationBranch string) (snapshot, error) {
+func ComputeFromWorktree(pio ports.IO, git ports.Git, worktreePath, issueID, issueType, integrationBranch string) (snapshot, error) {
 	if integrationBranch == "" {
 		integrationBranch = "main"
 	}
@@ -164,14 +164,17 @@ func ComputeFromWorktree(git *adapters.Client, worktreePath, issueID, issueType,
 	if err != nil {
 		return snapshot{}, fmt.Errorf("read worktree branch: %w", err)
 	}
-	if rec, ok, recErr := deliverygate.RecordedClaimedBranch(worktreePath); recErr == nil && ok {
-		branch = rec
+	rec, ok, recErr := deliverygate.RecordedClaimedBranch(pio, worktreePath)
+	if recErr == nil {
+		if ok {
+			branch = rec
+		}
 	}
-	base, err := resolveBase(git, worktreePath, tip, branch, integrationBranch)
+	base, err := resolveBase(pio, git, worktreePath, tip, branch, integrationBranch)
 	if err != nil {
 		return snapshot{}, err
 	}
-	return validate(git, Request{
+	return validate(pio, git, Request{
 		IssueID:           issueID,
 		IssueType:         issueType,
 		Base:              base,
@@ -182,14 +185,17 @@ func ComputeFromWorktree(git *adapters.Client, worktreePath, issueID, issueType,
 	})
 }
 
-func resolveBase(git *adapters.Client, worktreePath, tip, branch, integrationBranch string) (string, error) {
+func resolveBase(pio ports.IO, git ports.Git, worktreePath, tip, branch, integrationBranch string) (string, error) {
 	parentBranch, err := git.ReadGitConfig(deliverygate.ParentBranchConfigKey(branch))
 	if err == nil && parentBranch != "" && parentBranch != "HEAD" {
 		if _, resErr := git.ResolveRevision(parentBranch); resErr == nil {
 			if parentBranch != integrationBranch {
-				if sha, recErr := deliverygate.RecordedBaseCommit(worktreePath); recErr == nil && sha != "" {
-					if ok, ancErr := git.IsAncestor(sha, tip); ancErr == nil && ok {
-						return sha, nil
+				sha, recErr := deliverygate.RecordedBaseCommit(pio, worktreePath)
+				if recErr == nil {
+					if sha != "" {
+						if ancestorOfTip(git, sha, tip) {
+							return sha, nil
+						}
 					}
 				}
 			}
@@ -205,7 +211,15 @@ func resolveBase(git *adapters.Client, worktreePath, tip, branch, integrationBra
 	return base, nil
 }
 
-func checkWorktreeHEAD(git *adapters.Client, worktreePath, tip string) error {
+func ancestorOfTip(git ports.Git, sha, tip string) bool {
+	ok, err := git.IsAncestor(sha, tip)
+	if err != nil {
+		return false
+	}
+	return ok
+}
+
+func checkWorktreeHEAD(git ports.Git, worktreePath, tip string) error {
 	if worktreePath == "" {
 		return nil
 	}
@@ -219,23 +233,32 @@ func checkWorktreeHEAD(git *adapters.Client, worktreePath, tip string) error {
 	return nil
 }
 
-func inferBranch(git *adapters.Client, req Request) string {
+func inferBranch(pio ports.IO, git ports.Git, req Request) string {
 	if req.WorktreePath != "" {
-		if rec, ok, err := deliverygate.RecordedClaimedBranch(req.WorktreePath); err == nil && ok {
-			return rec
+		rec, ok, err := deliverygate.RecordedClaimedBranch(pio, req.WorktreePath)
+		if err == nil {
+			if ok {
+				return rec
+			}
 		}
-		if b, err := git.CurrentBranch(); err == nil && b != "" && b != "HEAD" {
-			return b
+		b, branchErr := git.CurrentBranch()
+		if branchErr == nil {
+			if b != "" {
+				if b != "HEAD" {
+					return b
+				}
+			}
 		}
 	}
 	return materialize.DeriveBranchName(req.IssueType, req.IssueID)
 }
 
-func checkProvenance(git *adapters.Client, req Request, tip, branch string) error {
-	claimedTip := resolveClaimedBranchTip(git, req, branch)
+func checkProvenance(pio ports.IO, git ports.Git, req Request, tip, branch string) error {
+	claimedTip := resolveClaimedBranchTip(pio, git, req, branch)
 	claimHEAD := ""
 	if req.WorktreePath != "" {
-		if sha, err := deliverygate.RecordedBaseCommit(req.WorktreePath); err == nil {
+		sha, err := deliverygate.RecordedBaseCommit(pio, req.WorktreePath)
+		if err == nil {
 			claimHEAD = sha
 		}
 	}
@@ -267,11 +290,14 @@ func newRecordError(kind, msg string) error {
 	return &recordError{kind: kind, msg: msg}
 }
 
-func resolveClaimedBranchTip(git *adapters.Client, req Request, branch string) string {
+func resolveClaimedBranchTip(pio ports.IO, git ports.Git, req Request, branch string) string {
 	name := branch
 	if req.WorktreePath != "" {
-		if rec, ok, err := deliverygate.RecordedClaimedBranch(req.WorktreePath); err == nil && ok {
-			name = rec
+		rec, ok, err := deliverygate.RecordedClaimedBranch(pio, req.WorktreePath)
+		if err == nil {
+			if ok {
+				name = rec
+			}
 		}
 	}
 	if name == "" {

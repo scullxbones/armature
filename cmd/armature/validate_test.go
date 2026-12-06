@@ -309,7 +309,7 @@ func TestIntroductionReplaysSortedOps_REQ_LNGHZN_S10_T12(t *testing.T) {
 
 	plantSortedReplayCreate := func(logPath, workerID, id, scope string) {
 		t.Helper()
-		require.NoError(t, ops.AppendOp(logPath, ops.Op{
+		require.NoError(t, ops.AppendOp(armIO(), logPath, ops.Op{
 			Type:      ops.OpCreate,
 			TargetID:  id,
 			Timestamp: ts,
@@ -327,7 +327,7 @@ func TestIntroductionReplaysSortedOps_REQ_LNGHZN_S10_T12(t *testing.T) {
 
 	bLog := filepath.Join(opsDir, "aaa-worker.log")
 	plantSortedReplayCreate(bLog, "aaa-worker", "cycle-b", "cmd/armature/cycle_b.go")
-	require.NoError(t, ops.AppendOp(bLog, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), bLog, ops.Op{
 		Type:      ops.OpLink,
 		TargetID:  "cycle-a",
 		Timestamp: ts,

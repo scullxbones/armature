@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/fsnotify/fsnotify"
 	"github.com/scullxbones/armature/internal/materialize"
+	"github.com/scullxbones/armature/internal/ports"
 	"github.com/scullxbones/armature/internal/snapshot"
 	"github.com/scullxbones/armature/internal/tui"
 )
@@ -50,15 +51,17 @@ type Model struct {
 	height         int
 	watcher        *fsnotify.Watcher
 	liveMode       bool
+	pio            ports.IO
 }
 
 // New constructs the root model. Screens are constructed lazily with placeholder
 // implementations; real screens are injected by cmd/armature/tui.go via WithScreens.
-func New(issuesDir, stateDir, workerID string) Model {
+func New(pio ports.IO, issuesDir, stateDir, workerID string) Model {
 	return Model{
 		issuesDir: issuesDir,
 		stateDir:  stateDir,
 		workerID:  workerID,
+		pio:       pio,
 		screens:   [4]tui.Screen{nilScreen{}, nilScreen{}, nilScreen{}, nilScreen{}},
 	}
 }
@@ -231,7 +234,7 @@ func (m Model) doRefresh() tea.Cmd {
 	issuesDir := m.issuesDir
 	stateDir := m.stateDir
 	return func() tea.Msg {
-		store := snapshot.NewStore(filepath.Join(issuesDir, "ops"), stateDir).
+		store := snapshot.NewStore(m.pio, filepath.Join(issuesDir, "ops"), stateDir).
 			WithOpsWorktree(issuesDir)
 		snap, err := store.Load(context.Background())
 		if err != nil || snap.State == nil {

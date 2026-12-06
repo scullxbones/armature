@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 	"github.com/scullxbones/armature/internal/worktree"
 )
 
@@ -47,8 +47,8 @@ func VerifyIssueWorktreeBinding(worktreePath, issueID string) error {
 	return nil
 }
 
-func VerifyIssueBranchBinding(worktreePath, issueID, issueType, claimedBy, mappedBranch string) error {
-	expectedBranch, recorded, err := RecordedClaimedBranch(worktreePath)
+func VerifyIssueBranchBinding(pio ports.IO, worktreePath, issueID, issueType, claimedBy, mappedBranch string) error {
+	expectedBranch, recorded, err := RecordedClaimedBranch(pio, worktreePath)
 	if err != nil {
 		return fmt.Errorf("read recorded claimed branch for %s: %w. Use --skip-delivery-gate to bypass", worktreePath, err)
 	}
@@ -66,7 +66,7 @@ func VerifyIssueBranchBinding(worktreePath, issueID, issueType, claimedBy, mappe
 		}
 	}
 
-	git := adapters.New(worktreePath)
+	git := pio.Git.Open(worktreePath)
 	currentBranch, err := git.CurrentBranch()
 	if err != nil {
 		return fmt.Errorf("determine current branch for %s: %w. Use --skip-delivery-gate to bypass", worktreePath, err)
@@ -81,12 +81,12 @@ func VerifyIssueBranchBinding(worktreePath, issueID, issueType, claimedBy, mappe
 	return nil
 }
 
-func RecordedBaseCommit(worktreePath string) (string, error) {
+func RecordedBaseCommit(pio ports.IO, worktreePath string) (string, error) {
 	actualGitDir, err := worktree.ResolveGitDir(worktreePath)
 	if err != nil {
 		return "", fmt.Errorf("resolve worktree git dir: %w", err)
 	}
-	data, err := adapters.ReadFile(filepath.Join(actualGitDir, BaseCommitFileName))
+	data, err := pio.FS.ReadFile(filepath.Join(actualGitDir, BaseCommitFileName))
 	if err != nil {
 		return "", err
 	}
@@ -97,12 +97,12 @@ func RecordedBaseCommit(worktreePath string) (string, error) {
 	return sha, nil
 }
 
-func RecordedClaimedBranch(worktreePath string) (string, bool, error) {
+func RecordedClaimedBranch(pio ports.IO, worktreePath string) (string, bool, error) {
 	actualGitDir, err := worktree.ResolveGitDir(worktreePath)
 	if err != nil {
 		return "", false, fmt.Errorf("resolve worktree git dir: %w", err)
 	}
-	data, err := adapters.ReadFile(filepath.Join(actualGitDir, ClaimedBranchFileName))
+	data, err := pio.FS.ReadFile(filepath.Join(actualGitDir, ClaimedBranchFileName))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", false, nil
@@ -116,7 +116,7 @@ func RecordedClaimedBranch(worktreePath string) (string, bool, error) {
 	return branch, true, nil
 }
 
-func dynamicBaseCommit(git *adapters.Client) (string, error) {
+func dynamicBaseCommit(git ports.Git) (string, error) {
 	currentBranch, err := git.CurrentBranch()
 	if err != nil || currentBranch == "" {
 		return "", fmt.Errorf("determine current branch: %w", err)
@@ -139,14 +139,14 @@ func dynamicBaseCommit(git *adapters.Client) (string, error) {
 	return base, nil
 }
 
-func GatedBaseCommit(worktreePath, issueID string, git *adapters.Client) (string, error) {
+func GatedBaseCommit(pio ports.IO, worktreePath, issueID string, git ports.Git) (string, error) {
 	baseCommit, err := dynamicBaseCommit(git)
 	if err == nil {
 		return baseCommit, nil
 	}
 	dynamicErr := err
 
-	baseCommit, err = RecordedBaseCommit(worktreePath)
+	baseCommit, err = RecordedBaseCommit(pio, worktreePath)
 	if err == nil {
 		return baseCommit, nil
 	}

@@ -186,7 +186,7 @@ func setupForeignExpiredMergedFixture(t *testing.T) (repo, workerID string) {
 	require.NoError(t, os.MkdirAll(wtPath, 0o755))
 	opsWT := filepath.Join(repo, ".armature")
 	foreignLog := opsLogPath(opsWT, other)
-	require.NoError(t, ops.AppendOp(foreignLog, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), foreignLog, ops.Op{
 		Type: ops.OpClaim, TargetID: "OS", Timestamp: claimAt, WorkerID: other,
 		Payload: ops.Payload{
 			TTL:          1,

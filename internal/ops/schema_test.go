@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -24,7 +24,7 @@ func TestGenerateOpsGitignoreCarriesScaffoldingVersion(t *testing.T) {
 	t.Parallel()
 	gitignore := GenerateOpsGitignore()
 	assert.Contains(t, gitignore, fmt.Sprintf("# scaffolding-version: %d\n", ScaffoldingVersion))
-	assert.Contains(t, gitignore, adapters.OpsGitignore)
+	assert.Contains(t, gitignore, ports.OpsGitignore)
 
 	got, ok := ParseScaffoldingVersion(gitignore)
 	require.True(t, ok, "the generated ops gitignore must be parseable by the version reader")

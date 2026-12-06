@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/gittest"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -19,7 +19,7 @@ func TestSeedWorktreeIdentity_FillsMissingOnGitFloor_REQ_GIT234_MIN(t *testing.T
 	repo := fx.Dir
 	gittest.Git(t, repo, "commit", "--allow-empty", "-m", "init")
 
-	ident, err := Init(InitWorkerInput{RepoPath: repo, ID: "claim-worker"})
+	ident, err := Init(portfake.IO(), InitWorkerInput{RepoPath: repo, ID: "claim-worker"})
 	require.NoError(t, err)
 	assert.Equal(t, "claim-worker", ident.ID)
 
@@ -28,18 +28,18 @@ func TestSeedWorktreeIdentity_FillsMissingOnGitFloor_REQ_GIT234_MIN(t *testing.T
 	// config.worktree (absent on Git 2.34, present on newer runners).
 	gittest.Git(t, repo, "worktree", "add", "--detach", wt, "HEAD")
 
-	_, err = adapters.New(wt).ReadGitConfigWorktree(gitConfigKey)
+	_, err = gittest.Open(wt).ReadGitConfigWorktree(gitConfigKey)
 	if err == nil {
 		t.Log("host git copied config.worktree on worktree add; seed must still be idempotent")
 	}
 
-	require.NoError(t, SeedWorktreeIdentity(wt, "claim-worker"))
-	got, err := adapters.New(wt).ReadGitConfigWorktree(gitConfigKey)
+	require.NoError(t, SeedWorktreeIdentity(portfake.IO(), wt, "claim-worker"))
+	got, err := gittest.Open(wt).ReadGitConfigWorktree(gitConfigKey)
 	require.NoError(t, err)
 	assert.Equal(t, "claim-worker", got)
 
-	require.NoError(t, SeedWorktreeIdentity(wt, "claim-worker"), "second seed must leave an existing id alone")
-	got, err = adapters.New(wt).ReadGitConfigWorktree(gitConfigKey)
+	require.NoError(t, SeedWorktreeIdentity(portfake.IO(), wt, "claim-worker"), "second seed must leave an existing id alone")
+	got, err = gittest.Open(wt).ReadGitConfigWorktree(gitConfigKey)
 	require.NoError(t, err)
 	assert.Equal(t, "claim-worker", got)
 }
@@ -55,8 +55,8 @@ func TestSeedWorktreeIdentity_UsesEffectiveClaimIDNotRepoConfig_REQ_GIT234_MIN(t
 	wt := filepath.Join(t.TempDir(), "override-wt")
 	gittest.Git(t, repo, "worktree", "add", "--detach", wt, "HEAD")
 
-	require.NoError(t, SeedWorktreeIdentity(wt, "override-worker~slot-a"))
-	got, err := adapters.New(wt).ReadGitConfigWorktree(gitConfigKey)
+	require.NoError(t, SeedWorktreeIdentity(portfake.IO(), wt, "override-worker~slot-a"))
+	got, err := gittest.Open(wt).ReadGitConfigWorktree(gitConfigKey)
 	require.NoError(t, err)
 	assert.Equal(t, "override-worker", got, "effective claim id (slot stripped) must be seeded")
 }
@@ -97,14 +97,14 @@ func TestSeedWorktreeIdentity_KeepUnlessProvenCopy_Table_REQ_GIT234_MIN(t *testi
 		gittest.Git(t, repo, "commit", "--allow-empty", "-m", "init")
 		wt := filepath.Join(t.TempDir(), "explicit-wt")
 		gittest.Git(t, repo, "worktree", "add", "--detach", wt, "HEAD")
-		_, err := Init(InitWorkerInput{RepoPath: wt, ID: "explicit-wt"})
+		_, err := Init(portfake.IO(), InitWorkerInput{RepoPath: wt, ID: "explicit-wt"})
 		require.NoError(t, err)
 		// Main never received armature.worker-id in worktree config.
-		_, mainErr := adapters.New(repo).ReadGitConfigWorktree(gitConfigKey)
+		_, mainErr := gittest.Open(repo).ReadGitConfigWorktree(gitConfigKey)
 		require.Error(t, mainErr, "fixture: main must have no worktree worker id")
 
-		require.NoError(t, SeedWorktreeIdentity(wt, "override-worker"))
-		got, err := adapters.New(wt).ReadGitConfigWorktree(gitConfigKey)
+		require.NoError(t, SeedWorktreeIdentity(portfake.IO(), wt, "override-worker"))
+		got, err := gittest.Open(wt).ReadGitConfigWorktree(gitConfigKey)
 		require.NoError(t, err)
 		assert.Equal(t, "explicit-wt", got, "(a) main no id + explicit wt id must be kept")
 	})
@@ -114,15 +114,15 @@ func TestSeedWorktreeIdentity_KeepUnlessProvenCopy_Table_REQ_GIT234_MIN(t *testi
 		fx := gittest.InitWithOrigin(t)
 		repo := fx.Dir
 		gittest.Git(t, repo, "commit", "--allow-empty", "-m", "init")
-		_, err := Init(InitWorkerInput{RepoPath: repo, ID: "main-worker"})
+		_, err := Init(portfake.IO(), InitWorkerInput{RepoPath: repo, ID: "main-worker"})
 		require.NoError(t, err)
 		wt := filepath.Join(t.TempDir(), "other-wt")
 		gittest.Git(t, repo, "worktree", "add", "--detach", wt, "HEAD")
-		_, err = Init(InitWorkerInput{RepoPath: wt, ID: "other-worker"})
+		_, err = Init(portfake.IO(), InitWorkerInput{RepoPath: wt, ID: "other-worker"})
 		require.NoError(t, err)
 
-		require.NoError(t, SeedWorktreeIdentity(wt, "override-worker"))
-		got, err := adapters.New(wt).ReadGitConfigWorktree(gitConfigKey)
+		require.NoError(t, SeedWorktreeIdentity(portfake.IO(), wt, "override-worker"))
+		got, err := gittest.Open(wt).ReadGitConfigWorktree(gitConfigKey)
 		require.NoError(t, err)
 		assert.Equal(t, "other-worker", got, "(b) main differs → keep explicit dest id")
 	})
@@ -132,19 +132,19 @@ func TestSeedWorktreeIdentity_KeepUnlessProvenCopy_Table_REQ_GIT234_MIN(t *testi
 		fx := gittest.InitWithOrigin(t)
 		repo := fx.Dir
 		gittest.Git(t, repo, "commit", "--allow-empty", "-m", "init")
-		_, err := Init(InitWorkerInput{RepoPath: repo, ID: "main-worker"})
+		_, err := Init(portfake.IO(), InitWorkerInput{RepoPath: repo, ID: "main-worker"})
 		require.NoError(t, err)
 		wt := filepath.Join(t.TempDir(), "copied-wt")
 		gittest.Git(t, repo, "worktree", "add", "--detach", wt, "HEAD")
 		// Git 2.43+ copies; Git 2.34 leaves empty — simulate the copy.
-		if v, readErr := adapters.New(wt).ReadGitConfigWorktree(gitConfigKey); readErr != nil || strings.TrimSpace(v) == "" {
-			require.NoError(t, adapters.New(wt).SetGitConfigWorktree(gitConfigKey, "main-worker"))
+		if v, readErr := gittest.Open(wt).ReadGitConfigWorktree(gitConfigKey); readErr != nil || strings.TrimSpace(v) == "" {
+			require.NoError(t, gittest.Open(wt).SetGitConfigWorktree(gitConfigKey, "main-worker"))
 		} else {
 			require.Equal(t, "main-worker", strings.TrimSpace(v))
 		}
 
-		require.NoError(t, SeedWorktreeIdentity(wt, "override-worker"))
-		got, err := adapters.New(wt).ReadGitConfigWorktree(gitConfigKey)
+		require.NoError(t, SeedWorktreeIdentity(portfake.IO(), wt, "override-worker"))
+		got, err := gittest.Open(wt).ReadGitConfigWorktree(gitConfigKey)
 		require.NoError(t, err)
 		assert.Equal(t, "override-worker", got, "(c) proven copy must yield to effective claim owner")
 	})
@@ -156,11 +156,11 @@ func TestSeedWorktreeIdentity_KeepUnlessProvenCopy_Table_REQ_GIT234_MIN(t *testi
 		gittest.Git(t, repo, "commit", "--allow-empty", "-m", "init")
 		wt := filepath.Join(t.TempDir(), "kept-wt")
 		gittest.Git(t, repo, "worktree", "add", "--detach", wt, "HEAD")
-		_, err := Init(InitWorkerInput{RepoPath: wt, ID: "kept-worker"})
+		_, err := Init(portfake.IO(), InitWorkerInput{RepoPath: wt, ID: "kept-worker"})
 		require.NoError(t, err)
 		// Break main worktree config.worktree readability after dest has an id.
 		mainCfg := filepath.Join(repo, ".git", "config.worktree")
-		require.NoError(t, adapters.New(repo).SetGitConfigWorktree(gitConfigKey, "main-temp"))
+		require.NoError(t, gittest.Open(repo).SetGitConfigWorktree(gitConfigKey, "main-temp"))
 		require.NoError(t, os.Chmod(mainCfg, 0o000))
 		t.Cleanup(func() {
 			if chmodErr := os.Chmod(mainCfg, 0o600); chmodErr != nil {
@@ -168,8 +168,8 @@ func TestSeedWorktreeIdentity_KeepUnlessProvenCopy_Table_REQ_GIT234_MIN(t *testi
 			}
 		})
 
-		require.NoError(t, SeedWorktreeIdentity(wt, "override-worker"))
-		got, err := adapters.New(wt).ReadGitConfigWorktree(gitConfigKey)
+		require.NoError(t, SeedWorktreeIdentity(portfake.IO(), wt, "override-worker"))
+		got, err := gittest.Open(wt).ReadGitConfigWorktree(gitConfigKey)
 		require.NoError(t, err)
 		assert.Equal(t, "kept-worker", got, "(d) main id read error → keep existing dest id")
 	})
@@ -193,9 +193,9 @@ func TestMainWorktreePath_UsesPorcelainFirstEntry_REQ_GIT234_MIN(t *testing.T) {
 	wt := filepath.Join(t.TempDir(), "linked")
 	gittest.Git(t, repo, "worktree", "add", "--detach", wt, "HEAD")
 
-	mainFromRepo, err := mainWorktreePath(repo)
+	mainFromRepo, err := mainWorktreePath(portfake.IO(), repo)
 	require.NoError(t, err)
-	mainFromWT, err := mainWorktreePath(wt)
+	mainFromWT, err := mainWorktreePath(portfake.IO(), wt)
 	require.NoError(t, err)
 	assert.Equal(t, canonicalPath(t, mainFromRepo), canonicalPath(t, mainFromWT),
 		"linked and main must agree on porcelain first entry")

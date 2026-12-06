@@ -1970,7 +1970,7 @@ func TestRunRepoSetupMigratesLegacyConfig_P2(t *testing.T) {
 		LowStakesPushThreshold: 10,
 		Hooks:                  []config.HookConfig{},
 	}
-	require.NoError(t, config.WriteConfig(legacyConfigPath, legacyConfig))
+	require.NoError(t, config.WriteConfig(armIO(), legacyConfigPath, legacyConfig))
 
 	testOpsFile := filepath.Join(legacyOpsPath, "test-issue.json")
 	require.NoError(t, os.WriteFile(testOpsFile, []byte(`{"id":"001"}`), 0o600))
@@ -1991,7 +1991,7 @@ func TestRunRepoSetupMigratesLegacyConfig_P2(t *testing.T) {
 	assert.DirExists(t, filepath.Join(repo, ".armature"), ".armature worktree should exist")
 
 	newConfigPath := filepath.Join(repo, ".armature", "config.json")
-	migratedConfig, err := config.LoadConfig(newConfigPath)
+	migratedConfig, err := config.LoadConfig(armIO(), newConfigPath)
 	require.NoError(t, err, "config should be loadable from new location")
 
 	assert.Equal(t, "go", migratedConfig.ProjectType, "ProjectType should be preserved")
@@ -2318,7 +2318,7 @@ func TestRunRepoSetupMigrationCommitsLegacyConfig_BUGFIX(t *testing.T) {
 		LowStakesPushThreshold: 10,
 		Hooks:                  []config.HookConfig{},
 	}
-	require.NoError(t, config.WriteConfig(legacyConfigPath, legacyConfig))
+	require.NoError(t, config.WriteConfig(armIO(), legacyConfigPath, legacyConfig))
 
 	testOpsFile := filepath.Join(legacyOpsPath, "issue001.json")
 	testOpsContent := []byte(`{"id": "001", "title": "Legacy issue"}`)
@@ -3107,7 +3107,7 @@ exec %q "$@"
 	ctx := getTestContext(t, repo)
 	_, logPath, err := resolveWorkerAndLog(ctx)
 	require.NoError(t, err)
-	logged, err := ops.ReadLog(logPath)
+	logged, err := ops.ReadLog(armIO(), logPath)
 	require.NoError(t, err)
 	heartbeats := 0
 	for _, op := range logged {

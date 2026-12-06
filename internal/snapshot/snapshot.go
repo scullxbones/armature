@@ -10,6 +10,7 @@ import (
 
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 type Snapshot struct {
@@ -26,12 +27,14 @@ type Store struct {
 	stateDir    string
 	opsWorktree string
 	current     *Snapshot
+	pio         ports.IO
 }
 
-func NewStore(opsDir, stateDir string) *Store {
+func NewStore(pio ports.IO, opsDir, stateDir string) *Store {
 	return &Store{
 		opsDir:   opsDir,
 		stateDir: stateDir,
+		pio:      pio,
 	}
 }
 
@@ -59,7 +62,7 @@ func (s *Store) load(writeStateFiles bool) (*Snapshot, error) {
 		return nil, fmt.Errorf("snapshot: ops worktree is required for committed-order load")
 	}
 
-	loaded, err := ops.LoadFromDirValidated(s.opsDir)
+	loaded, err := ops.LoadFromDirValidated(s.pio, s.opsDir)
 	if err != nil {
 		return nil, fmt.Errorf("load ops: %w", err)
 	}
@@ -76,6 +79,7 @@ func (s *Store) load(writeStateFiles bool) (*Snapshot, error) {
 	state, result, err := materialize.Run(s.stateDir, allOps, loaded.PhysicalEOF, materialize.Options{
 		WriteStateFiles: writeStateFiles,
 		OpsWorktree:     opsWorktree,
+		Ports:           s.pio,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("materialize: %w", err)
@@ -88,7 +92,7 @@ func (s *Store) load(writeStateFiles bool) (*Snapshot, error) {
 
 	var index materialize.Index
 	if writeStateFiles {
-		index, err = materialize.LoadIndex(filepath.Join(s.stateDir, "index.json"))
+		index, err = materialize.LoadIndex(s.pio, filepath.Join(s.stateDir, "index.json"))
 		if err != nil {
 			return nil, fmt.Errorf("load index: %w", err)
 		}
@@ -122,11 +126,11 @@ func (s *Store) Index() materialize.Index {
 }
 
 func (s *Store) ReadIndex() (materialize.Index, error) {
-	return materialize.LoadIndex(s.IndexPath())
+	return materialize.LoadIndex(s.pio, s.IndexPath())
 }
 
 func (s *Store) ReadIssue(id string) (*materialize.Issue, error) {
-	issue, err := materialize.LoadIssue(s.IssuePath(id))
+	issue, err := materialize.LoadIssue(s.pio, s.IssuePath(id))
 	if err != nil {
 		return nil, err
 	}

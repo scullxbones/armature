@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
 const quarantineSuffix = ".quarantine"
@@ -21,7 +21,7 @@ func quarantinePath(logPath string) string {
 // QuarantineLogLine copies the physical line at lineNumber into a sidecar
 // next to the log and appends a log-quarantine op. It never rewrites or
 // deletes the original line (I2). Re-running on the same line is a no-op.
-func QuarantineLogLine(logPath string, lineNumber int, ts int64) error {
+func QuarantineLogLine(pio ports.IO, logPath string, lineNumber int, ts int64) error {
 	if lineNumber < 1 {
 		return fmt.Errorf("quarantine line must be >= 1, got %d", lineNumber)
 	}
@@ -39,14 +39,14 @@ func QuarantineLogLine(logPath string, lineNumber int, ts int64) error {
 	parseErr := parseLine(rec.Raw).err
 	if parseErr == nil {
 		if hasQuarantineOp(lines, logPath, lineNumber) {
-			return ensureQuarantineSidecar(logPath, rec.Raw)
+			return ensureQuarantineSidecar(pio, logPath, rec.Raw)
 		}
 		return fmt.Errorf("line %d of %s parses as a valid op; refusing to quarantine", lineNumber, logPath)
 	}
 	if isNewerSchemaVersion(parseErr) {
 		return parseErr
 	}
-	if err := ensureQuarantineSidecar(logPath, rec.Raw); err != nil {
+	if err := ensureQuarantineSidecar(pio, logPath, rec.Raw); err != nil {
 		return err
 	}
 	if hasQuarantineOp(lines, logPath, lineNumber) {
@@ -66,7 +66,7 @@ func QuarantineLogLine(logPath string, lineNumber int, ts int64) error {
 			SHA:            hex.EncodeToString(sum[:]),
 		},
 	}
-	return AppendOp(logPath, op)
+	return AppendOp(pio, logPath, op)
 }
 
 func hasQuarantineOp(lines []physicalLine, logPath string, lineNumber int) bool {
@@ -86,7 +86,7 @@ func hasQuarantineOp(lines []physicalLine, logPath string, lineNumber int) bool 
 	return false
 }
 
-func ensureQuarantineSidecar(logPath string, line []byte) error {
+func ensureQuarantineSidecar(pio ports.IO, logPath string, line []byte) error {
 	path := quarantinePath(logPath)
 	if existing, err := os.ReadFile(path); err == nil { //nolint:gosec // sidecar beside the ops log
 		for _, got := range splitPhysicalLog(existing) {
@@ -98,5 +98,5 @@ func ensureQuarantineSidecar(logPath string, line []byte) error {
 		return err
 	}
 	buf := append(append([]byte{}, line...), '\n')
-	return adapters.NewAppendLog(path).Append(buf)
+	return pio.FS.Append(path, buf)
 }

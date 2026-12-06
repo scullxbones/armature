@@ -9,10 +9,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/scullxbones/armature/internal/portfake"
 )
 
 func (l *Lifecycle) syncOneFromDisk(ctx context.Context, id string) syncResult {
-	manifest, err := ReadManifest(l.manifestPath)
+	manifest, err := ReadManifest(portfake.IO(), l.manifestPath)
 	if err != nil {
 		return syncResult{ID: id, Error: fmt.Errorf("read manifest: %w", err)}
 	}
@@ -24,7 +26,7 @@ func (l *Lifecycle) syncOneFromDisk(ctx context.Context, id string) syncResult {
 }
 
 func (l *Lifecycle) verifyOneFromDisk(id string) verifyResult {
-	manifest, err := ReadManifest(l.manifestPath)
+	manifest, err := ReadManifest(portfake.IO(), l.manifestPath)
 	if err != nil {
 		return verifyResult{ID: id, Status: VerifyError, Error: err}
 	}
@@ -101,7 +103,7 @@ func TestDefaultProviderRegistry_ProviderForType(t *testing.T) {
 func TestLifecycleRegister_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	lc := NewLifecycle(dir)
+	lc := NewLifecycle(portfake.IO(), dir)
 
 	entry := SourceEntry{
 		ID:           "test-1",
@@ -137,7 +139,7 @@ func TestLifecycleSync_REQ_ARCHIMP_S18_T2(t *testing.T) {
 			"mock": &MockProvider{data: []byte("test content")},
 		},
 	}
-	lc := newLifecycle(dir, registry, "", nil)
+	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
 	entry := SourceEntry{
 		ID:           "test-1",
@@ -186,7 +188,7 @@ func TestLifecycleSync_UsesInjectedClock_REQ_NOCOMMENTS(t *testing.T) {
 			"mock": &MockProvider{data: []byte("clocked content")},
 		},
 	}
-	lc := newLifecycle(dir, registry, "", nil)
+	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 	fixed := time.Date(2026, 9, 28, 17, 0, 0, 0, time.UTC)
 	lc.now = fixed.Unix
 
@@ -222,7 +224,7 @@ func TestLifecycleSyncError_REQ_ARCHIMP_S18_T2(t *testing.T) {
 			"mock": &MockProvider{err: testErr},
 		},
 	}
-	lc := newLifecycle(dir, registry, "", nil)
+	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
 	entry := SourceEntry{
 		ID:           "test-1",
@@ -260,7 +262,7 @@ func TestLifecycleSyncAll_REQ_ARCHIMP_S18_T2(t *testing.T) {
 			"mock": &MockProvider{data: []byte("test content")},
 		},
 	}
-	lc := newLifecycle(dir, registry, "", nil)
+	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
 	for i := 1; i <= 3; i++ {
 		id := "test-" + string(rune(48+i))
@@ -302,7 +304,7 @@ func TestLifecycleVerify_REQ_ARCHIMP_S18_T2(t *testing.T) {
 			"mock": &MockProvider{data: []byte("test content")},
 		},
 	}
-	lc := newLifecycle(dir, registry, "", nil)
+	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
 	entry := SourceEntry{
 		ID:           "test-1",
@@ -339,7 +341,7 @@ func TestLifecycleVerifyStale_REQ_ARCHIMP_S18_T2(t *testing.T) {
 			"mock": &MockProvider{data: []byte("test content")},
 		},
 	}
-	lc := newLifecycle(dir, registry, "", nil)
+	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
 	entry := SourceEntry{
 		ID:           "test-1",
@@ -362,7 +364,7 @@ func TestLifecycleVerifyStale_REQ_ARCHIMP_S18_T2(t *testing.T) {
 func TestLifecycleVerifyMissing_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	lc := NewLifecycle(dir)
+	lc := NewLifecycle(portfake.IO(), dir)
 
 	entry := SourceEntry{
 		ID:           "test-1",
@@ -390,7 +392,7 @@ func TestLifecycleIsFresh_REQ_ARCHIMP_S18_T2(t *testing.T) {
 			"mock": &MockProvider{data: []byte("test content")},
 		},
 	}
-	lc := newLifecycle(dir, registry, "", nil)
+	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
 	entry := SourceEntry{
 		ID:           "test-1",
@@ -421,7 +423,7 @@ func TestLifecycleIsFresh_REQ_ARCHIMP_S18_T2(t *testing.T) {
 func TestLifecycleListAll_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	lc := NewLifecycle(dir)
+	lc := NewLifecycle(portfake.IO(), dir)
 
 	for i := 1; i <= 3; i++ {
 		id := "test-" + string(rune(48+i))
@@ -449,7 +451,7 @@ func TestLifecycleListAll_REQ_ARCHIMP_S18_T2(t *testing.T) {
 func TestLifecycleGet_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	lc := NewLifecycle(dir)
+	lc := NewLifecycle(portfake.IO(), dir)
 
 	entry := SourceEntry{
 		ID:           "test-1",
@@ -477,7 +479,7 @@ func TestLifecycleGet_REQ_ARCHIMP_S18_T2(t *testing.T) {
 func TestLifecycleRoundTripJSON_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	lc := NewLifecycle(dir)
+	lc := NewLifecycle(portfake.IO(), dir)
 
 	entry := SourceEntry{
 		ID:           "test-1",
@@ -531,7 +533,7 @@ func TestLifecycleVerifyChanged_REQ_ARCHIMP_S18_T2(t *testing.T) {
 			"mock": &MockProvider{data: []byte("original content")},
 		},
 	}
-	lc := newLifecycle(dir, registry, "", nil)
+	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
 	entry := SourceEntry{
 		ID:           "changed-1",
@@ -546,7 +548,7 @@ func TestLifecycleVerifyChanged_REQ_ARCHIMP_S18_T2(t *testing.T) {
 		t.Fatalf("Sync failed: %v", result.Error)
 	}
 
-	if err := WriteCache(dir, entry.ID, []byte("tampered content")); err != nil {
+	if err := WriteCache(portfake.IO(), dir, entry.ID, []byte("tampered content")); err != nil {
 		t.Fatalf("WriteCache failed: %v", err)
 	}
 
@@ -572,7 +574,7 @@ func TestLifecycleSyncAll_PartialFailure_REQ_ARCHIMP_S18_T2(t *testing.T) {
 			"failing": &MockProvider{err: errors.New("fetch exploded")},
 		},
 	}
-	lc := newLifecycle(dir, registry, "", nil)
+	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
 	for id, provider := range map[string]string{"good-1": "mock", "bad-1": "failing"} {
 		if _, err := lc.Register(SourceEntry{ID: id, URL: "https://example.com/" + id, Title: id, ProviderType: provider}); err != nil {
@@ -609,7 +611,7 @@ func TestLifecycleSyncAll_AllFail_REQ_ARCHIMP_S18_T2(t *testing.T) {
 			"failing": &MockProvider{err: errors.New("fetch exploded")},
 		},
 	}
-	lc := newLifecycle(dir, registry, "", nil)
+	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
 	for _, id := range []string{"bad-1", "bad-2"} {
 		if _, err := lc.Register(SourceEntry{ID: id, URL: "https://example.com/" + id, Title: id, ProviderType: "failing"}); err != nil {
@@ -641,7 +643,7 @@ func TestLifecycleFilesystemProviderEndToEnd_REQ_ARCHIMP_S18_T2(t *testing.T) {
 		t.Fatalf("write source file: %v", err)
 	}
 
-	lc := NewLifecycle(dir)
+	lc := NewLifecycle(portfake.IO(), dir)
 	if _, err := lc.Register(SourceEntry{ID: "fs-1", URL: srcFile, Title: "Local Doc", ProviderType: "filesystem"}); err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
@@ -692,7 +694,7 @@ func TestLifecycleRegisterWithAutoCommit_REQ_LNGHZN_B1(t *testing.T) {
 	worktreeDir := t.TempDir()
 	fc := &MockFileCommitter{}
 
-	lc := NewLifecycleWithCommitter(dir, worktreeDir, fc)
+	lc := NewLifecycleWithCommitter(portfake.IO(), dir, worktreeDir, fc)
 
 	entry := SourceEntry{
 		ID:           "test-1",
@@ -728,7 +730,7 @@ func TestLifecycleSyncAllWithAutoCommit_REQ_LNGHZN_B1(t *testing.T) {
 			"mock": &MockProvider{data: []byte("test content")},
 		},
 	}
-	lc := newLifecycle(dir, registry, worktreeDir, fc)
+	lc := newLifecycle(portfake.Disk{}, dir, registry, worktreeDir, fc)
 
 	entry := SourceEntry{
 		ID:           "test-1",
@@ -791,7 +793,7 @@ func TestLifecycleSyncWithAutoCommit_REQ_LNGHZN_B1(t *testing.T) {
 			"mock": &MockProvider{data: []byte("test content")},
 		},
 	}
-	lc := newLifecycle(dir, registry, worktreeDir, fc)
+	lc := newLifecycle(portfake.Disk{}, dir, registry, worktreeDir, fc)
 
 	entry := SourceEntry{
 		ID:           "test-1",
@@ -845,7 +847,7 @@ func TestLifecycleNoAutoCommitWhenWorktreePathEmpty_REQ_LNGHZN_B1(t *testing.T) 
 	dir := t.TempDir()
 	fc := &MockFileCommitter{}
 
-	lc := NewLifecycleWithCommitter(dir, "", fc)
+	lc := NewLifecycleWithCommitter(portfake.IO(), dir, "", fc)
 
 	entry := SourceEntry{
 		ID:           "test-1",

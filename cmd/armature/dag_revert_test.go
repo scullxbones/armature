@@ -117,7 +117,7 @@ func TestDagRevertForeignChildAfterRemoteIntegrateRefuses_REQ_DECOMPOSE(t *testi
 
 	rivalLog := filepath.Join(competing, "ops", "rival-worker.log")
 	require.NoError(t, os.MkdirAll(filepath.Dir(rivalLog), 0o755))
-	require.NoError(t, ops.AppendOp(rivalLog, ops.Op{
+	require.NoError(t, ops.AppendOp(armIO(), rivalLog, ops.Op{
 		Type:      ops.OpCreate,
 		TargetID:  "FOREIGN-NFF-CHILD",
 		Timestamp: nowEpoch(),
@@ -192,7 +192,7 @@ func TestDagRevertSucceedsWhenIntroductionWouldReject_REQ_DECOMPOSE(t *testing.T
 			Confidence:       "draft",
 		},
 	}
-	require.NoError(t, ops.AppendOp(logPath, overlapping))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, overlapping))
 
 	dirtyCreate := overlapping
 	dirtyCreate.TargetID = "REV-DIRTY-CREATE"
@@ -242,7 +242,7 @@ func TestDagRevertForeignChildRefusesApplyAndDryRun_REQ_DECOMPOSE(t *testing.T) 
 			Confidence:       "draft",
 		},
 	}
-	require.NoError(t, ops.AppendOp(logPath, foreign))
+	require.NoError(t, ops.AppendOp(armIO(), logPath, foreign))
 	statPlanted, err := os.Stat(logPath)
 	require.NoError(t, err)
 	require.Greater(t, statPlanted.Size(), statBefore.Size())
@@ -366,7 +366,7 @@ func countLocalCancelOps(t *testing.T, repo, issueID string) int {
 	t.Helper()
 	workerID := strings.TrimSpace(runOutput(t, repo, "config", "--get", "armature.worker-id"))
 	require.NotEmpty(t, workerID)
-	logged, err := ops.ReadLog(filepath.Join(repo, ".armature", "ops", workerID+".log"))
+	logged, err := ops.ReadLog(armIO(), filepath.Join(repo, ".armature", "ops", workerID+".log"))
 	require.NoError(t, err)
 	n := 0
 	for _, op := range logged {

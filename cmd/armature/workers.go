@@ -85,7 +85,7 @@ func newWorkersCmd() *cobra.Command {
 }
 
 func loadWorkerLogs(opsDir string) (map[string][]ops.Op, []ops.Op, error) {
-	loaded, err := ops.LoadFromDirValidated(opsDir)
+	loaded, err := ops.LoadFromDirValidated(armIO(), opsDir)
 	if err != nil {
 		return nil, nil, err
 	}

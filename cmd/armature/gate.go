@@ -185,7 +185,7 @@ func runGateProfile(cmd *cobra.Command, profile string) error {
 	if appCtx.WorktreePath != "" {
 		gc = gitIsolatedAt(cmd, appCtx.WorktreePath)
 	}
-	if err := ops.AppendGateEvidenceAndCommit(logPath, appCtx.WorktreePath, workerID, ev, gc); err != nil {
+	if err := ops.AppendGateEvidenceAndCommit(armIO(), logPath, appCtx.WorktreePath, workerID, ev, gc); err != nil {
 		return fmt.Errorf("record gate evidence: %w", err)
 	}
 

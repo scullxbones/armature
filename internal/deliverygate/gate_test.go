@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/gittest"
+	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -23,13 +24,13 @@ func TestCleanTreeCheck_REQ_LNGHZN_S4_T1(t *testing.T) {
 	runGit(t, tmpDir, "add", "clean.txt")
 	runGit(t, tmpDir, "commit", "-m", "initial commit")
 
-	result := cleanTreeCheck(tmpDir)
+	result := cleanTreeCheck(portfake.IO(), tmpDir)
 	assert.True(t, result.Pass, "clean tree should pass")
 	assert.Empty(t, result.Remediation, "clean tree should have no remediation")
 
 	require.NoError(t, os.WriteFile(cleanFile, []byte("modified content"), 0644))
 
-	result = cleanTreeCheck(tmpDir)
+	result = cleanTreeCheck(portfake.IO(), tmpDir)
 	assert.False(t, result.Pass, "dirty tree should fail")
 	assert.NotEmpty(t, result.Remediation, "dirty tree should have remediation message")
 }
@@ -47,7 +48,7 @@ func TestCleanTreeCheck_RenameFromOutsideToArmatureDir_REQ_LNGHZN_S4_T1(t *testi
 	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, ".armature"), 0755))
 	runGit(t, tmpDir, "mv", "outside.go", ".armature/outside.go")
 
-	result := cleanTreeCheck(tmpDir)
+	result := cleanTreeCheck(portfake.IO(), tmpDir)
 	assert.False(t, result.Pass, "rename from outside .armature/ into .armature/ must not be filtered out")
 	assert.Contains(t, result.Remediation, "outside.go")
 }
@@ -66,7 +67,7 @@ func TestCleanTreeCheck_IgnoredBuildArtifactsFailButArmatureStateIsExempt_REQ_LN
 	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, ".armature", "state"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".armature", "state", "index.json"), []byte("{}"), 0o644))
 
-	result := cleanTreeCheck(tmpDir)
+	result := cleanTreeCheck(portfake.IO(), tmpDir)
 	assert.False(t, result.Pass, "ignored build artifacts must fail the clean-tree gate")
 	assert.Contains(t, result.Remediation, "bin/")
 	assert.Contains(t, result.Remediation, "coverage.out")
@@ -90,7 +91,7 @@ func TestScopeContainmentCheck_AllFilesWithinScope_REQ_LNGHZN_S4_T1(t *testing.T
 	runGit(t, tmpDir, "add", "pkg/file1.go")
 	runGit(t, tmpDir, "commit", "-m", "feat(TEST): modify file1")
 
-	result := scopeContainmentCheck(tmpDir, baseCommit, "HEAD", []string{"pkg/**"})
+	result := scopeContainmentCheck(portfake.IO(), tmpDir, baseCommit, "HEAD", []string{"pkg/**"})
 	assert.True(t, result.Pass, "all files within scope should pass")
 	assert.Empty(t, result.Remediation)
 }
@@ -114,7 +115,7 @@ func TestScopeContainmentCheck_FileOutsideScope_REQ_LNGHZN_S4_T1(t *testing.T) {
 	runGit(t, tmpDir, "add", "cmd/main.go")
 	runGit(t, tmpDir, "commit", "-m", "feat(TEST): add main")
 
-	result := scopeContainmentCheck(tmpDir, baseCommit, "HEAD", []string{"pkg/**"})
+	result := scopeContainmentCheck(portfake.IO(), tmpDir, baseCommit, "HEAD", []string{"pkg/**"})
 	assert.False(t, result.Pass, "file outside scope should fail")
 	assert.NotEmpty(t, result.Remediation)
 	assert.Contains(t, result.Remediation, "cmd/main.go")
@@ -144,7 +145,7 @@ func TestScopeContainmentCheck_RenameFromOutOfScopeToInScope_REQ_LNGHZN_S4(t *te
 	runGit(t, tmpDir, "mv", "outside/a.go", "inside/a.go")
 	runGit(t, tmpDir, "commit", "-m", "feat(TEST): rename outside to inside")
 
-	result := scopeContainmentCheck(tmpDir, baseCommit, "HEAD", []string{"inside/**"})
+	result := scopeContainmentCheck(portfake.IO(), tmpDir, baseCommit, "HEAD", []string{"inside/**"})
 	assert.False(t, result.Pass, "rename from out-of-scope path should fail scope containment")
 	assert.Contains(t, result.Remediation, "outside/a.go")
 }
@@ -169,7 +170,7 @@ func TestScopeContainmentCheck_RenameFullyWithinScope_REQ_LNGHZN_S4(t *testing.T
 	runGit(t, tmpDir, "mv", "pkg/old.go", "pkg/new.go")
 	runGit(t, tmpDir, "commit", "-m", "feat(TEST): rename within scope")
 
-	result := scopeContainmentCheck(tmpDir, baseCommit, "HEAD", []string{"pkg/**"})
+	result := scopeContainmentCheck(portfake.IO(), tmpDir, baseCommit, "HEAD", []string{"pkg/**"})
 	assert.True(t, result.Pass, "rename fully within scope should pass")
 	assert.Empty(t, result.Remediation)
 }
@@ -190,7 +191,7 @@ func TestCommitReferenceCheck_ValidConventionalCommit_REQ_LNGHZN_S4_T1(t *testin
 	runGit(t, tmpDir, "add", "file.txt")
 	runGit(t, tmpDir, "commit", "-m", "feat(TEST-123): add feature")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass, "valid conventional commit should pass")
 	assert.Empty(t, result.Remediation)
 }
@@ -211,7 +212,7 @@ func TestCommitReferenceCheck_RejectsBareSubjectWithNoDescription(t *testing.T) 
 	runGit(t, tmpDir, "add", "file.txt")
 	runGit(t, tmpDir, "commit", "-m", "fix(TEST-123):")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.False(t, result.Pass, "bare subject with no description should fail")
 	assert.NotEmpty(t, result.Remediation)
 }
@@ -232,7 +233,7 @@ func TestCommitReferenceCheck_NoMatchingCommit_REQ_LNGHZN_S4_T1(t *testing.T) {
 	runGit(t, tmpDir, "add", "file.txt")
 	runGit(t, tmpDir, "commit", "-m", "feat: generic feature")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.False(t, result.Pass, "commits without issue ID should fail")
 	assert.NotEmpty(t, result.Remediation)
 }
@@ -261,7 +262,7 @@ func TestCommitReferenceCheck_AcceptsPrimaryBranchWhenWorktreeStale_REQ_MATENC(t
 
 	runGit(t, tmpDir, "checkout", "task/TEST-123")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass, "matching conventional commit on main must satisfy CommitReference when the worktree is still on the stale task branch")
 	assert.Empty(t, result.Remediation)
 }
@@ -283,7 +284,7 @@ func TestCommitReferenceCheck_StaleWorktreeStillFailsWithoutPrimaryEvidence_REQ_
 	runGit(t, tmpDir, "add", "file.txt")
 	runGit(t, tmpDir, "commit", "-m", "wip: not a conventional reference")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.False(t, result.Pass, "stale worktree with no matching commit on main must still fail")
 	assert.NotEmpty(t, result.Remediation)
 }
@@ -312,7 +313,7 @@ func TestDeliveryGate_OutOfScopeSquashOnMainFailsWhenWorktreeStale_REQ_MATENC(t 
 
 	runGit(t, tmpDir, "checkout", "task/TEST-123")
 
-	gate := DeliveryGate(tmpDir, "TEST-123", baseCommit, []string{"pkg/**"})
+	gate := DeliveryGate(portfake.IO(), tmpDir, "TEST-123", baseCommit, []string{"pkg/**"})
 	assert.True(t, gate.CleanTree.Pass, "claim worktree is clean")
 	assert.True(t, gate.CommitReference.Pass, "matching squash on main must still satisfy CommitReference")
 	assert.False(t, gate.ScopeContainment.Pass, "out-of-scope squash on main must fail scope even when worktree HEAD is empty")
@@ -351,7 +352,7 @@ func TestDeliveryGate_InterveningOutOfScopePrimaryCommitDoesNotBlockInScopeSquas
 
 	runGit(t, tmpDir, "checkout", "task/TEST-123")
 
-	gate := DeliveryGate(tmpDir, "TEST-123", baseCommit, []string{"pkg/**"})
+	gate := DeliveryGate(portfake.IO(), tmpDir, "TEST-123", baseCommit, []string{"pkg/**"})
 	assert.True(t, gate.CleanTree.Pass, "claim worktree is clean")
 	assert.True(t, gate.CommitReference.Pass, "in-scope squash on main must satisfy CommitReference")
 	assert.True(t, gate.ScopeContainment.Pass, "later unrelated out-of-scope commit on main must not fail this task's scope")
@@ -393,7 +394,7 @@ func TestDeliveryGate_MultiCommitMergeLandingScopesAllCommits_REQ_MATENC(t *test
 
 	runGit(t, tmpDir, "checkout", "task/TEST-123")
 
-	gate := DeliveryGate(tmpDir, "TEST-123", baseCommit, []string{"pkg/**"})
+	gate := DeliveryGate(portfake.IO(), tmpDir, "TEST-123", baseCommit, []string{"pkg/**"})
 	assert.True(t, gate.CleanTree.Pass, "claim worktree is clean")
 	assert.True(t, gate.CommitReference.Pass, "matching commits in the merge landing must satisfy CommitReference")
 	assert.False(t, gate.ScopeContainment.Pass, "complete merge landing must include the older out-of-scope path")
@@ -422,7 +423,7 @@ func TestCommitReferenceCheck_SkipsStaleMainWhenEvidenceIsOnMaster_REQ_MATENC(t 
 
 	runGit(t, tmpDir, "checkout", "task/TEST-123")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass, "matching conventional commit on master must satisfy CommitReference when local main is stale and empty")
 	assert.Empty(t, result.Remediation)
 }
@@ -443,7 +444,7 @@ func TestCommitReferenceCheck_RejectsDisallowedType_REQ_LNGHZN_S4_T1(t *testing.
 	runGit(t, tmpDir, "add", "file.txt")
 	runGit(t, tmpDir, "commit", "-m", "oops(TEST-123): bypass convention")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.False(t, result.Pass, "commit with disallowed type should fail")
 	assert.NotEmpty(t, result.Remediation)
 }
@@ -472,7 +473,7 @@ func TestCommitReferenceCheck_AcceptsMergeCommitFormat_REQ_LNGHZN_S4(t *testing.
 	runGit(t, tmpDir, "commit", "-m", "unrelated integration commit")
 	runGit(t, tmpDir, "merge", "--no-ff", "feature-branch", "-m", "merge: TEST-123 integrate feature work")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass, "documented merge: ID description format should be accepted on a genuine merge commit")
 	assert.Empty(t, result.Remediation)
 }
@@ -493,7 +494,7 @@ func TestCommitReferenceCheck_RejectsMergeFormOnSingleParentCommit_REQ_LNGHZN_S4
 	runGit(t, tmpDir, "add", "file.txt")
 	runGit(t, tmpDir, "commit", "-m", "merge: TEST-123 integrate feature work")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.False(t, result.Pass, "merge: ID subject on a single-parent (non-merge) commit must be rejected")
 	assert.NotEmpty(t, result.Remediation)
 }
@@ -514,7 +515,7 @@ func TestCommitReferenceCheck_IgnoresMatchBeforeBase_REQ_LNGHZN_S4_T2(t *testing
 	runGit(t, tmpDir, "add", "file.txt")
 	runGit(t, tmpDir, "commit", "-m", "no reference in this one")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.False(t, result.Pass, "a match before base must not satisfy the check")
 	assert.NotEmpty(t, result.Remediation)
 }
@@ -533,7 +534,7 @@ func TestCommitReferenceCheck_RejectsEmptyCommit_REQ_LNGHZN_S4_T1(t *testing.T) 
 
 	runGit(t, tmpDir, "commit", "--allow-empty", "-m", "fix(TEST-123): busywork")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.False(t, result.Pass, "an empty commit must not satisfy the commit reference check")
 	assert.NotEmpty(t, result.Remediation)
 }
@@ -556,7 +557,7 @@ func TestCommitReferenceCheck_AcceptsMatchingCommitAmongEmptyOnes_REQ_LNGHZN_S4_
 	runGit(t, tmpDir, "add", "file.txt")
 	runGit(t, tmpDir, "commit", "-m", "fix(TEST-123): real fix")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass, "a later real-content matching commit should still pass")
 	assert.Empty(t, result.Remediation)
 }
@@ -581,7 +582,7 @@ func TestCommitReferenceCheck_RejectsSelfCancellingRevert_REQ_LNGHZN_S4_T1(t *te
 	runGit(t, tmpDir, "add", "file.txt")
 	runGit(t, tmpDir, "commit", "-m", "revert the change")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.False(t, result.Pass, "a matching commit whose change is fully reverted must not satisfy the check")
 	assert.NotEmpty(t, result.Remediation)
 }
@@ -612,7 +613,7 @@ func TestCommitReferenceCheck_AcceptsPaddedSelfCancellingRevert_REQ_LNGHZN_S4(t 
 	runGit(t, tmpDir, "add", "other.txt")
 	runGit(t, tmpDir, "commit", "-m", "add trivial comment")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass, "a matching commit reference plus a non-empty net diff from elsewhere in the range satisfies the check")
 	assert.Empty(t, result.Remediation)
 }
@@ -633,7 +634,7 @@ func TestCommitReferenceCheck_DeletionOnlyCommitSurvives_REQ_LNGHZN_S4(t *testin
 	runGit(t, tmpDir, "add", "file.txt")
 	runGit(t, tmpDir, "commit", "-m", "fix(TEST-123): remove stale line")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass, "a deletion-only commit whose deletion is never undone must satisfy the check")
 	assert.Empty(t, result.Remediation)
 }
@@ -658,7 +659,7 @@ func TestCommitReferenceCheck_RejectsRevertedDeletionOnlyCommit_REQ_LNGHZN_S4(t 
 	runGit(t, tmpDir, "add", "file.txt")
 	runGit(t, tmpDir, "commit", "-m", "restore the line")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.False(t, result.Pass, "a deletion-only commit whose deletion is later undone must not satisfy the check")
 	assert.NotEmpty(t, result.Remediation)
 }
@@ -687,7 +688,7 @@ func TestCommitReferenceCheck_CosmeticReformattingByLaterCommitStillSatisfies_RE
 	runGit(t, tmpDir, "add", "file.go")
 	runGit(t, tmpDir, "commit", "-m", "gofmt cleanup")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass,
 		"a matching commit reference plus a non-empty net diff satisfies the check even after a cosmetic reformat")
 	assert.Empty(t, result.Remediation)
@@ -710,7 +711,7 @@ func TestCommitReferenceCheck_NonASCIIFilenameSurvives_REQ_LNGHZN_S4(t *testing.
 	runGit(t, tmpDir, "add", "café.go")
 	runGit(t, tmpDir, "commit", "-m", "feat(TEST-123): add café helper")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass, "a matching commit adding a non-ASCII-named file must be recognized as surviving")
 	assert.Empty(t, result.Remediation)
 }
@@ -734,7 +735,7 @@ func TestCommitReferenceCheck_ContentPreservingRenameSurvives_REQ_LNGHZN_S4(t *t
 	runGit(t, tmpDir, "mv", "oldname.txt", "newname.txt")
 	runGit(t, tmpDir, "commit", "-m", "feat(TEST-123): rename to newname")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass, "a content-preserving (pure) rename must be recognized as a surviving delivered change")
 	assert.Empty(t, result.Remediation)
 }
@@ -966,7 +967,7 @@ func TestCommitReferenceCheck_SurvivalMatrix_REQ_LNGHZN_S4(t *testing.T) {
 			tmpDir := gittest.InitRepo(t)
 			baseCommit := tc.setup(t, tmpDir)
 
-			_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+			_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 			assert.Equal(t, tc.expectedPass, result.Pass, "case %q", tc.name)
 			if tc.expectedPass {
 				assert.Empty(t, result.Remediation)
@@ -994,7 +995,7 @@ func TestDeliveryGate_IntegrationCheck_REQ_LNGHZN_S4_T1(t *testing.T) {
 	runGit(t, tmpDir, "add", "pkg/file.go")
 	runGit(t, tmpDir, "commit", "-m", "feat(ISSUE-001): valid change")
 
-	gate := DeliveryGate(tmpDir, "ISSUE-001", baseCommit, []string{"pkg/**"})
+	gate := DeliveryGate(portfake.IO(), tmpDir, "ISSUE-001", baseCommit, []string{"pkg/**"})
 
 	assert.True(t, gate.CleanTree.Pass, "tree is clean after commit")
 	assert.True(t, gate.ScopeContainment.Pass, "all files within scope")
@@ -1016,7 +1017,7 @@ func TestCommitReferenceCheck_WholeFileDeletionSurvives(t *testing.T) {
 	runGit(t, tmpDir, "rm", "gone.txt")
 	runGit(t, tmpDir, "commit", "-m", "fix(TEST-123): remove stale file")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass, "a whole-file deletion whose deletion is never undone must satisfy the check")
 	assert.Empty(t, result.Remediation)
 }
@@ -1046,7 +1047,7 @@ func TestCommitReferenceCheck_CopySourceLaterDeletedStillSatisfiesNetDiffCheck_R
 	runGit(t, tmpDir, "rm", "source.txt")
 	runGit(t, tmpDir, "commit", "-m", "unrelated: remove source file")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass,
 		"a matching commit reference plus a non-empty net diff satisfies the check regardless of copy/rename source-path bookkeeping")
 	assert.Empty(t, result.Remediation)
@@ -1072,7 +1073,7 @@ func TestCommitReferenceCheck_MergeCommitWithMatchingSubjectSurvives_REQ_LNGHZN_
 	runGit(t, tmpDir, "checkout", "-")
 	runGit(t, tmpDir, "merge", "--no-ff", "-m", "fix(TEST-123): merge feature", "feature-branch")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass,
 		"a merge commit whose subject matches and whose first-parent diff carries real content must be recognized as delivering")
 	assert.Empty(t, result.Remediation)
@@ -1097,7 +1098,7 @@ func TestCommitReferenceCheck_BinaryFileFurtherModifiedStillSatisfiesNetDiffChec
 	runGit(t, tmpDir, "add", "asset.bin")
 	runGit(t, tmpDir, "commit", "-m", "unrelated: replace binary asset")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass,
 		"a matching commit reference plus a non-empty net diff satisfies the check for binary content too")
 	assert.Empty(t, result.Remediation)
@@ -1117,7 +1118,7 @@ func TestCommitReferenceCheck_BinaryFileDeletionSurvives_REQ_LNGHZN_S4(t *testin
 	runGit(t, tmpDir, "rm", "stale-asset.bin")
 	runGit(t, tmpDir, "commit", "-m", "fix(TEST-123): remove stale binary asset")
 
-	_, result := commitReferenceCheck(tmpDir, baseCommit, "TEST-123")
+	_, result := commitReferenceCheck(portfake.IO(), tmpDir, baseCommit, "TEST-123")
 	assert.True(t, result.Pass,
 		"a matching commit that deletes a binary file, with the deletion never undone, must satisfy the check")
 	assert.Empty(t, result.Remediation)

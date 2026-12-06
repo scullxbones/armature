@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/portfake"
 )
 
 const (
@@ -201,8 +202,8 @@ func TestBuildIndexStoresCurrentAndLiveHostURLs_REQ_HOSTREF_S1_T2(t *testing.T) 
 	assert.Equal(t, []string{hostURLA, hostURLB}, entry.LiveHostURLs)
 
 	indexPath := filepath.Join(t.TempDir(), "index.json")
-	require.NoError(t, WriteIndex(indexPath, state.BuildIndex()))
-	loaded, err := LoadIndex(indexPath)
+	require.NoError(t, WriteIndex(portfake.IO(), indexPath, state.BuildIndex()))
+	loaded, err := LoadIndex(portfake.IO(), indexPath)
 	require.NoError(t, err)
 	assert.Equal(t, hostURLB, loaded["task-01"].CurrentHostURL)
 	assert.Equal(t, []string{hostURLA, hostURLB}, loaded["task-01"].LiveHostURLs)
@@ -237,8 +238,8 @@ func TestIssueHostRefsRoundTrip_REQ_HOSTREF_S1_T2(t *testing.T) {
 			{URL: hostURLA, At: 300, WorkerID: "w1", Withdrawn: true},
 		},
 	}
-	require.NoError(t, WriteIssue(dir, issue))
-	loaded, err := LoadIssue(filepath.Join(dir, "task-01.json"))
+	require.NoError(t, WriteIssue(portfake.IO(), dir, issue))
+	loaded, err := LoadIssue(portfake.IO(), filepath.Join(dir, "task-01.json"))
 	require.NoError(t, err)
 	assert.Equal(t, issue.HostRefs, loaded.HostRefs)
 }

@@ -5,12 +5,12 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/ports"
 )
 
-type devinAdapter struct{}
+type devinAdapter struct{ fs ports.FS }
 
-func newDevinAdapter() *devinAdapter { return &devinAdapter{} }
+func newDevinAdapter(pio ports.IO) *devinAdapter { return &devinAdapter{fs: pio.FS} }
 
 func (a *devinAdapter) Name() string { return "devin" }
 
@@ -28,7 +28,7 @@ func (a *devinAdapter) Capabilities() PlatformCapabilities {
 
 func (a *devinAdapter) OwnsConfig(workdir string) (bool, error) {
 	path := filepath.Join(workdir, ".devin", "hooks.json")
-	data, err := adapters.ReadFile(path)
+	data, err := a.fs.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return true, nil

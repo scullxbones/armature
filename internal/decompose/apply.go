@@ -11,6 +11,7 @@ import (
 	"github.com/scullxbones/armature/internal/issuetype"
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/ports"
 	"github.com/scullxbones/armature/internal/validate"
 )
 
@@ -153,7 +154,15 @@ func DryRunApplyPlan(plan *Plan, state *materialize.State, opts ApplyOptions) ([
 // Skips issues that already exist in state (by ID).
 // Returns the issues this invocation appended (create ops in the batch), not a
 // repository-wide state diff.
-func ApplyPlan(plan *Plan, issuesDir string, workerID string, state *materialize.State, opts ApplyOptions, clk clock.Clock) ([]DryRunEntry, error) {
+func ApplyPlan(
+	pio ports.IO,
+	plan *Plan,
+	issuesDir string,
+	workerID string,
+	state *materialize.State,
+	opts ApplyOptions,
+	clk clock.Clock,
+) ([]DryRunEntry, error) {
 	if err := validateTypes(plan); err != nil {
 		return nil, err
 	}
@@ -171,7 +180,7 @@ func ApplyPlan(plan *Plan, issuesDir string, workerID string, state *materialize
 	}
 
 	logPath := filepath.Join(issuesDir, workerID+".log")
-	if err := ops.AppendOps(logPath, proposed); err != nil {
+	if err := ops.AppendOps(pio, logPath, proposed); err != nil {
 		return nil, fmt.Errorf("append plan ops: %w", err)
 	}
 	return entriesForCreates(proposed), nil
