@@ -347,49 +347,91 @@ class ChangedFileScopeTest(unittest.TestCase):
             {("internal/oporder/locate.go", 10), ("internal/oporder/locate.go", 20)},
         )
 
-    def test_unchanged_file_is_not_generated_into_the_gate(self):
-        data = {
-            "files": [
-                {
-                    "file_name": "locate.go",
-                    "mutations": [_mutation("LIVED", line=20)],
-                },
-                {
-                    "file_name": "other.go",
-                    "mutations": [_mutation("KILLED", line=58)],
-                },
-            ]
-        }
-        files = mutate_guard.changed_files(DIFF)
-        decision = mutate_guard.assess_changed(data, files, "internal/oporder", set())
-        self.assertEqual(decision.lived, 1)
-        self.assertEqual(decision.killed, 0)
-        self.assertEqual([site.file for site in decision.blockers], ["internal/oporder/locate.go"])
-
-    def test_strict_gate_rejects_lived_timeout_and_uncovered(self):
-        files = {"internal/oporder/locate.go"}
-        for status in ("LIVED", "TIMED OUT", "NOT COVERED"):
-            data = {"files": [{"file_name": "locate.go", "mutations": [_mutation(status, line=10)]}]}
-            decision = mutate_guard.assess_changed(data, files, "internal/oporder", set())
-            self.assertFalse(decision.ok, status)
-            self.assertIn("locate.go:10", decision.message("oporder"))
-            self.assertIn("CONDITIONALS_BOUNDARY", decision.message("oporder"))
-
-    def test_all_killed_passes_and_uncompilable_is_excluded(self):
-        files = {"internal/oporder/locate.go"}
+    def test_untouched_survivor_in_a_touched_file_does_not_count(self):
         data = {
             "files": [
                 {
                     "file_name": "locate.go",
                     "mutations": [
                         _mutation("KILLED", line=10),
-                        _mutation("KILLED", line=11),
+                        _mutation("LIVED", line=58),
+                    ],
+                }
+            ]
+        }
+        changed = mutate_guard.changed_lines(DIFF)
+        decision = mutate_guard.assess_changed(data, changed, "internal/oporder", set())
+        self.assertTrue(decision.ok)
+        self.assertEqual(decision.killed, 1)
+        self.assertEqual(decision.lived, 0)
+        self.assertEqual(decision.blockers, ())
+        # Counting the untouched line would fail the strict gate.
+        with_untouched = set(changed) | {("internal/oporder/locate.go", 58)}
+        counted = mutate_guard.assess_changed(data, with_untouched, "internal/oporder", set())
+        self.assertFalse(counted.ok)
+        self.assertEqual(counted.lived, 1)
+
+    def test_two_edits_in_one_hunk_skip_the_context_line(self):
+        diff = """diff --git a/internal/oporder/locate.go b/internal/oporder/locate.go
++++ b/internal/oporder/locate.go
+@@ -4,3 +4,3 @@
+-	if x > 0 {
++	if x >= 0 {
+ 		return x + 1
+-	return x - 1
++	return x - 2
+"""
+        lines = mutate_guard.changed_lines(diff)
+        self.assertEqual(
+            lines,
+            {("internal/oporder/locate.go", 4), ("internal/oporder/locate.go", 6)},
+        )
+        self.assertNotIn(("internal/oporder/locate.go", 5), lines)
+
+    def test_strict_gate_rejects_lived_timeout_and_uncovered(self):
+        changed = {("internal/oporder/locate.go", 10)}
+        for status in ("LIVED", "TIMED OUT", "NOT COVERED"):
+            data = {"files": [{"file_name": "locate.go", "mutations": [_mutation(status, line=10)]}]}
+            decision = mutate_guard.assess_changed(data, changed, "internal/oporder", set())
+            self.assertFalse(decision.ok, status)
+            self.assertIn("locate.go:10", decision.message("oporder"))
+            self.assertIn("CONDITIONALS_BOUNDARY", decision.message("oporder"))
+
+    def test_cmd_lived_is_advisory_and_internal_lived_fails(self):
+        changed = {("cmd/armature/ready.go", 10), ("internal/oporder/locate.go", 10)}
+        data = {
+            "files": [
+                {"file_name": "ready.go", "mutations": [_mutation("LIVED", line=10)]},
+            ]
+        }
+        cmd = mutate_guard.assess_changed(data, changed, "cmd/armature", set())
+        self.assertFalse(cmd.ok)
+        self.assertIn("ready.go:10", cmd.message("cmd/armature", advisory=True))
+        self.assertIn("ADVISORY:", cmd.message("cmd/armature", advisory=True))
+        internal = mutate_guard.assess_changed(
+            {"files": [{"file_name": "locate.go", "mutations": [_mutation("LIVED", line=10)]}]},
+            changed,
+            "internal/oporder",
+            set(),
+        )
+        self.assertFalse(internal.ok)
+        self.assertIn("FAIL:", internal.message("internal/oporder"))
+
+    def test_all_killed_passes_and_uncompilable_is_excluded(self):
+        changed = {("internal/oporder/locate.go", 10), ("internal/oporder/locate.go", 20)}
+        data = {
+            "files": [
+                {
+                    "file_name": "locate.go",
+                    "mutations": [
+                        _mutation("KILLED", line=10),
+                        _mutation("KILLED", line=20),
                     ],
                 }
             ]
         }
         decision = mutate_guard.assess_changed(
-            data, files, "internal/oporder", {("locate.go", 11)}
+            data, changed, "internal/oporder", {("locate.go", 20)}
         )
         self.assertTrue(decision.ok)
         self.assertEqual(decision.killed, 1)
@@ -423,6 +465,48 @@ class ReportCommandTest(unittest.TestCase):
                 code = mutate_guard.check_diff(report, "oporder", diff, "internal/oporder", logdir)
             self.assertEqual(code, 1)
             self.assertIn("locate.go:10", buf.getvalue())
+            self.assertIn("LIVED", buf.getvalue())
+
+    def test_check_diff_cmd_lived_exits_zero(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            report = root / "report.json"
+            diff = root / "diff.txt"
+            logdir = root / "log"
+            logdir.mkdir()
+            report.write_text(
+                json.dumps(
+                    {
+                        "files": [
+                            {
+                                "file_name": "ready.go",
+                                "mutations": [
+                                    {
+                                        "line": 10,
+                                        "column": 2,
+                                        "type": "CONDITIONALS_NEGATION",
+                                        "status": "LIVED",
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            diff.write_text(
+                "diff --git a/cmd/armature/ready.go b/cmd/armature/ready.go\n"
+                "+++ b/cmd/armature/ready.go\n"
+                "@@ -10 +10 @@\n"
+                "+	if assignedTo != \"\" {\n",
+                encoding="utf-8",
+            )
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = mutate_guard.check_diff(report, "cmd/armature", diff, "cmd/armature", logdir)
+            self.assertEqual(code, 0)
+            self.assertIn("ADVISORY:", buf.getvalue())
+            self.assertIn("ready.go:10", buf.getvalue())
             self.assertIn("LIVED", buf.getvalue())
 
 

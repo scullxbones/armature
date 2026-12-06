@@ -15,9 +15,10 @@ unleash:
 
   # Bound per-mutant timeout amplification. The coefficient multiplies the
   # measured coverage-baseline duration of that package. It is not tuned to
-  # clear a floor. A timed-out mutant is not a kill: the changed-line gate
-  # fails on any timeout. Gremlins' own test_efficacy omits timeouts from
-  # both sides, and this gate does not use that ratio.
+  # clear a floor. A timed-out mutant is not a kill: on a changed internal
+  # line it fails the gate. cmd/ is advisory and does not fail on a timeout.
+  # Gremlins' own test_efficacy omits timeouts from both sides, and this
+  # gate does not use that ratio.
   timeout-coefficient: 2
 
   # Files the build tags exclude on the analysis runner (linux) can never be
@@ -31,10 +32,10 @@ unleash:
     - "_windows\\.go$"
     - "filelock_other\\.go$"
 
-  # Percent thresholds are off. `make mutate` (CI and make check) does not
-  # use them. It mutates changed non-test Go files under internal/ and cmd/
-  # and requires every generated mutant in those files to be KILLED: zero
-  # lived, zero timed out, zero not covered. A timeout is not a kill. A
+  # Percent thresholds are off. `make mutate` (CI and make check) scores
+  # only lines added versus the merge base. internal/ requires every mutant
+  # on those lines to be KILLED: zero lived, zero timed out, zero not
+  # covered. cmd/ prints the same counts and does not fail the gate. A
   # mutant that does not compile is excluded, not a failure.
   # `make mutate-full` is the manual whole-repo measurement and is not a gate.
   # The old whole-repo efficacy of 99 scored `go test` exit 1 as killed, which

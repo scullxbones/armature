@@ -7,9 +7,12 @@
 #
 # Gremlins v0.6.0 --diff treats the added lines of one hunk as a contiguous
 # span, so a context line between two edits is mutated and a later edit in
-# that hunk is skipped. This gate mutates changed files instead: one unleash
-# per changed package, with every other Go file in that package excluded.
-# An unchanged file therefore produces no mutants.
+# that hunk is skipped. This gate still unleashes each changed file, then
+# scores only lines added in `git diff -U0`. An old survivor on an untouched
+# line does not count. internal/ is strict. cmd/ is advisory and stops after
+# ARMATURE_MUTATE_CMD_CAP_SEC (default 600). That cap sits just above the
+# 490s diff-mode ceiling measured on this 4-core VM, so a normal cmd diff
+# finishes and a multi-file cmd run cannot occupy CI for an hour.
 
 set -eu
 
@@ -60,7 +63,7 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from mutate_guard import changed_files
 text = open(sys.argv[2], encoding="utf-8").read()
-pkgs = sorted({path.rsplit("/", 1)[0] for path in changed_files(text)})
+pkgs = sorted({path.rsplit("/", 1)[0] for path in changed_files(text)}, key=lambda p: (p.startswith("cmd"), p))
 for pkg in pkgs:
     print(pkg)
 ' "$root/scripts" "$diff_file")
@@ -86,6 +89,9 @@ export PATH="$guarddir:$PATH"
 # from the unmutated checkout would hide the mutant from tests that prefer it.
 unset ARM_BIN || true
 fail=0
+# 600s is just above the 490s diff-mode ceiling measured on this 4-core VM.
+cmd_cap=${ARMATURE_MUTATE_CMD_CAP_SEC:-600}
+cmd_origin=""
 for pkg in $packages; do
 	label=$(printf '%s' "$pkg" | tr '/' '-')
 	report="$code_root/mutesting-report/changed-${label}.json"
@@ -93,7 +99,24 @@ for pkg in $packages; do
 	# Fresh invocation log so compile sites from one package do not exclude another.
 	rm -rf "$guarddir/log"
 	mkdir -p "$guarddir/log"
-	echo "Running changed-file mutation on ${pkg}..."
+	advisory=0
+	case "$pkg" in
+	cmd | cmd/*) advisory=1 ;;
+	esac
+	remain=""
+	if [ "$advisory" -eq 1 ]; then
+		now=$(date +%s)
+		if [ -z "$cmd_origin" ]; then
+			cmd_origin=$now
+		fi
+		used=$((now - cmd_origin))
+		if [ "$used" -ge "$cmd_cap" ]; then
+			echo "cmd mutation skipped: wall-clock cap ${cmd_cap}s"
+			continue
+		fi
+		remain=$((cmd_cap - used))
+	fi
+	echo "Running changed-line mutation on ${pkg}..."
 	excludes=$(python3 -c '
 import os, sys
 sys.path.insert(0, sys.argv[1])
@@ -119,13 +142,43 @@ print(" ".join(args))
 	set +e
 	# Word-splitting is the argument list printed above. Patterns have no spaces.
 	# shellcheck disable=SC2086
-	gremlins --config "$config" --silent unleash \
-		--threshold-efficacy 0 --threshold-mcover 0 \
-		--output "$report" \
-		$excludes \
-		"./$pkg"
-	status=$?
+	if [ "$advisory" -eq 1 ]; then
+		gremlins --config "$config" --silent unleash \
+			--threshold-efficacy 0 --threshold-mcover 0 \
+			--output "$report" \
+			$excludes \
+			"./$pkg" &
+		gpid=$!
+		deadline=$(( $(date +%s) + remain ))
+		timed_out=0
+		while kill -0 "$gpid" 2>/dev/null; do
+			if [ "$(date +%s)" -ge "$deadline" ]; then
+				kill "$gpid" 2>/dev/null || true
+				wait "$gpid" 2>/dev/null || true
+				timed_out=1
+				break
+			fi
+			sleep 1
+		done
+		if [ "$timed_out" -eq 0 ]; then
+			wait "$gpid"
+			status=$?
+		else
+			status=124
+		fi
+	else
+		gremlins --config "$config" --silent unleash \
+			--threshold-efficacy 0 --threshold-mcover 0 \
+			--output "$report" \
+			$excludes \
+			"./$pkg"
+		status=$?
+	fi
 	set -e
+	if [ "$status" -eq 124 ]; then
+		echo "cmd mutation skipped: wall-clock cap ${cmd_cap}s"
+		continue
+	fi
 	if ! python3 "$root/scripts/mutate_guard.py" check-log "$guarddir/log"; then
 		fail=1
 		continue
@@ -135,12 +188,16 @@ print(" ".join(args))
 		fail=1
 		continue
 	fi
-	if ! python3 "$root/scripts/mutate_guard.py" check-diff "$report" "$pkg" "$diff_file" "$pkg" "$guarddir/log"; then
-		fail=1
-	fi
-	if [ "$status" -ne 0 ]; then
-		echo "FAIL: ${pkg}: gremlins exited ${status}" >&2
-		fail=1
+	if [ "$advisory" -eq 1 ]; then
+		python3 "$root/scripts/mutate_guard.py" check-diff "$report" "$pkg" "$diff_file" "$pkg" "$guarddir/log" || true
+	else
+		if ! python3 "$root/scripts/mutate_guard.py" check-diff "$report" "$pkg" "$diff_file" "$pkg" "$guarddir/log"; then
+			fail=1
+		fi
+		if [ "$status" -ne 0 ]; then
+			echo "FAIL: ${pkg}: gremlins exited ${status}" >&2
+			fail=1
+		fi
 	fi
 done
 

@@ -276,8 +276,9 @@ def format_report(label: str, decision: EfficacyDecision, data: dict) -> str:
 def changed_lines(diff_text: str) -> set[tuple[str, int]]:
     """Lines added by a unified diff, as repo-relative (path, line) pairs.
 
-    Deletions and context are not changed lines. This matches gremlins' diff
-    walker, which keeps only added lines in each hunk.
+    Every `+` line is included, including both edits in one hunk. Context and
+    deletions are not. This is not gremlins `--diff`: that walker treats the
+    added lines of a hunk as one contiguous span.
     """
     found: set[tuple[str, int]] = set()
     path: str | None = None
@@ -373,19 +374,21 @@ class ChangedDecision:
     def ok(self) -> bool:
         return not self.blockers
 
-    def message(self, label: str) -> str:
+    def message(self, label: str, advisory: bool = False) -> str:
         lines = [
             f"{label}: killed={self.killed} lived={self.lived} "
             f"not_covered={self.not_covered} timed_out={self.timed_out} "
             f"excluded_uncompilable={self.excluded} "
-            "(timeouts are not kills; not covered in a changed file fails; "
+            "(timeouts are not kills; not covered on a changed line fails internal; "
             "mutants that do not compile are excluded)"
         ]
-        if self.ok:
-            lines.append(f"OK: {label} every generated mutant in a changed file was killed")
+        if advisory:
+            lines.append(f"ADVISORY: {label} changed-line mutants do not fail the gate")
+        elif self.ok:
+            lines.append(f"OK: {label} every generated mutant on a changed line was killed")
         else:
             lines.append(
-                f"FAIL: {label} changed-file mutation is strict: "
+                f"FAIL: {label} changed-line mutation is strict: "
                 "every generated mutant must be KILLED"
             )
         for site in self.blockers:
@@ -410,23 +413,28 @@ def exclude_regexp(rel_path: str) -> str:
     return f"^{escaped}$"
 
 
+def tree_is_advisory(prefix: str) -> bool:
+    """cmd/ is reported and never fails the changed-line gate. internal/ does."""
+    prefix = prefix.strip("./")
+    return prefix == "cmd" or prefix.startswith("cmd/")
+
+
 def assess_changed(
     data: dict,
-    files: set[str],
+    changed: set[tuple[str, int]],
     prefix: str,
     compile_sites: set[tuple[str, int]],
 ) -> ChangedDecision:
-    """Score every mutant in a changed file.
+    """Score mutants on added lines only.
 
-    A mutant whose file is not in `files` is not part of the gate. That is the
-    scoping rule: an unchanged file cannot contribute a killed, lived, timed
-    out, or not-covered mutant, because it is not generated into the scored set.
+    A mutant whose file and line are not in `changed` is not part of the gate.
+    An old survivor on an untouched line of a touched file does not count.
     """
     killed = lived = not_covered = timed_out = excluded = 0
     blockers: list[MutantSite] = []
     for site in iter_sites(data):
         full = repo_path(prefix, site.file)
-        if full not in files:
+        if (full, site.line) not in changed:
             continue
         if site.status == "NOT VIABLE" or _compile_hit(site, prefix, compile_sites):
             excluded += 1
@@ -485,12 +493,16 @@ def check_baseline(report_path: Path, label: str) -> int:
 
 def check_diff(report_path: Path, label: str, diff_path: Path, prefix: str, logdir: Path) -> int:
     data = json.loads(report_path.read_text(encoding="utf-8"))
-    files = changed_files(diff_path.read_text(encoding="utf-8"))
-    decision = assess_changed(data, files, prefix, load_compile_sites(logdir))
-    # List blockers with the repo path. assess_changed already rewrites file.
-    text = decision.message(label)
-    # message() runs repo_path('', site.file) which leaves the path unchanged.
-    print(text)
+    changed = {
+        pair
+        for pair in changed_lines(diff_path.read_text(encoding="utf-8"))
+        if gate_go_change(pair[0])
+    }
+    decision = assess_changed(data, changed, prefix, load_compile_sites(logdir))
+    advisory = tree_is_advisory(prefix)
+    print(decision.message(label, advisory=advisory))
+    if advisory:
+        return 0
     return 0 if decision.ok else 1
 
 

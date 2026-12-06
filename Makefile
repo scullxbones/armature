@@ -40,7 +40,7 @@ help:
 	@echo "  make test-quote-verdict-gates-check-core - Test that a body edit reruns required check-core without recomputing coverage"
 	@echo "  make lint                - Run golangci-lint and ADR doc lint"
 	@echo "  make container-run       - Run a manifest-keyed image (KEY=... ARGS='run flags' CMD='...')"
-	@echo "  make mutate              - Mutate changed internal/ and cmd/ files versus the merge base (strict)"
+	@echo "  make mutate              - Mutate added internal/ lines (strict) and cmd/ lines (advisory, 600s cap)"
 	@echo "  make mutate-full         - Manual whole-repo mutation baseline (not part of make check or CI)"
 	@echo "  make embed-examples      - Check that embedded skill examples match current CLI output (fails if drift detected)"
 	@echo "  make validate-skills     - Validate embedded and .agents/skills plus canonical CLI documentation"

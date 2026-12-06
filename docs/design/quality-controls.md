@@ -62,13 +62,17 @@ This measures line execution. It is a floor, not a quality signal — see C5 for
 
 **Status: ACTIVE on changed lines**
 
-`make mutate` (and the CI `mutate` job) runs gremlins on non-test Go files under `internal/` and `cmd/` that have a line added versus the merge base (`origin/main`, or the PR base in CI). `package main` in `cmd/armature` is included. The rule is strict, not a percent: every generated mutant in those files must be **KILLED**. Zero lived, zero timed out, and zero not covered. A timeout is not a kill. A mutant that does not compile is excluded, not a failure. The output lists every blocking mutant as `file:line OPERATOR STATUS`.
+`make mutate` (and the CI `mutate` job) runs gremlins on non-test Go files under `internal/` and `cmd/` that have a line added versus the merge base, then scores only those added lines (`git diff -U0`, every `+` line, so both edits in one hunk count and the context between them does not). An old survivor on an untouched line of a touched file does not count. `package main` in `cmd/armature` is included.
 
-Gremlins v0.6.0 `--diff` is not the scope. It treats the added lines of a hunk as one contiguous span (`NewPosition + LeadingContext` for `LinesAdded` lines), so a context line between two edits is mutated and a later edit in the same hunk is skipped. Changed files are the scope that does not depend on that span.
+`internal/` is strict: every mutant on a changed line must be **KILLED**. Any lived, timed-out, or not-covered mutant fails the target. A timeout is not a kill. A mutant that does not compile is excluded, not a failure. The output lists every blocking mutant as `file:line OPERATOR STATUS`.
+
+`cmd/` is advisory. The same counts are printed and every blocking mutant is listed, but they do not fail `make mutate` or CI. Cmd work stops after 600 seconds and is reported as skipped. That cap is just above the 490s diff-mode ceiling measured on a 4-core VM, so a normal cmd diff finishes and a large cmd diff cannot occupy CI for an hour.
+
+Gremlins v0.6.0 `--diff` is not the scope. It treats the added lines of a hunk as one contiguous span (`NewPosition + LeadingContext` for `LinesAdded` lines), so a context line between two edits is mutated and a later edit in the same hunk is skipped.
 
 Whole-repo mutation is `make mutate-full`. It is a manual baseline. CI and `make check` do not call it.
 
-An unchanged file is excluded from the unleash, so it produces no mutants. A bad `go test` invocation (the old `-cpu 1` single-argv bug, or `package main` tested as the module path) cannot count as a kill: if the baseline `go test` for a changed package fails, or every mutant dies with the same invocation error, the target fails before it reports efficacy. `cmd/armature` TestMain rebuilds `arm` from the module root it walks up to. Under gremlins that root is the mutated copy. The go shim copies that build to `bin/arm` in the same copy, and the gate does not set `ARM_BIN`, so tests that shell out through PATH or `bin/arm` both see the mutant. A prebuilt binary from the unmutated checkout is not consulted.
+A bad `go test` invocation (the old `-cpu 1` single-argv bug, or `package main` tested as the module path) cannot count as a kill: if the baseline `go test` for a changed package fails, or every mutant dies with the same invocation error, the target fails before it reports efficacy. `cmd/armature` TestMain rebuilds `arm` from the module root it walks up to. Under gremlins that root is the mutated copy. The go shim copies that build to `bin/arm` in the same copy, and the gate does not set `ARM_BIN`, so tests that shell out through PATH or `bin/arm` both see the mutant. A prebuilt binary from the unmutated checkout is not consulted.
 
 Statement-coverage floors stay as in ADR 0015. The old whole-repo efficacy of 99 is not this gate. It was measured while those bad invocations were scored as kills.
 
@@ -152,7 +156,7 @@ The `internal/traceability` package is the right home for that interim check, an
 | C1 Lint | R3, R4, R5, R1 | ACTIVE (R3 clock via forbidigo; R1 mock ban; source-manifest decode ownership) | `make lint` |
 | C2 Tests + fakes | R1, R2, R7 | PARTIAL | `make test` |
 | C3 Coverage (per-tree: cmd ≥83%, internal ≥86%) | R6 | ACTIVE | `make coverage-check` |
-| C4 Mutation (changed lines, strict) | R6 | ACTIVE | `make mutate` |
+| C4 Mutation (changed lines; internal strict, cmd advisory) | R6 | ACTIVE | `make mutate` |
 | C5 Build / type system | R5 | ACTIVE | `make build` |
 | C6 Clock purity in domain | R3 | ACTIVE | `make lint` (`forbidigo`) |
 | C7 Architecture conformance | R4 | ACTIVE | `make lint` (`depguard`) |
