@@ -92,7 +92,6 @@ job_timeout_minutes:
   .github/workflows/ci.yml arm-land-proof: 15
   .github/workflows/ci.yml n1-proof: 15
   .github/workflows/ci.yml govulncheck: 15
-  .github/workflows/release.yml test-os: 20
   .github/workflows/release.yml release: 15
   .github/workflows/arm-land.yml land: 15
   .github/workflows/pr-coverage-quotes-on-edit.yml pr-coverage-quotes-on-edit: 15

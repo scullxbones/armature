@@ -105,11 +105,13 @@ internal_origin=""
 gremlins_out=""
 
 # kill -0 is true for a zombie. A dead gremlins must not burn the rest of the cap.
+# ps -o stat= works on Linux and macOS; /proc does not exist on macOS.
 proc_live() {
-	_stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
-	_rest=${_stat##*) }
-	case ${_rest%% *} in
-	Z|X) return 1 ;;
+	_stat=$(ps -o stat= -p "$1" 2>/dev/null) || return 1
+	# shellcheck disable=SC2086
+	set -- $_stat
+	case ${1:-} in
+	'' | Z* | X*) return 1 ;;
 	esac
 	return 0
 }

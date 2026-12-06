@@ -84,9 +84,15 @@ def _shell_default(text: str, name: str) -> int:
     return int(match.group(1))
 
 
-def _workflow_jobs(text: str) -> dict[str, int | None]:
-    """Top-level jobs mapped to timeout-minutes, or None when unset."""
-    jobs: dict[str, int | None] = {}
+# A job that calls a reusable workflow cannot set timeout-minutes; the called
+# workflow's own jobs carry the timeouts.
+CALLER = "caller"
+
+
+def _workflow_jobs(text: str) -> dict[str, int | str | None]:
+    """Top-level jobs mapped to timeout-minutes, CALLER, or None when unset."""
+    jobs: dict[str, int | str | None] = {}
+    callers: set[str] = set()
     in_jobs = False
     current: str | None = None
     for raw in text.splitlines():
@@ -104,9 +110,13 @@ def _workflow_jobs(text: str) -> dict[str, int | None]:
             continue
         if current is None:
             continue
+        if re.match(r"^    uses:\s*\S", raw):
+            callers.add(current)
         match = re.match(r"^    timeout-minutes:\s*(\d+)\s*$", raw)
         if match:
             jobs[current] = int(match.group(1))
+    for name in callers:
+        jobs[name] = CALLER if jobs[name] is None else -1
     return jobs
 
 
@@ -161,7 +171,14 @@ def disagreements(root: Path) -> list[str]:
         rel = path.relative_to(root).as_posix()
         for job, minutes in _workflow_jobs(path.read_text(encoding="utf-8")).items():
             key = (rel, job)
+            if minutes == CALLER:
+                continue
             seen.add(key)
+            if minutes == -1:
+                problems.append(
+                    f"FAIL: {rel} job {job} calls a reusable workflow and cannot set timeout-minutes"
+                )
+                continue
             if minutes is None:
                 problems.append(f"FAIL: {rel} job {job} has no timeout-minutes")
                 continue

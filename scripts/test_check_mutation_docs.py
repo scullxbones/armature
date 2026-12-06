@@ -111,6 +111,26 @@ class CheckMutationDocsTest(unittest.TestCase):
             problems = check_mutation_docs.disagreements(root)
             self.assertTrue(any("no timeout-minutes" in item for item in problems))
 
+    def test_reusable_caller_without_timeout_passes(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _tree(root)
+            (root / ".github/workflows/release.yml").write_text(
+                "jobs:\n  test-os:\n    uses: ./.github/workflows/ci.yml\n", encoding="utf-8"
+            )
+            self.assertEqual(check_mutation_docs.disagreements(root), [])
+
+    def test_reusable_caller_with_timeout_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _tree(root)
+            (root / ".github/workflows/release.yml").write_text(
+                "jobs:\n  test-os:\n    timeout-minutes: 20\n    uses: ./.github/workflows/ci.yml\n",
+                encoding="utf-8",
+            )
+            problems = check_mutation_docs.disagreements(root)
+            self.assertTrue(any("cannot set timeout-minutes" in item for item in problems))
+
     def test_restated_cap_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

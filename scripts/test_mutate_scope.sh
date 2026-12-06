@@ -9,6 +9,16 @@ set -eu
 
 script_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 
+# Stock macOS has no timeout(1); Homebrew coreutils installs gtimeout.
+if command -v timeout >/dev/null 2>&1; then
+	timeout_bin=timeout
+elif command -v gtimeout >/dev/null 2>&1; then
+	timeout_bin=gtimeout
+else
+	echo "FAIL: timeout(1) or gtimeout is required to prove the mutate caps" >&2
+	exit 1
+fi
+
 if ! command -v gremlins >/dev/null 2>&1; then
 	echo "FAIL: gremlins is required for the scope proof" >&2
 	exit 1
@@ -370,7 +380,7 @@ fast_start=$(date +%s)
 if ! PATH="$fast_bin:$PATH" \
 	ARMATURE_MUTATE_BASE="$fast_base" \
 	ARMATURE_MUTATE_CMD_CAP_SEC=8 \
-	timeout 20 "$script_root/scripts/mutate-changed.sh" "$fast_repo" >"$fast_repo/out" 2>&1; then
+	"$timeout_bin" 20 "$script_root/scripts/mutate-changed.sh" "$fast_repo" >"$fast_repo/out" 2>&1; then
 	echo "FAIL: a gremlins process that exits 0 should not fail cmd" >&2
 	cat "$fast_repo/out" >&2
 	exit 1
@@ -391,10 +401,6 @@ rm -rf "$fast_repo" "$fast_bin"
 
 # A cmd child that ignores SIGTERM is killed with the process group.
 # The skip stays advisory and the script returns.
-if ! command -v timeout >/dev/null 2>&1; then
-	echo "FAIL: timeout(1) is required to prove the cmd cap" >&2
-	exit 1
-fi
 term_repo=$(mktemp -d)
 git -C "$term_repo" init -q
 git -C "$term_repo" config user.email scope@example.com
@@ -434,7 +440,7 @@ if PATH="$term_bin:$PATH" \
 	ARMATURE_MUTATE_KILL_GRACE_SEC=$term_grace \
 	ARMATURE_TEST_CHILD_PID="$term_child" \
 	ARMATURE_TEST_LEADER_PID="$term_leader" \
-	timeout 20 "$script_root/scripts/mutate-changed.sh" "$term_repo" >"$term_repo/out" 2>&1; then
+	"$timeout_bin" 20 "$script_root/scripts/mutate-changed.sh" "$term_repo" >"$term_repo/out" 2>&1; then
 	grep -q "cmd mutation skipped: wall-clock cap ${term_cap}s" "$term_repo/out"
 else
 	echo "FAIL: TERM-ignoring cmd gremlins should be skipped and exit 0" >&2
@@ -517,7 +523,7 @@ if PATH="$bud_bin:$PATH" \
 	ARMATURE_MUTATE_INTERNAL_BUDGET_SEC=2 \
 	ARMATURE_MUTATE_KILL_GRACE_SEC=1 \
 	ARMATURE_TEST_CHILD_PID="$bud_child" \
-	timeout 20 "$script_root/scripts/mutate-changed.sh" "$bud_repo" >"$bud_repo/out" 2>&1; then
+	"$timeout_bin" 20 "$script_root/scripts/mutate-changed.sh" "$bud_repo" >"$bud_repo/out" 2>&1; then
 	echo "FAIL: internal budget must exit non-zero" >&2
 	cat "$bud_repo/out" >&2
 	exit 1
