@@ -309,20 +309,7 @@ lint: adr-principles
 		echo "Then ensure ~/go/bin is on your PATH."; \
 		exit 1; \
 	}
-	@got=$$(golangci-lint version --short --color never 2>/dev/null | tr -d '[:space:]'); \
-	got=$${got#v}; \
-	want="$(GOLANGCI_LINT_VERSION)"; \
-	want=$${want#v}; \
-	if [ "$$got" != "$$want" ]; then \
-		echo "FAIL: golangci-lint '$$got' is not the pinned $(GOLANGCI_LINT_VERSION) (make print-tool-versions)." >&2; \
-		echo "Install that release with:" >&2; \
-		echo "  make install-golangci-lint-release" >&2; \
-		echo "or: go install $(GOLANGCI_LINT_MODULE)@$(GOLANGCI_LINT_VERSION)" >&2; \
-		exit 1; \
-	fi
-	@gitdir=$$(git rev-parse --absolute-git-dir) && \
-		mkdir -p "$$gitdir/golangci-lint-cache" && \
-		XDG_CACHE_HOME="$$gitdir/golangci-lint-cache" golangci-lint run ./...
+	@scripts/run-golangci-lint.sh "$(GOLANGCI_LINT_VERSION)" ./...
 	@scripts/check-bash32-scripts.sh .
 	@scripts/check-guard-no-ambient-tools.sh .
 	@scripts/check-porcelain-failclosed.sh .
