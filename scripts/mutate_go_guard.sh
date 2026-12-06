@@ -94,6 +94,13 @@ for arg in "$@"; do
 	-count | -count=*) has_count=1 ;;
 	esac
 done
+# Coverage of an unchanged tree can finish in milliseconds once the test
+# binary is cached, and Gremlins multiplies that duration by the coefficient
+# to bound the mutant. The mutant must compile, so the budget has to clear
+# compilation. Sleep only on the coverage run; it is inside the timed command.
+if [ "$kind" = "baseline" ]; then
+	sleep 4
+fi
 if [ "$has_count" -eq 0 ]; then
 	_count_args=$(mktemp)
 	printf '%s\n' "$1" "-count=1" >"$_count_args"
