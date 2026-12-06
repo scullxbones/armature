@@ -549,3 +549,23 @@ if state not in ("Z", "X"):
 PY
 echo "OK: internal budget fails closed and names mutants done/left (${bud_elapsed}s)"
 rm -rf "$bud_repo" "$bud_bin"
+
+# Package tests clear the environment and call git. The diff shim is on PATH
+# for the whole unleash, so those calls must still reach real git.
+shim_dir=$(mktemp -d)
+real_git=$(command -v git)
+cp "$script_root/scripts/mutate_git_diff.sh" "$shim_dir/git"
+printf '%s\n' "$real_git" >"$shim_dir/git.real"
+chmod +x "$shim_dir/git"
+if ! env -u ARMATURE_REAL_GIT PATH="$shim_dir:$PATH" git rev-parse --is-inside-work-tree >"$shim_dir/out" 2>"$shim_dir/err"; then
+	echo "FAIL: git shim broke a cleared-environment git command" >&2
+	cat "$shim_dir/err" >&2
+	exit 1
+fi
+if ! grep -qx true "$shim_dir/out"; then
+	echo "FAIL: cleared-environment git did not run real git" >&2
+	cat "$shim_dir/out" "$shim_dir/err" >&2
+	exit 1
+fi
+echo "OK: diff shim forwards ordinary git calls when the environment is cleared"
+rm -rf "$shim_dir"

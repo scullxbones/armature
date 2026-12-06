@@ -79,6 +79,7 @@ real_git=$(command -v git)
 module_path=$(awk 'NR==1 && $1=="module" { print $2; exit }' "$code_root/go.mod")
 cp "$root/scripts/mutate_go_guard.sh" "$guarddir/go"
 cp "$root/scripts/mutate_git_diff.sh" "$guarddir/git"
+printf '%s\n' "$real_git" >"$guarddir/git.real"
 chmod +x "$guarddir/go" "$guarddir/git"
 export ARMATURE_REAL_GO="$real_go"
 export ARMATURE_REAL_GIT="$real_git"
@@ -273,6 +274,9 @@ print(" ".join(args))
 		fi
 		if [ "$status" -ne 0 ]; then
 			echo "FAIL: ${pkg}: gremlins dry-run exited ${status}" >&2
+			if [ -s "$gremlins_out" ]; then
+				tail -n 20 "$gremlins_out" >&2
+			fi
 			fail=1
 			continue
 		fi
