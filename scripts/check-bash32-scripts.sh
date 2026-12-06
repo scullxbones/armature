@@ -16,6 +16,7 @@ scripts/check-mock-ban.sh
 scripts/coverage-check.sh
 scripts/mutate-tree.sh
 scripts/mutate-changed.sh
+scripts/mutate_git_diff.sh
 scripts/mutate_go_guard.sh
 scripts/test_mutate_scope.sh
 scripts/assert-git-min.sh

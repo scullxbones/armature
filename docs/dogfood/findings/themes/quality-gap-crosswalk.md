@@ -74,7 +74,7 @@ See also [Hermeticity beyond git-fixture](#hermeticity-beyond-the-git-fixture-ch
 
 ## C4 — Mutation testing (R6)
 
-**quality-controls.md:** ACTIVE (gremlins, 92% mutant-coverage / 99% efficacy ratchets).
+**quality-controls.md:** ACTIVE. The current gate (changed lines, internal strict, cmd advisory, and the caps in that doc's mutation-gate-numbers block) replaced the old whole-repo percent ratchet.
 
 **Dogfood:** Mutation caught some skipped-gate work (uncovered mutants on reinvented stdlib). It did **not** catch hollow assertions, JSON-vs-struct fixtures, or cross-task format drift. That matches the doc: high coverage + low efficacy is the fingerprint of tautological tests; here efficacy was high while contracts were still wrong.
 

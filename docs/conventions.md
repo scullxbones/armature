@@ -56,6 +56,10 @@ The scope (the `<ISSUE-ID>` in parentheses) is mandatory for all commits except 
 **Per-task commits:**
 Each task must be completed with a single focused commit. Do not leave partial work uncommitted. Stage the scoped files and commit with the format above *before* running `arm transition ISSUE-ID --to done` — the delivery gate's Clean Tree and Commit Reference checks require a clean worktree and an existing conventional commit at transition time, not the other way around.
 
+## Mutation gate
+
+`make mutate` and the CI `mutate` job execute mutants on added lines only. `internal/` is strict. `cmd/` is advisory and stops at the cap in the mutation-gate-numbers block of [design/quality-controls.md](design/quality-controls.md); the internal phase fails when its budget there is exceeded and does not skip. Workflow job timeouts are that same block. Do not restate those integers here.
+
 ## Branch Naming
 
 Branch names follow these conventions:

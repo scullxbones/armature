@@ -32,7 +32,7 @@ All commits must pass `make check`, which enforces:
 - **Lint checks** — `govet`, `errcheck`, `ineffassign`, `staticcheck`, `misspell`, `unconvert`, `goimports`
 - **Tests** — All tests must pass
 - **Coverage** — Per-tree statement coverage: cmd ≥83%, internal ≥86% (use `make coverage` to check)
-- **Mutation testing** — Minimum 92% mcover, 99% efficacy with `gremlins`
+- **Mutation testing** — Changed lines only. `internal/` is strict (every added-line mutant killed). `cmd/` is advisory. Caps, the internal budget, and job timeouts are the mutation-gate-numbers block in [docs/design/quality-controls.md](docs/design/quality-controls.md).
 - **Skill validation** — Skills under `internal/skillsembed/skills` and `.agents/skills` must be valid
 - **Build** — The project must compile successfully
 

@@ -409,6 +409,101 @@ def changed_files(diff_text: str) -> set[str]:
     return {path for path, _line in changed_lines(diff_text) if gate_go_change(path)}
 
 
+def _split_diff_files(diff_text: str) -> list[str]:
+    blocks: list[str] = []
+    current: list[str] = []
+    for line in diff_text.splitlines(keepends=True):
+        if line.startswith("diff --git ") and current:
+            blocks.append("".join(current))
+            current = [line]
+        else:
+            current.append(line)
+    if current and any(part.startswith("diff --git ") for part in current):
+        blocks.append("".join(current))
+    return blocks
+
+
+def _diff_header_path(line: str, prefix: str) -> str | None:
+    """Path after a diff header prefix, without a trailing newline."""
+    if not line.startswith(prefix):
+        return None
+    rest = line[len(prefix) :].rstrip("\n")
+    if rest.startswith('"') and rest.endswith('"') and len(rest) >= 2:
+        rest = rest[1:-1]
+    return rest
+
+
+def _strip_pkg_prefix(path: str, prefix: str) -> str:
+    if path == "/dev/null":
+        return path
+    lead = prefix + "/"
+    if path.startswith(lead):
+        return path[len(lead) :]
+    return path
+
+
+def relativize_package_diff(diff_text: str, prefix: str) -> str:
+    """Package-relative copy of the files under prefix.
+
+    Gremlins compares mutant filenames to paths in `git diff`, and those
+    filenames are relative to the unleashed package. The diff must already
+    be `-U0` so each hunk's added lines are exactly the span gremlins
+    executes (`NewPosition + LeadingContext` for `LinesAdded` lines, and
+    `-U0` makes `LeadingContext` zero with no context line inside the span).
+    """
+    prefix = prefix.strip("./").strip("/")
+    if not prefix:
+        return diff_text
+    kept: list[str] = []
+    for block in _split_diff_files(diff_text):
+        new_path = None
+        for raw in block.splitlines():
+            renamed = _diff_header_path(raw, "rename to ")
+            copied = _diff_header_path(raw, "copy to ")
+            added = _diff_header_path(raw, "+++ ")
+            if renamed is not None:
+                new_path = renamed
+            elif copied is not None:
+                new_path = copied
+            elif added is not None:
+                name = added[2:] if added.startswith("b/") else added
+                if name != "/dev/null":
+                    new_path = name
+        if new_path is None or not (
+            new_path == prefix or new_path.startswith(prefix + "/")
+        ):
+            continue
+        rewritten: list[str] = []
+        for raw in block.splitlines(keepends=True):
+            newline = "\n" if raw.endswith("\n") else ""
+            body = raw[:-1] if newline else raw
+            if body.startswith("diff --git "):
+                payload = body[len("diff --git ") :]
+                parts = payload.split(" ")
+                # a/<path> b/<path> with no spaces in paths. Quoted paths are
+                # left unchanged; this repo's Go paths are unquoted.
+                if len(parts) == 2 and parts[0].startswith("a/") and parts[1].startswith("b/"):
+                    old = _strip_pkg_prefix(parts[0][2:], prefix)
+                    new = _strip_pkg_prefix(parts[1][2:], prefix)
+                    body = f"diff --git a/{old} b/{new}"
+            elif body.startswith("--- ") or body.startswith("+++ "):
+                marker, _, name = body.partition(" ")
+                ab = ""
+                if name.startswith("a/") or name.startswith("b/"):
+                    ab = name[:2]
+                    name = name[2:]
+                name = _strip_pkg_prefix(name, prefix)
+                body = f"{marker} {ab}{name}" if ab else f"{marker} {name}"
+            else:
+                for header in ("rename from ", "rename to ", "copy from ", "copy to "):
+                    if body.startswith(header):
+                        body = header + _strip_pkg_prefix(body[len(header) :], prefix)
+                        break
+            rewritten.append(body + newline)
+        kept.append("".join(rewritten))
+    return "".join(kept)
+
+
 # One backslash before the dot. Gremlins CLI flags replace the yaml list, and
 # a second backslash makes the pattern look for a literal "\.go" that never
 # matches. These files do not build on the Linux mutation runner.
@@ -499,6 +594,25 @@ def check_baseline(report_path: Path, label: str) -> int:
     return 0
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_MUTANT_LINE = re.compile(
+    r"^\s*(?:KILLED|LIVED|NOT COVERED|TIMED OUT|SKIPPED|NOT VIABLE|RUNNABLE)\s+\S+\s+at\s+\S+"
+)
+
+
+def count_report_mutants(data: dict) -> int:
+    """Mutants in a gremlins JSON report, including skipped."""
+    total = 0
+    for src in data.get("files") or []:
+        total += len(src.get("mutations") or [])
+    return total
+
+
+def count_mutant_log(text: str) -> int:
+    """Mutant result lines gremlins prints while a run is in progress."""
+    return sum(1 for line in text.splitlines() if _MUTANT_LINE.match(_ANSI.sub("", line)))
+
+
 def check_diff(report_path: Path, label: str, diff_path: Path, prefix: str, logdir: Path) -> int:
     data = json.loads(report_path.read_text(encoding="utf-8"))
     changed = {
@@ -518,7 +632,8 @@ def main(argv: list[str]) -> int:
     usage = (
         "usage: mutate_guard.py check-log <dir> | "
         "check-baseline <report.json> <label> | "
-        "check-diff <report.json> <label> <diff> <prefix> <logdir>"
+        "check-diff <report.json> <label> <diff> <prefix> <logdir> | "
+        "count-mutants <report.json> | count-log <file>"
     )
     if len(argv) < 2:
         print(usage, file=sys.stderr)
@@ -530,6 +645,13 @@ def main(argv: list[str]) -> int:
         return check_baseline(Path(argv[2]), argv[3])
     if cmd == "check-diff" and len(argv) == 7:
         return check_diff(Path(argv[2]), argv[3], Path(argv[4]), argv[5], Path(argv[6]))
+    if cmd == "count-mutants" and len(argv) == 3:
+        data = json.loads(Path(argv[2]).read_text(encoding="utf-8"))
+        print(count_report_mutants(data))
+        return 0
+    if cmd == "count-log" and len(argv) == 3:
+        print(count_mutant_log(Path(argv[2]).read_text(encoding="utf-8")))
+        return 0
     print(usage, file=sys.stderr)
     return 2
 

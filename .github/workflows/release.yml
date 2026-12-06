@@ -17,6 +17,7 @@ jobs:
       os-matrix-only: true
 
   release:
+    timeout-minutes: 15
     needs: test-os
     runs-on: ubuntu-latest
     permissions:
