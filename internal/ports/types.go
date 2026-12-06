@@ -90,5 +90,5 @@ hooks/*.sh.template
 
 # Lock and pending-marker sidecar files for AppendRawLines. Never commit;
 # these are ephemeral, worker-local coordination files, not ops state.
-**/` + AppendMetaDirName + `/
+**/.arm-append-meta/
 `

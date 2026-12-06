@@ -2,6 +2,7 @@ package ports
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -13,10 +14,13 @@ func TestParseGitVersionOutput(t *testing.T) {
 		wantErr bool
 	}{
 		{in: "git version 2.34.0\n", want: Version{Major: 2, Minor: 34}},
+		{in: "git version 2.34.10", want: Version{Major: 2, Minor: 34, Patch: 10}},
+		{in: "git version 2.34.9", want: Version{Major: 2, Minor: 34, Patch: 9}},
 		{in: "git version 2.43.0 (Apple Git-155)", want: Version{Major: 2, Minor: 43}},
 		{in: "git version 2.34.0rc1", want: Version{Major: 2, Minor: 34, PreRelease: true}},
 		{in: "git version 2.39", want: Version{Major: 2, Minor: 39}},
 		{in: "git version 2.39.1-rc1", want: Version{Major: 2, Minor: 39, Patch: 1, PreRelease: true}},
+		{in: "git version 2.3.rc1", wantErr: true},
 		{in: "not git", wantErr: true},
 		{in: "git version ", wantErr: true},
 		{in: "git version 2", wantErr: true},
@@ -27,8 +31,8 @@ func TestParseGitVersionOutput(t *testing.T) {
 	for _, tc := range cases {
 		got, err := ParseGitVersionOutput(tc.in)
 		if tc.wantErr {
-			if err == nil {
-				t.Fatalf("ParseGitVersionOutput(%q) err=nil", tc.in)
+			if err == nil || !strings.Contains(err.Error(), "unrecognized") {
+				t.Fatalf("ParseGitVersionOutput(%q) err=%v", tc.in, err)
 			}
 			continue
 		}
@@ -50,6 +54,18 @@ func TestParseGitVersionOutput(t *testing.T) {
 	}
 	if rel.AtLeast(Version{Major: 3}) {
 		t.Fatal("older major should not satisfy AtLeast")
+	}
+	if !rel.AtLeast(rel) {
+		t.Fatal("a version satisfies itself")
+	}
+	if (Version{Major: 2, Minor: 33}).AtLeast(rel) || rel.AtLeast(Version{Major: 2, Minor: 35}) {
+		t.Fatal("minor comparison")
+	}
+	if (Version{Major: 2, Minor: 34}).AtLeast(Version{Major: 2, Minor: 34, Patch: 1}) {
+		t.Fatal("patch comparison")
+	}
+	if !strings.Contains(OpsGitignore, AppendMetaDirName) {
+		t.Fatal("ops gitignore must name the append sidecar")
 	}
 }
 

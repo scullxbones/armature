@@ -37,3 +37,8 @@ Agents copy the imports that already exist.
 `make lint` rejects a domain import of `internal/adapters` and an I/O import
 from `internal/ports`. Moving command logic out of `cmd/` is a later change.
 The `time.Now` waiver is unchanged.
+
+The changed-line mutation gate does not score `internal/portfake` or
+`internal/gittest`. Those packages are the test doubles for this boundary.
+The concrete behavior they mirror stays in `internal/adapters`, which the
+gate still scores.

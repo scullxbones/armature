@@ -4,7 +4,6 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"unicode"
 )
 
 // Version is a parsed Git X.Y.Z triple. Extra dotted segments after patch
@@ -29,14 +28,23 @@ func (v Version) String() string {
 // AtLeast reports whether v is greater than or equal to want. A prerelease of
 // the same X.Y.Z is below the release.
 func (v Version) AtLeast(want Version) bool {
-	if v.Major != want.Major {
-		return v.Major > want.Major
+	if v.Major > want.Major {
+		return true
 	}
-	if v.Minor != want.Minor {
-		return v.Minor > want.Minor
+	if v.Major < want.Major {
+		return false
 	}
-	if v.Patch != want.Patch {
-		return v.Patch > want.Patch
+	if v.Minor > want.Minor {
+		return true
+	}
+	if v.Minor < want.Minor {
+		return false
+	}
+	if v.Patch > want.Patch {
+		return true
+	}
+	if v.Patch < want.Patch {
+		return false
 	}
 	if v.PreRelease && !want.PreRelease {
 		return false
@@ -47,21 +55,15 @@ func (v Version) AtLeast(want Version) bool {
 // ParseGitVersionOutput parses `git --version` stdout.
 func ParseGitVersionOutput(out string) (Version, error) {
 	line := strings.TrimSpace(out)
-	if i := strings.IndexByte(line, '\n'); i >= 0 {
-		line = strings.TrimSpace(line[:i])
-	}
+	line, _, _ = strings.Cut(line, "\n")
+	line = strings.TrimSpace(line)
 	lower := strings.ToLower(line)
 	const prefix = "git version "
 	if !strings.HasPrefix(lower, prefix) {
 		return Version{}, errors.New("unrecognized git --version output " + strconv.Quote(line))
 	}
 	rest := strings.TrimSpace(line[len(prefix):])
-	if rest == "" {
-		return Version{}, errors.New("unrecognized git --version output " + strconv.Quote(line))
-	}
-	if i := strings.IndexByte(rest, ' '); i >= 0 {
-		rest = rest[:i]
-	}
+	rest, _, _ = strings.Cut(rest, " ")
 	parts := strings.Split(rest, ".")
 	if len(parts) < 2 {
 		return Version{}, errors.New("unrecognized git version " + strconv.Quote(rest))
@@ -77,21 +79,29 @@ func ParseGitVersionOutput(out string) (Version, error) {
 	patch := 0
 	pre := false
 	if len(parts) >= 3 {
-		patchPart := parts[2]
-		digits := 0
-		for digits < len(patchPart) && unicode.IsDigit(rune(patchPart[digits])) {
-			digits++
-		}
-		if digits == 0 {
+		parsed, preRelease, patchErr := parsePatch(parts[2])
+		if patchErr != nil {
 			return Version{}, errors.New("unrecognized git version " + strconv.Quote(rest))
 		}
-		patch, err = strconv.Atoi(patchPart[:digits])
-		if err != nil {
-			return Version{}, errors.New("unrecognized git version " + strconv.Quote(rest))
-		}
-		if digits < len(patchPart) {
-			pre = true
-		}
+		patch = parsed
+		pre = preRelease
 	}
 	return Version{Major: major, Minor: minor, Patch: patch, PreRelease: pre}, nil
+}
+
+func parsePatch(patchPart string) (int, bool, error) {
+	end := strings.IndexFunc(patchPart, func(r rune) bool {
+		return r < '0' || r > '9'
+	})
+	if end < 0 {
+		end = len(patchPart)
+	}
+	if end == 0 {
+		return 0, false, errors.New("unrecognized git version patch")
+	}
+	patch, err := strconv.Atoi(patchPart[:end])
+	if err != nil {
+		return 0, false, err
+	}
+	return patch, end < len(patchPart), nil
 }

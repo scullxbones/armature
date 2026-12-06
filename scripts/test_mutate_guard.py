@@ -340,6 +340,13 @@ class PlatformExcludeTest(unittest.TestCase):
 
 
 class ChangedFileScopeTest(unittest.TestCase):
+    def test_test_doubles_are_outside_the_gate(self):
+        self.assertFalse(mutate_guard.gate_go_change("internal/portfake/disk.go"))
+        self.assertFalse(mutate_guard.gate_go_change("internal/gittest/gitport.go"))
+        self.assertTrue(mutate_guard.gate_go_change("internal/adapters/git.go"))
+        self.assertTrue(mutate_guard.gate_go_change("internal/ports/version.go"))
+
+
     def test_parser_keeps_added_lines_only(self):
         lines = mutate_guard.changed_lines(DIFF)
         self.assertEqual(

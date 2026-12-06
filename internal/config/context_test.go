@@ -21,6 +21,19 @@ func initTestRepo(t *testing.T) string {
 	return dir
 }
 
+func TestHasCollapsedRootConfig(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	pio := portfake.IO()
+	if hasCollapsedRootConfig(pio, dir) {
+		t.Fatal("missing config.json is not a collapsed root")
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.json"), []byte("{}\n"), 0o600))
+	if !hasCollapsedRootConfig(pio, dir) {
+		t.Fatal("config.json marks a collapsed root")
+	}
+}
+
 func TestResolveContext_RequiresOpsWorktree(t *testing.T) {
 	t.Parallel()
 	repo := initTestRepo(t)
