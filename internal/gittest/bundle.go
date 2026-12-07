@@ -268,6 +268,13 @@ func (r *Repo) RestoreEvidence(bundlePath, advertiseRef, opsBranch string) (bool
 		return false, "", "", false, false, err
 	}
 	defer release()
+	// Probe origin before taking the lock, as the adapter does: a slow remote must not stall peers.
+	remoteRef := "refs/heads/" + opsBranch
+	// gitnetallow: gittest-restore-ls-remote test double of the adapter origin probe
+	ls, lsErr := r.cmd("ls-remote", "--refs", "origin", remoteRef).CombinedOutput()
+	if lsErr != nil {
+		return false, "", "", false, false, fmt.Errorf("restore evidence: ls-remote origin failed (fail-closed): %w\n%s", lsErr, ls)
+	}
 	unlock, err := r.acquireStagingLock()
 	if err != nil {
 		return false, "", "", false, false, err
@@ -282,12 +289,6 @@ func (r *Repo) RestoreEvidence(bundlePath, advertiseRef, opsBranch string) (bool
 	recovered, err := r.ResolveRevision(bundleTmp)
 	if err != nil || recovered == "" {
 		return false, "", "", false, false, fmt.Errorf("restore evidence: resolve recovered tip: %w", err)
-	}
-	remoteRef := "refs/heads/" + opsBranch
-	// gitnetallow: gittest-restore-ls-remote test double of the adapter origin probe
-	ls, lsErr := r.cmd("ls-remote", "--refs", "origin", remoteRef).CombinedOutput()
-	if lsErr != nil {
-		return false, "", "", false, false, fmt.Errorf("restore evidence: ls-remote origin failed (fail-closed): %w\n%s", lsErr, ls)
 	}
 	if !strings.Contains(string(ls), remoteRef) {
 		return true, "", recovered, false, false, nil
