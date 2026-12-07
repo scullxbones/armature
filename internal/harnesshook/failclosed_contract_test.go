@@ -49,7 +49,8 @@ func TestFailClosedContract(t *testing.T) {
 			})
 			require.NoError(t, err)
 			if decision.Action != decisionBlock || !strings.Contains(decision.Message, tc.message) {
-				t.Fatalf("guard %q allowed %s %q (action %v, message %q); guards must fail closed", "harnesshook-commit", tc.name, tc.command, decision.Action, decision.Message)
+				t.Fatalf("guard %q allowed %s %q (action %v, message %q); guards must fail closed",
+					"harnesshook-commit", tc.name, tc.command, decision.Action, decision.Message)
 			}
 		})
 	}

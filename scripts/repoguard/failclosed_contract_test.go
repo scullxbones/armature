@@ -16,8 +16,10 @@ import (
 )
 
 func TestFailClosedContract(t *testing.T) {
+	t.Parallel()
 	for name, fixtures := range failClosedContract() {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			for _, fixture := range fixtures {
 				root := fixture(t)
 				if err := runRegisteredGuard(name, root); err == nil {
@@ -29,6 +31,7 @@ func TestFailClosedContract(t *testing.T) {
 }
 
 func TestFailClosedEnrollment(t *testing.T) {
+	t.Parallel()
 	enrolled := failClosedContract()
 	registered := map[string]bool{}
 	for _, g := range guardList(nil) {
@@ -54,6 +57,7 @@ func failClosedExternal() []struct{ name, file, test string } {
 }
 
 func TestFailClosedExternalEnrollment(t *testing.T) {
+	t.Parallel()
 	root := moduleRoot(t)
 	for _, g := range failClosedExternal() {
 		path := filepath.Join(root, g.file)
