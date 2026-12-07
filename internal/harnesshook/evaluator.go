@@ -32,10 +32,16 @@ func (e *defaultEvaluator) Evaluate(_ context.Context, event Event) (Decision, e
 }
 
 func (e *defaultEvaluator) evaluatePreToolUse(event Event) Decision {
-	if isDirectCommitCommand(event.Command) {
+	switch classifyCommit(event.Command) {
+	case classCommits:
 		return Decision{
 			Action:  decisionBlock,
 			Message: "Armature owns commits during harness execution; do not run git commit directly",
+		}
+	case classUnknown:
+		return Decision{
+			Action:  decisionBlock,
+			Message: "command could not be classified",
 		}
 	}
 	if len(event.Paths) == 0 {
@@ -58,26 +64,45 @@ func (e *defaultEvaluator) evaluateStop() Decision {
 	return Decision{Action: decisionAllow, Message: "verification passed"}
 }
 
-func isDirectCommitCommand(command string) bool {
+// classClean is fully classified and is not a commit.
+// classCommits is a git commit. classUnknown is input the checker gave up on
+// (unterminated quote, or sh/bash -c nested past the depth limit).
+type commitClass int
+
+const (
+	classClean commitClass = iota
+	classCommits
+	classUnknown
+)
+
+func classifyCommit(command string) commitClass {
 	return commitCommand(command, 0)
 }
 
-func commitCommand(command string, depth int) bool {
+func commitCommand(command string, depth int) commitClass {
 	if depth > 3 {
-		return false
+		return classUnknown
 	}
-	for _, part := range splitShellCommands(command) {
-		if oneCommandCommits(part, depth) {
-			return true
+	parts, complete := splitShellCommands(command)
+	sawUnknown := !complete
+	for _, part := range parts {
+		switch oneCommandCommits(part, depth) {
+		case classCommits:
+			return classCommits
+		case classUnknown:
+			sawUnknown = true
 		}
 	}
-	return false
+	if sawUnknown {
+		return classUnknown
+	}
+	return classClean
 }
 
-func oneCommandCommits(command string, depth int) bool {
+func oneCommandCommits(command string, depth int) commitClass {
 	fields := strings.Fields(command)
 	if len(fields) == 0 {
-		return false
+		return classClean
 	}
 	name := fields[0]
 	if i := strings.LastIndex(name, "/"); i >= 0 {
@@ -87,14 +112,14 @@ func oneCommandCommits(command string, depth int) bool {
 		return commitCommand(trimMatchingQuotes(strings.Join(fields[2:], " ")), depth+1)
 	}
 	if name != "git" {
-		return false
+		return classClean
 	}
 	flagsTakingArg := map[string]bool{"-C": true, "-c": true, "-f": true}
 	i := 1
 	for i < len(fields) {
 		f := fields[i]
 		if !strings.HasPrefix(f, "-") {
-			return f == "commit"
+			return boolClass(f == "commit")
 		}
 		if flagsTakingArg[f] {
 			i += 2
@@ -102,12 +127,19 @@ func oneCommandCommits(command string, depth int) bool {
 			i++
 		}
 	}
-	return false
+	return classClean
+}
+
+func boolClass(commits bool) commitClass {
+	if commits {
+		return classCommits
+	}
+	return classClean
 }
 
 // splitShellCommands splits on ;, &&, ||, |, and newlines outside quotes.
-func splitShellCommands(s string) []string {
-	var parts []string
+// complete is false when a quote is still open at the end.
+func splitShellCommands(s string) (parts []string, complete bool) {
 	var b strings.Builder
 	var quote byte
 	flush := func() {
@@ -140,7 +172,7 @@ func splitShellCommands(s string) []string {
 		b.WriteByte(c)
 	}
 	flush()
-	return parts
+	return parts, quote == 0
 }
 
 func trimMatchingQuotes(s string) string {
