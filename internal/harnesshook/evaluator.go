@@ -142,6 +142,8 @@ func boolClass(commits bool) commitClass {
 // (both are kept; the escaped byte is not a quote or a separator). Single
 // quotes have no escapes. complete is false when a quote is still open or a
 // trailing backslash has no byte to escape.
+// The input is consumed from the front so a missed escape cannot walk the
+// index backwards and hang.
 func splitShellCommands(s string) (parts []string, complete bool) {
 	var b strings.Builder
 	var quote byte
@@ -151,23 +153,26 @@ func splitShellCommands(s string) (parts []string, complete bool) {
 		}
 		b.Reset()
 	}
-	writeEscaped := func(i int) (int, bool) {
-		if i+1 >= len(s) {
+	// rest is the input after the backslash. ok is false when nothing follows.
+	takeEscape := func(rest string) (string, bool) {
+		if rest == "" {
 			b.WriteByte('\\')
 			flush()
-			return i, false
+			return "", false
 		}
-		if s[i+1] == '\n' {
-			// Line continuation: the shell drops both bytes.
+		n, rest := rest[0], rest[1:]
+		if n == '\n' {
 			b.WriteByte(' ')
-			return i + 1, true
+			return rest, true
 		}
 		b.WriteByte('\\')
-		b.WriteByte(s[i+1])
-		return i + 1, true
+		b.WriteByte(n)
+		return rest, true
 	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
+	rest := s
+	for rest != "" {
+		c := rest[0]
+		rest = rest[1:]
 		if quote == '\'' {
 			b.WriteByte(c)
 			if c == '\'' {
@@ -175,27 +180,19 @@ func splitShellCommands(s string) (parts []string, complete bool) {
 			}
 			continue
 		}
-		if quote == '"' {
-			if c == '\\' {
-				next, ok := writeEscaped(i)
-				if !ok {
-					return parts, false
-				}
-				i = next
-				continue
+		if c == '\\' {
+			var ok bool
+			rest, ok = takeEscape(rest)
+			if !ok {
+				return parts, false
 			}
+			continue
+		}
+		if quote == '"' {
 			b.WriteByte(c)
 			if c == '"' {
 				quote = 0
 			}
-			continue
-		}
-		if c == '\\' {
-			next, ok := writeEscaped(i)
-			if !ok {
-				return parts, false
-			}
-			i = next
 			continue
 		}
 		if c == '\'' || c == '"' {
@@ -204,8 +201,8 @@ func splitShellCommands(s string) (parts []string, complete bool) {
 			continue
 		}
 		if c == '\n' || c == ';' || c == '|' || c == '&' {
-			if (c == '&' || c == '|') && i+1 < len(s) && s[i+1] == c {
-				i++
+			if (c == '&' || c == '|') && rest != "" && rest[0] == c {
+				rest = rest[1:]
 			}
 			flush()
 			continue

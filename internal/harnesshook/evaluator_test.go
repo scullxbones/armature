@@ -91,6 +91,32 @@ func TestEvaluatorBlocksGitCommitWithGlobalOptions(t *testing.T) {
 	}
 }
 
+func TestSplitShellCommands(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		in       string
+		parts    []string
+		complete bool
+	}{
+		{name: "escaped quotes stay one part", in: `echo \"hello\"`, parts: []string{`echo \"hello\"`}, complete: true},
+		{name: "escaped semicolon is not a separator", in: `echo a\;b`, parts: []string{`echo a\;b`}, complete: true},
+		{name: "escaped semicolon before git stays one part", in: `echo a\; git commit -m m`, parts: []string{`echo a\; git commit -m m`}, complete: true},
+		{name: "real semicolon still splits", in: `echo \"x\"; git commit -m m`, parts: []string{`echo \"x\"`, "git commit -m m"}, complete: true},
+		{name: "line continuation joins", in: "git \\\ncommit -m m", parts: []string{"git  commit -m m"}, complete: true},
+		{name: "trailing backslash is incomplete", in: `echo \`, parts: []string{`echo \`}, complete: false},
+		{name: "unterminated quote is incomplete", in: "echo 'unterminated", parts: []string{"echo 'unterminated"}, complete: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			parts, complete := splitShellCommands(tc.in)
+			require.Equal(t, tc.parts, parts)
+			require.Equal(t, tc.complete, complete)
+		})
+	}
+}
+
 func TestEvaluatorAllowsEscapedQuotes(t *testing.T) {
 	t.Parallel()
 	evaluator := newEvaluator(evaluatorConfig{
@@ -101,6 +127,8 @@ func TestEvaluatorAllowsEscapedQuotes(t *testing.T) {
 		`echo "a\\"`,
 		`echo "say \"hi\""`,
 		`printf 'it'\''s'`,
+		`echo a\;b`,
+		`echo a\; git commit -m m`,
 	} {
 		t.Run(cmd, func(t *testing.T) {
 			t.Parallel()
@@ -125,6 +153,7 @@ func TestEvaluatorBlocksCommitAfterEscapedQuote(t *testing.T) {
 		`sh -c "echo \"ok\"; git commit -m m"`,
 		"echo 'unterminated",
 		"git \\\ncommit -m m",
+		`echo \`,
 	} {
 		t.Run(cmd, func(t *testing.T) {
 			t.Parallel()
