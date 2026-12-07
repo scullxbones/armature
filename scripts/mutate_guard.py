@@ -8,12 +8,12 @@ module path used for `package main`) therefore looks like perfect efficacy.
 This module fails the target when the baseline run fails, or when every mutant
 dies on the same invocation error, before it reports efficacy.
 
-The gate mutates changed files. Gremlins v0.6.0 --diff is not used: it treats
-the added lines of a hunk as one contiguous span, so context between two edits
-is mutated and a later edit in the same hunk is skipped. Every mutant in a
-changed file must be KILLED. Lived, timed out, and not covered each fail the
-gate. A timeout is not a kill. A mutant that does not compile is excluded, not
-a failure. A file that did not change is not mutated.
+The gate scores only lines added versus the merge base. Gremlins v0.6.0 gets
+a zero-context diff (relativize_package_diff), because its default diff keeps
+hunk context and spans the added lines from the first one. On internal/ every
+mutant on an added line must be KILLED: lived, timed out, and not covered each
+fail the gate, and a timeout is not a kill. cmd/ reports the same counts and is
+advisory. A mutant that does not compile is excluded, not a failure.
 """
 
 from __future__ import annotations
