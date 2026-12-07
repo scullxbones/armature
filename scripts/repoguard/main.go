@@ -16,19 +16,18 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	check := "all"
 	root := "."
+	names := checkNames()
 	for len(args) > 0 {
 		switch args[0] {
 		case "-check":
 			if len(args) < 2 {
-				fmt.Fprintf(stderr, "FAIL: -check requires source-manifest|test-executables|git-hermetic|"+
-					"gochecknoglobals-probe|golangci-in-tests|object-id|residual-trls|git-network|err-swallow|all\n")
+				fmt.Fprintf(stderr, "FAIL: -check requires %s\n", names)
 				return 2
 			}
 			check = args[1]
 			args = args[2:]
 		case "-h", "-help", "--help":
-			fmt.Fprintf(stderr, "usage: repoguard [-check source-manifest|test-executables|"+
-				"git-hermetic|gochecknoglobals-probe|golangci-in-tests|object-id|residual-trls|git-network|err-swallow|all] [repo-root]\n")
+			fmt.Fprintf(stderr, "usage: repoguard [-check %s] [repo-root]\n", names)
 			return 0
 		default:
 			if strings.HasPrefix(args[0], "-") {
@@ -47,40 +46,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	root = abs
 
 	var failed bool
-	runOne := func(name string, fn func(string, io.Writer, io.Writer) error) {
-		if check != "all" && check != name {
-			return
+	known := false
+	for _, g := range guardList(allowlist()) {
+		if check != "all" && check != g.name {
+			continue
 		}
-		if err := fn(root, stdout, stderr); err != nil {
+		known = true
+		if err := g.run(root, stdout, stderr); err != nil {
 			failed = true
 		}
 	}
-	allows := allowlist()
-	runOne("source-manifest", checkSourceManifest)
-	runOne("test-executables", checkTestExecutables)
-	runOne("git-hermetic", func(root string, stdout, stderr io.Writer) error {
-		return checkGitHermetic(root, allows, stdout, stderr)
-	})
-	runOne("gochecknoglobals-probe", checkGochecknoglobalsProbe)
-	runOne("golangci-in-tests", checkGolangciInTests)
-	runOne("object-id", func(root string, stdout, stderr io.Writer) error {
-		return checkObjectID(root, allows, stdout, stderr)
-	})
-	runOne("residual-trls", func(root string, stdout, stderr io.Writer) error {
-		return checkResidualTrls(root, allows, stdout, stderr)
-	})
-	runOne("git-network", checkGitNetwork)
-	runOne("err-swallow", checkErrSwallow)
-	known := check == "all" ||
-		check == "source-manifest" ||
-		check == "test-executables" ||
-		check == "git-hermetic" ||
-		check == "gochecknoglobals-probe" ||
-		check == "golangci-in-tests" ||
-		check == "object-id" ||
-		check == "residual-trls" ||
-		check == "git-network" ||
-		check == "err-swallow"
 	if !known {
 		fmt.Fprintf(stderr, "FAIL: unknown check %s\n", check)
 		return 2
@@ -89,4 +64,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func checkNames() string {
+	gs := guardList(nil)
+	names := make([]string, 0, len(gs)+1)
+	for _, g := range gs {
+		names = append(names, g.name)
+	}
+	names = append(names, "all")
+	return strings.Join(names, "|")
 }

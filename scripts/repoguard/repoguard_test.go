@@ -612,11 +612,8 @@ func TestGochecknoglobalsProbe_missingEnableFails(t *testing.T) {
 func TestRealRepoPassesGuards(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
-	checks := []string{
-		"source-manifest", "test-executables", "git-hermetic", "gochecknoglobals-probe",
-		"golangci-in-tests", "object-id", "residual-trls", "git-network", "err-swallow",
-	}
-	for _, check := range checks {
+	for _, g := range guardList(nil) {
+		check := g.name
 		out, errOut, code := runCheck(t, check, root)
 		if code != 0 {
 			t.Fatalf("%s failed on real repo:\n%s\n%s", check, out, errOut)

@@ -40,6 +40,33 @@ _LEGACY_UNPINNED_GIT_LINE_RE = re.compile(
 )
 
 
+class FailClosedContract(unittest.TestCase):
+    """Guards fail closed: a fence line skill_lint cannot classify is a failure."""
+
+    def _lint(self, body):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "SKILL.md"
+            path.write_text(body)
+            return lint_skill_file(str(path), {"note", "doctor"}, {"note": {"--msg"}, "doctor": set()})
+
+    def test_untokenizable_arm_line_and_heredoc_fail(self):
+        cases = {
+            "untokenizable arm line": "```bash\narm note TASK-01 --msg 'oops\n```\n",
+            "heredoc does not hide an untokenizable arm line": (
+                "```bash\n"
+                "cat <<EOF\n"
+                "The arm command's output is shown below.\n"
+                "EOF\n"
+                "arm note TASK-01 --msg 'oops\n"
+                "```\n"
+            ),
+        }
+        for name, body in cases.items():
+            with self.subTest(name=name):
+                errors = self._lint(body)
+                self.assertTrue(errors, f"guard 'skill-lint' allowed unclassifiable input {name!r}; guards must fail closed")
+
+
 class TestFindLintFiles(unittest.TestCase):
     def test_includes_canonical_docs_but_excludes_archived_docs(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
