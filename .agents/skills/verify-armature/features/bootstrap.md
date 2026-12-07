@@ -23,7 +23,7 @@ Human mode prints `Bootstrap complete.` Agent/json prints the `repo_setup` + `ha
 
 ## Driving it with arm-verify.sh
 
-Preconditions: `scripts/arm-verify.sh launch` (and `doctor`) succeeded. Target is an unbootstrapped git repo on `main` with a clean tree. `ARM_LOG_SLOT` unset.
+Preconditions: `.agents/skills/verify-armature/scripts/arm-verify.sh launch` (and `doctor`) succeeded. Target is an unbootstrapped git repo on `main` with a clean tree. `ARM_LOG_SLOT` unset.
 
 ```bash
 .agents/skills/verify-armature/scripts/arm-verify.sh drive bootstrap
