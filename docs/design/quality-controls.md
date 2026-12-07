@@ -73,6 +73,8 @@ Gremlins is given a zero-context, rename-aware diff with package-relative paths.
 Whole-repo mutation is `make mutate-full`. It is a manual baseline. CI and `make check` do not call it.
 
 <!-- mutation-gate-numbers
+strict_roots: internal
+advisory_roots: cmd
 cmd_cap_sec: 600
 cmd_kill_grace_sec: 5
 internal_budget_sec: 900
@@ -97,7 +99,7 @@ job_timeout_minutes:
   .github/workflows/pr-coverage-quotes-on-edit.yml pr-coverage-quotes-on-edit: 15
 -->
 
-The block above is the only place that states the cmd cap, the kill grace, the internal budget, the gremlins thresholds, and each job's `timeout-minutes`. Other docs point here. Size those timeouts from observed runtimes with headroom: mutate on small PRs was 18–26s and the mutate job must also outlast the internal budget plus the cmd cap; check-git-2-34 was about 15 minutes; check-static about 11 minutes; test-os on macos about 8.5 minutes; every other previously untimed job was under 4 minutes. The internal budget is strictly less than the mutate job timeout. `.gremlins.yaml` repeats the two thresholds so the tool loads them; `scripts/mutate-changed.sh` repeats the cap, grace, and budget as defaults; the workflow files repeat `timeout-minutes`. `scripts/check_mutation_docs.py` fails if any of those disagree with this block.
+The block above is the only place that states the scored roots (strict and advisory), the cmd cap, the kill grace, the internal budget, the gremlins thresholds, and each job's `timeout-minutes`. Other docs point here. Size those timeouts from observed runtimes with headroom: mutate on small PRs was 18–26s and the mutate job must also outlast the internal budget plus the cmd cap; check-git-2-34 was about 15 minutes; check-static about 11 minutes; test-os on macos about 8.5 minutes; every other previously untimed job was under 4 minutes. The internal budget is strictly less than the mutate job timeout. `.gremlins.yaml` repeats the two thresholds so the tool loads them; `scripts/mutate-changed.sh` repeats the cap, grace, and budget as defaults and the roots in its diff pathspec and advisory case; the workflow files repeat `timeout-minutes`. `scripts/check_mutation_docs.py` fails if any of those disagree with this block.
 
 A bad `go test` invocation (the old `-cpu 1` single-argv bug, or `package main` tested as the module path) cannot count as a kill: if the baseline `go test` for a changed package fails, or every mutant dies with the same invocation error, the target fails before it reports efficacy. `cmd/armature` TestMain rebuilds `arm` from the module root it walks up to. Under gremlins that root is the mutated copy. The go shim copies that build to `bin/arm` in the same copy, and the gate does not set `ARM_BIN`, so tests that shell out through PATH or `bin/arm` both see the mutant. A prebuilt binary from the unmutated checkout is not consulted.
 

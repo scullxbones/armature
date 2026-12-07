@@ -4,8 +4,12 @@
 The integers are stated in the mutation-gate-numbers block of
 docs/design/quality-controls.md. This script checks that block against
 .gremlins.yaml, the mutate-changed.sh defaults, and timeout-minutes on
-every job in .github/workflows. Agent-facing docs must not restate the
-cmd cap or the retired whole-repo percent bar.
+every job in .github/workflows. The block also names the gate's scope:
+strict_roots and advisory_roots must match the mutate-changed.sh diff
+pathspec and its advisory case. Agent-facing docs must not restate the cmd
+cap or the retired whole-repo percent bar, and neither they nor the mutation
+scripts may describe a retired scope (#558 scored every mutant in a changed
+file; #562 scores added lines only).
 """
 
 from __future__ import annotations
@@ -28,6 +32,25 @@ AGENT_DOCS = (
 )
 
 RETIRED_BAR = ("92% mcover", "99% efficacy", "92% mutant-coverage")
+
+# Scope statements #562 retired. The gate scores added lines, through a
+# zero-context --diff, not every mutant of a changed file.
+RETIRED_SCOPE = (
+    re.compile(r"(?i)--diff`?\s+is\s+not\s+(used|the\s+scope)"),
+    re.compile(r"(?i)every\s+mutant\s+in\s+a\s+changed\s+file"),
+    re.compile(r"(?i)\bmutates\s+changed\s+files\b"),
+)
+
+# Files that describe the gate in comments or docstrings. They may restate
+# the defaults they set, so only the retired bar and scope are checked here.
+MUTATION_SCRIPTS = (
+    ".gremlins.yaml",
+    "scripts/mutate-changed.sh",
+    "scripts/mutate-tree.sh",
+    "scripts/mutate_git_diff.sh",
+    "scripts/mutate_go_guard.sh",
+    "scripts/mutate_guard.py",
+)
 
 
 def parse_block(text: str) -> dict[str, object]:
@@ -55,8 +78,9 @@ def parse_block(text: str) -> dict[str, object]:
                 jobs[(file_name, job)] = int(minutes.strip())
                 continue
         key, _, rest = line.strip().partition(":")
-        if rest.strip():
-            values[key] = int(rest.strip())
+        value = rest.strip()
+        if value:
+            values[key] = int(value) if value.isdigit() else value
     values["jobs"] = jobs
     return values
 
@@ -120,6 +144,37 @@ def _workflow_jobs(text: str) -> dict[str, int | str | None]:
     return jobs
 
 
+def _scope_problems(block: dict[str, object], script: str) -> list[str]:
+    strict = str(block.get("strict_roots", "")).split()
+    advisory = str(block.get("advisory_roots", "")).split()
+    if not strict or not advisory:
+        return ["FAIL: block must name strict_roots and advisory_roots"]
+    problems: list[str] = []
+    pathspec = re.search(r"(?m)^git diff -U0 [^\n]*?--merge-base \"\$base\" -- ([^>\n]+?)\s*>", script)
+    if not pathspec:
+        problems.append("FAIL: mutate-changed.sh diff pathspec not found")
+    elif sorted(pathspec.group(1).split()) != sorted(strict + advisory):
+        problems.append(
+            f"FAIL: mutate-changed.sh scores {pathspec.group(1).split()} != block roots {strict + advisory}"
+        )
+    case = re.search(r"(?m)^\s*([^\n)]+)\) advisory=1 ;;", script)
+    want = sorted(p for root in advisory for p in (root, root + "/*"))
+    if not case:
+        problems.append("FAIL: mutate-changed.sh advisory case not found")
+    elif sorted(p.strip() for p in case.group(1).split("|")) != want:
+        problems.append(f"FAIL: mutate-changed.sh advisory case {case.group(1).strip()!r} != advisory_roots {advisory}")
+    return problems
+
+
+def _retired_scope(rel: str, text: str) -> list[str]:
+    return [
+        f"FAIL: {rel} describes retired scope {m.group(0)!r}; the gate scores added lines only"
+        for pattern in RETIRED_SCOPE
+        for m in [pattern.search(text)]
+        if m
+    ]
+
+
 def disagreements(root: Path) -> list[str]:
     problems: list[str] = []
     doc_path = root / "docs/design/quality-controls.md"
@@ -129,6 +184,7 @@ def disagreements(root: Path) -> list[str]:
         return [f"FAIL: {exc}"]
 
     script = (root / "scripts/mutate-changed.sh").read_text(encoding="utf-8")
+    problems.extend(_scope_problems(block, script))
     try:
         cap = _shell_default(script, "cmd_cap")
         grace = _shell_default(script, "kill_grace")
@@ -214,11 +270,22 @@ def disagreements(root: Path) -> list[str]:
         for phrase in RETIRED_BAR:
             if phrase in visible:
                 problems.append(f"FAIL: {rel} states retired bar {phrase!r}")
+        problems.extend(_retired_scope(rel, visible))
         if re.search(rf"\b{re.escape(cap_token)}\b", visible):
             problems.append(f"FAIL: {rel} restates cmd cap {cap_token}")
         budget_token = str(block["internal_budget_sec"])
         if re.search(rf"\b{re.escape(budget_token)}\b", visible):
             problems.append(f"FAIL: {rel} restates internal budget {budget_token}")
+    for rel in MUTATION_SCRIPTS:
+        path = root / rel
+        if not path.is_file():
+            problems.append(f"FAIL: missing mutation script {rel}")
+            continue
+        text = path.read_text(encoding="utf-8")
+        for phrase in RETIRED_BAR:
+            if phrase in text:
+                problems.append(f"FAIL: {rel} states retired bar {phrase!r}")
+        problems.extend(_retired_scope(rel, text))
     return problems
 
 
