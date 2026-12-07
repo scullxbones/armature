@@ -138,7 +138,10 @@ func boolClass(commits bool) commitClass {
 }
 
 // splitShellCommands splits on ;, &&, ||, |, and newlines outside quotes.
-// complete is false when a quote is still open at the end.
+// A backslash outside quotes or inside double quotes escapes the next byte
+// (both are kept; the escaped byte is not a quote or a separator). Single
+// quotes have no escapes. complete is false when a quote is still open or a
+// trailing backslash has no byte to escape.
 func splitShellCommands(s string) (parts []string, complete bool) {
 	var b strings.Builder
 	var quote byte
@@ -148,13 +151,51 @@ func splitShellCommands(s string) (parts []string, complete bool) {
 		}
 		b.Reset()
 	}
+	writeEscaped := func(i int) (int, bool) {
+		if i+1 >= len(s) {
+			b.WriteByte('\\')
+			flush()
+			return i, false
+		}
+		if s[i+1] == '\n' {
+			// Line continuation: the shell drops both bytes.
+			b.WriteByte(' ')
+			return i + 1, true
+		}
+		b.WriteByte('\\')
+		b.WriteByte(s[i+1])
+		return i + 1, true
+	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if quote != 0 {
+		if quote == '\'' {
 			b.WriteByte(c)
-			if c == quote && (quote == '\'' || i == 0 || s[i-1] != '\\') {
+			if c == '\'' {
 				quote = 0
 			}
+			continue
+		}
+		if quote == '"' {
+			if c == '\\' {
+				next, ok := writeEscaped(i)
+				if !ok {
+					return parts, false
+				}
+				i = next
+				continue
+			}
+			b.WriteByte(c)
+			if c == '"' {
+				quote = 0
+			}
+			continue
+		}
+		if c == '\\' {
+			next, ok := writeEscaped(i)
+			if !ok {
+				return parts, false
+			}
+			i = next
 			continue
 		}
 		if c == '\'' || c == '"' {

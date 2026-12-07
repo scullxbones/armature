@@ -91,6 +91,54 @@ func TestEvaluatorBlocksGitCommitWithGlobalOptions(t *testing.T) {
 	}
 }
 
+func TestEvaluatorAllowsEscapedQuotes(t *testing.T) {
+	t.Parallel()
+	evaluator := newEvaluator(evaluatorConfig{
+		policy: harnesspolicy.IssuePolicy{Scope: []string{"internal/orchestrate/"}},
+	})
+	for _, cmd := range []string{
+		`echo \"hello\"`,
+		`echo "a\\"`,
+		`echo "say \"hi\""`,
+		`printf 'it'\''s'`,
+	} {
+		t.Run(cmd, func(t *testing.T) {
+			t.Parallel()
+			decision, err := evaluator.Evaluate(context.Background(), Event{
+				Kind:    EventPreToolUse,
+				Tool:    "Bash",
+				Command: cmd,
+			})
+			require.NoError(t, err)
+			require.Equal(t, decisionAllow, decision.Action, "should allow: %s", cmd)
+		})
+	}
+}
+
+func TestEvaluatorBlocksCommitAfterEscapedQuote(t *testing.T) {
+	t.Parallel()
+	evaluator := newEvaluator(evaluatorConfig{
+		policy: harnesspolicy.IssuePolicy{Scope: []string{"internal/orchestrate/"}},
+	})
+	for _, cmd := range []string{
+		`echo \"x\"; git commit -m m`,
+		`sh -c "echo \"ok\"; git commit -m m"`,
+		"echo 'unterminated",
+		"git \\\ncommit -m m",
+	} {
+		t.Run(cmd, func(t *testing.T) {
+			t.Parallel()
+			decision, err := evaluator.Evaluate(context.Background(), Event{
+				Kind:    EventPreToolUse,
+				Tool:    "Bash",
+				Command: cmd,
+			})
+			require.NoError(t, err)
+			require.Equal(t, decisionBlock, decision.Action, "should block: %s", cmd)
+		})
+	}
+}
+
 func TestEvaluatorAllowsShellThatDoesNotCommit(t *testing.T) {
 	t.Parallel()
 	evaluator := newEvaluator(evaluatorConfig{
