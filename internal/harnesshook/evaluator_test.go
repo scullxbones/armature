@@ -106,6 +106,8 @@ func TestSplitShellCommands(t *testing.T) {
 		{name: "line continuation joins", in: "git \\\ncommit -m m", parts: []string{"git  commit -m m"}, complete: true},
 		{name: "trailing backslash is incomplete", in: `echo \`, parts: []string{`echo \`}, complete: false},
 		{name: "unterminated quote is incomplete", in: "echo 'unterminated", parts: []string{"echo 'unterminated"}, complete: false},
+		{name: "and-and splits", in: "echo a && echo b", parts: []string{"echo a", "echo b"}, complete: true},
+		{name: "or-or splits", in: "echo a || echo b", parts: []string{"echo a", "echo b"}, complete: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -129,6 +131,8 @@ func TestEvaluatorAllowsEscapedQuotes(t *testing.T) {
 		`printf 'it'\''s'`,
 		`echo a\;b`,
 		`echo a\; git commit -m m`,
+		`echo ok && echo done`,
+		`echo ok || echo done`,
 	} {
 		t.Run(cmd, func(t *testing.T) {
 			t.Parallel()
@@ -154,6 +158,9 @@ func TestEvaluatorBlocksCommitAfterEscapedQuote(t *testing.T) {
 		"echo 'unterminated",
 		"git \\\ncommit -m m",
 		`echo \`,
+		`echo ok && git commit -m m`,
+		`echo ok || git commit -m m`,
+		`echo ok &git commit -m m`,
 	} {
 		t.Run(cmd, func(t *testing.T) {
 			t.Parallel()

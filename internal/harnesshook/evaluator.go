@@ -201,9 +201,6 @@ func splitShellCommands(s string) (parts []string, complete bool) {
 			continue
 		}
 		if c == '\n' || c == ';' || c == '|' || c == '&' {
-			if (c == '&' || c == '|') && rest != "" && rest[0] == c {
-				rest = rest[1:]
-			}
 			flush()
 			continue
 		}
