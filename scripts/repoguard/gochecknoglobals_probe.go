@@ -41,8 +41,9 @@ func checkGochecknoglobalsProbe(root string, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	if _, err := exec.LookPath(golangciBinary); err != nil {
-		fmt.Fprintf(stderr, "FAIL: %s not found on PATH (install via make install-check-tools)\n", golangciBinary)
+	lintPath, err := exec.LookPath(golangciBinary)
+	if err != nil {
+		fmt.Fprintf(stderr, "FAIL: %s not found on PATH: %v (install via make install-check-tools)\n", golangciBinary, err)
 		return err
 	}
 
@@ -76,7 +77,7 @@ func checkGochecknoglobalsProbe(root string, stdout, stderr io.Writer) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, golangciBinary, "run",
+	cmd := exec.CommandContext(ctx, lintPath, "run",
 		"--enable-only="+gocheckLinter,
 		"--max-issues-per-linter=0",
 		"--max-same-issues=0",
@@ -90,8 +91,8 @@ func checkGochecknoglobalsProbe(root string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("%s probe did not fail", gocheckLinter)
 	}
 	if !strings.Contains(joined, gocheckLinter) || !strings.Contains(joined, probeHookVar) {
-		fmt.Fprintf(stderr, "FAIL: expected %s hit for %s; out=\n%s\n", gocheckLinter, probeHookVar, joined)
-		return fmt.Errorf("%s probe missing findings", gocheckLinter)
+		fmt.Fprintf(stderr, "FAIL: expected %s hit for %s; err=%v out=\n%s\n", gocheckLinter, probeHookVar, err, joined)
+		return fmt.Errorf("%s probe missing findings: %w", gocheckLinter, err)
 	}
 	fmt.Fprintf(stdout, "OK: %s rejects reintroduced mutable %s\n", gocheckLinter, probeHookVar)
 	return nil
