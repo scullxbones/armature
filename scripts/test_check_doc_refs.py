@@ -82,9 +82,11 @@ class DocRefs(unittest.TestCase):
         self.assertEqual(found, [])
 
     def test_stale_tool_quote_fails(self):
-        found = run({"scripts/hint.sh": "echo go install example/gremlins@v0.5.1\n"})
+        # Split so this file does not quote a stale pin itself.
+        stale = "gremlins@" + "v0.5.1"
+        found = run({"scripts/hint.sh": f"echo go install example/{stale}\n"})
         self.assertEqual(len(found), 1)
-        self.assertIn("quotes gremlins 0.5.1; the Makefile pins GREMLINS_VERSION at 0.6.0", found[0])
+        self.assertIn("quotes gremlins " + "0.5.1; the Makefile pins GREMLINS_VERSION at 0.6.0", found[0])
 
     def test_tool_quote_forms_match_pin(self):
         body = "golangci-lint v2.14.0\ngolangci-lint-2.14.0-linux-amd64.tar.gz\nGremlins v0.6.0\nsyft_1.55.0\n"
