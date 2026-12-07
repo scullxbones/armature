@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -34,9 +36,9 @@ func checkGochecknoglobalsProbe(root string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stderr, "FAIL: read .golangci.yml: %v\n", err)
 		return err
 	}
-	if !strings.Contains(string(cfg), "- "+gocheckLinter) {
-		fmt.Fprintf(stderr, "FAIL: .golangci.yml must enable %s\n", gocheckLinter)
-		return fmt.Errorf("%s not enabled", gocheckLinter)
+	if err := golangciLinterEnabled(cfg, gocheckLinter); err != nil {
+		fmt.Fprintf(stderr, "FAIL: %v\n", err)
+		return err
 	}
 
 	if _, err := exec.LookPath(golangciBinary); err != nil {
@@ -93,4 +95,27 @@ func checkGochecknoglobalsProbe(root string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "OK: %s rejects reintroduced mutable %s\n", gocheckLinter, probeHookVar)
 	return nil
+}
+
+// golangciLinterEnabled reports whether name is on the parsed linters.enable
+// list. A mention in a comment or under settings does not count.
+func golangciLinterEnabled(cfg []byte, name string) error {
+	var root map[string]any
+	if err := yaml.Unmarshal(cfg, &root); err != nil {
+		return fmt.Errorf("parse .golangci.yml: %w", err)
+	}
+	linters, ok := root["linters"].(map[string]any)
+	if !ok {
+		return fmt.Errorf(".golangci.yml linters block missing; %s is not enabled", name)
+	}
+	list, ok := linters["enable"].([]any)
+	if !ok {
+		return fmt.Errorf(".golangci.yml linters.enable missing; %s is not enabled", name)
+	}
+	for _, item := range list {
+		if item == name {
+			return nil
+		}
+	}
+	return fmt.Errorf(".golangci.yml must enable %s", name)
 }

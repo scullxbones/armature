@@ -1030,10 +1030,9 @@ func (d *discardWalk) noteErrorCall(call *ast.CallExpr) bool {
 		return true
 	}
 	known, yes := callResultIsError(call, d.facts)
-	if !known {
-		return false
-	}
-	if !yes {
+	// Unknown is not "not an error". A discard-shaped body that blanks a call
+	// whose result type could not be classified is a violation.
+	if known && !yes {
 		return false
 	}
 	d.wrapper = true
