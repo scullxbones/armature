@@ -9,6 +9,13 @@ set -eu
 
 script_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 
+# Scenarios set their own mutation env. CI push exports
+# ARMATURE_MUTATE_BASE=<pre-push sha>, which no scratch repo here contains,
+# and `git rev-parse --verify` accepts a full sha that is absent.
+unset ARMATURE_MUTATE_BASE GITHUB_BASE_REF ARMATURE_MUTATE_SKIP_WITHOUT_BASE \
+	ARMATURE_MUTATE_CMD_CAP_SEC ARMATURE_MUTATE_KILL_GRACE_SEC \
+	ARMATURE_MUTATE_INTERNAL_BUDGET_SEC ARMATURE_MUTATE_CONFIG
+
 # Stock macOS has no timeout(1); Homebrew coreutils installs gtimeout.
 if command -v timeout >/dev/null 2>&1; then
 	timeout_bin=timeout
