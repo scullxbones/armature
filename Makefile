@@ -339,8 +339,10 @@ mutate-full:
 test-mutate-guard:
 	@$(PYTHON) -m unittest scripts/test_mutate_guard.py
 
+# The absent sha makes every run, PR CI included, prove the self-test ignores
+# the caller's mutation base, as on a main push.
 test-mutate-scope:
-	@scripts/test_mutate_scope.sh
+	@ARMATURE_MUTATE_BASE=ffffffffffffffffffffffffffffffffffffffff scripts/test_mutate_scope.sh
 
 test-mutation-docs:
 	@$(PYTHON) -m unittest scripts/test_check_mutation_docs.py
