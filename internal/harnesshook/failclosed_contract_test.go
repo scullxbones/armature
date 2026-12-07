@@ -17,8 +17,6 @@ func TestFailClosedContract(t *testing.T) {
 		policy: harnesspolicy.IssuePolicy{Scope: []string{"internal/orchestrate/"}},
 	})
 	// Five sh -c wrappers put the inner echo at depth 5, past the limit of 3.
-	// Quoting matches the checker: one single-quote layer per wrap, which
-	// strings.Fields rejoins before trimMatchingQuotes strips it.
 	depth := nestShC("echo ok", 5)
 	cases := []struct {
 		name, command, message string
@@ -56,13 +54,12 @@ func TestFailClosedContract(t *testing.T) {
 	}
 }
 
-// nestShC wraps inner in `sh -c '...'` times times. Each layer is one matching
-// single-quote pair. The checker splits on whitespace and strips one pair, so
-// an inner quote is preserved as text rather than shell-escaped with '\”.
+// nestShC wraps inner in `sh -c '...'` times times, quoting each layer the
+// way a shell does: an inner single quote becomes '\”.
 func nestShC(inner string, times int) string {
 	s := inner
 	for i := 0; i < times; i++ {
-		s = "sh -c '" + s + "'"
+		s = "sh -c '" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 	}
 	return s
 }
