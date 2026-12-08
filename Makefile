@@ -1,4 +1,4 @@
-.PHONY: test test-ci test-skill-transcript test-e2eharness coverage coverage-check test-coverage-check test-pr-coverage-quote-check test-select-coverage-check-artifact-id test-wait-coverage-check-artifact test-quote-verdict-gates-check-core lint adr-principles clean mutate check check-job check-git-floor print-check-jobs print-govulncheck-version print-tool-versions install-golangci-lint-release install-gremlins-release install-rg-release install-syft-release test-install-verified-release test-install-windows-make test-fetch-alpine-git-apks install-check-tools test-check-jobs check-fast test-check-fast help skill dist-skills install build validate-skills validate-doc-examples validate-graph deploy-skills trace-report skill-lint census-drift-check test-census-drift-check git-test-hermetic-check test-git-test-hermetic-check git-test-exec-check test-git-test-exec-check embed-examples crosscompile context-report test-summarize-test-json test-mutate-guard test-mutate-scope test-mutation-docs mutation-docs-check mutate-full commit-subjects-check mock-ban-check test-mock-ban source-manifest-decode-check test-source-manifest-decode surface-budget-check surface-budget-ratchet test-surface-budget-check container-run doc-refs-check test-doc-refs
+.PHONY: test test-ci test-skill-transcript test-e2eharness coverage coverage-check test-coverage-check test-pr-coverage-quote-check test-select-coverage-check-artifact-id test-wait-coverage-check-artifact test-quote-verdict-gates-check-core lint adr-principles clean mutate check check-job check-git-floor print-check-jobs print-govulncheck-version print-tool-versions install-golangci-lint-release install-gremlins-release install-rg-release install-syft-release test-install-verified-release test-install-windows-make test-fetch-alpine-git-apks install-check-tools test-check-jobs check-fast test-check-fast help skill dist-skills install build validate-skills validate-doc-examples validate-graph deploy-skills trace-report skill-lint census-drift-check test-census-drift-check git-test-hermetic-check test-git-test-hermetic-check git-test-exec-check test-git-test-exec-check embed-examples crosscompile context-report test-summarize-test-json test-mutate-guard test-mutate-scope test-mutation-docs mutation-docs-check mutate-full commit-subjects-check mock-ban-check test-mock-ban source-manifest-decode-check test-source-manifest-decode surface-budget-check surface-budget-ratchet test-surface-budget-check container-run doc-refs-check test-doc-refs tracked-logs-check test-tracked-logs
 
 GO ?= go
 PYTHON ?= python3
@@ -44,6 +44,8 @@ help:
 	@echo "  make mutation-docs-check - Fail if mutation-gate docs disagree with the gate config"
 	@echo "  make doc-refs-check      - Fail if a doc link, agent-doc path, or quoted pin disagrees with the repo"
 	@echo "  make test-doc-refs       - Test check_doc_refs.py against drift fixtures"
+	@echo "  make tracked-logs-check  - Fail if a *.log run log is tracked on this branch"
+	@echo "  make test-tracked-logs   - Test check-tracked-logs.sh against fixtures"
 	@echo "  make mutate-full         - Manual whole-repo mutation baseline (not part of make check or CI)"
 	@echo "  make embed-examples      - Check that embedded skill examples match current CLI output (fails if drift detected)"
 	@echo "  make validate-skills     - Validate embedded and .agents/skills plus canonical CLI documentation"
@@ -85,7 +87,7 @@ DEST ?=
 
 CHECK_JOBS := check-static check-core mutate
 
-CHECK_JOB_check-static := test-check-jobs test-install-verified-release test-install-windows-make test-fetch-alpine-git-apks lint crosscompile test-census-drift-check test-coverage-check test-pr-coverage-quote-check test-select-coverage-check-artifact-id test-wait-coverage-check-artifact test-quote-verdict-gates-check-core test-git-test-hermetic-check test-git-test-exec-check test-summarize-test-json test-mutate-guard test-mutation-docs mutation-docs-check test-doc-refs doc-refs-check test-mock-ban test-source-manifest-decode test-surface-budget-check
+CHECK_JOB_check-static := test-check-jobs test-install-verified-release test-install-windows-make test-fetch-alpine-git-apks lint crosscompile test-census-drift-check test-coverage-check test-pr-coverage-quote-check test-select-coverage-check-artifact-id test-wait-coverage-check-artifact test-quote-verdict-gates-check-core test-git-test-hermetic-check test-git-test-exec-check test-summarize-test-json test-mutate-guard test-mutation-docs mutation-docs-check test-doc-refs doc-refs-check test-mock-ban test-source-manifest-decode test-surface-budget-check test-tracked-logs
 CHECK_TOOLS_check-static := golangci-lint
 
 CHECK_JOB_check-core := coverage-check validate-skills validate-doc-examples census-drift-check git-test-hermetic-check git-test-exec-check surface-budget-check
@@ -325,6 +327,7 @@ lint: adr-principles
 	@$(GO) run ./scripts/repoguard -check residual-trls .
 	@$(GO) run ./scripts/repoguard -check git-network .
 	@$(GO) run ./scripts/repoguard -check err-swallow .
+	@scripts/check-tracked-logs.sh .
 
 adr-principles:
 	@$(PYTHON) scripts/check_adr_principles.py docs/adr
@@ -355,6 +358,12 @@ test-doc-refs:
 
 doc-refs-check:
 	@$(PYTHON) scripts/check_doc_refs.py
+
+tracked-logs-check:
+	@scripts/check-tracked-logs.sh .
+
+test-tracked-logs:
+	@scripts/test_tracked_logs.sh .
 
 embed-examples: build
 	@$(PYTHON) -m unittest scripts/test_embed_examples.py
