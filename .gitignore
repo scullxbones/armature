@@ -59,3 +59,8 @@ gha-creds-*.json
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Run logs: gate output (prfix-gate.log) and ops worker logs (ops/<worker-id>.log).
+# Ops logs belong on the _armature branch. scripts/check-tracked-logs.sh (make
+# lint) fails if one is tracked anyway, for example after git add -f.
+*.log
