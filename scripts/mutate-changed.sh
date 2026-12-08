@@ -34,7 +34,9 @@ else
 fi
 
 cd "$code_root"
-if ! git rev-parse --verify --quiet "$base" >/dev/null; then
+# Plain --verify exits 0 for a full 40-hex sha that is not in the repo;
+# ^{commit} requires the object to exist and to be a commit.
+if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
 	# check-git-floor runs on a checkout that does not fetch origin/main.
 	# The mutate CI job fetches its base and must not set this.
 	if [ "${ARMATURE_MUTATE_SKIP_WITHOUT_BASE:-}" = "1" ]; then

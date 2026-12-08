@@ -204,6 +204,45 @@ grep -q "mutation base origin/main is not in this repo" "$skip_repo/out"
 rm -rf "$skip_repo"
 echo "OK: missing mutation base fails closed unless check-git-floor skips it"
 
+# An ARMATURE_MUTATE_BASE that names a commit this repo does not have (a full
+# sha, a short sha, or a ref) is a missing base too, not a later
+# `fatal: bad object` from git diff.
+absent_repo=$(mktemp -d)
+git -C "$absent_repo" init -q
+git -C "$absent_repo" config user.email scope@example.com
+git -C "$absent_repo" config user.name scope
+git -C "$absent_repo" commit -q --allow-empty -m init
+for absent_base in ffffffffffffffffffffffffffffffffffffffff ffffffff nosuchref; do
+	if ARMATURE_MUTATE_BASE="$absent_base" ARMATURE_MUTATE_SKIP_WITHOUT_BASE=1 "$script_root/scripts/mutate-changed.sh" "$absent_repo" >"$absent_repo/out" 2>&1; then
+		grep -q "base ${absent_base} is absent; skipping" "$absent_repo/out" || {
+			echo "FAIL: absent base ${absent_base} should skip when ARMATURE_MUTATE_SKIP_WITHOUT_BASE=1" >&2
+			cat "$absent_repo/out" >&2
+			exit 1
+		}
+	else
+		echo "FAIL: absent base ${absent_base} should skip when ARMATURE_MUTATE_SKIP_WITHOUT_BASE=1" >&2
+		cat "$absent_repo/out" >&2
+		exit 1
+	fi
+	if ARMATURE_MUTATE_BASE="$absent_base" "$script_root/scripts/mutate-changed.sh" "$absent_repo" >"$absent_repo/out" 2>&1; then
+		echo "FAIL: absent base ${absent_base} must fail when the skip flag is unset" >&2
+		cat "$absent_repo/out" >&2
+		exit 1
+	fi
+	if ! grep -q "mutation base ${absent_base} is not in this repo" "$absent_repo/out"; then
+		echo "FAIL: absent base ${absent_base} did not take the missing-base error path" >&2
+		cat "$absent_repo/out" >&2
+		exit 1
+	fi
+	if grep -q "fatal: bad object" "$absent_repo/out"; then
+		echo "FAIL: absent base ${absent_base} reached git diff (fatal: bad object)" >&2
+		cat "$absent_repo/out" >&2
+		exit 1
+	fi
+done
+rm -rf "$absent_repo"
+echo "OK: absent full sha, short sha, and ref bases take the missing-base path"
+
 # A mutant on an untouched line of a changed file is not executed.
 # The two edited lines are.
 exec_repo=$(mktemp -d)
