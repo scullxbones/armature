@@ -10,10 +10,10 @@ import (
 type Platform string
 
 const (
-	PlatformClaude      Platform = "claude"
-	PlatformCodex       Platform = "codex"
-	PlatformAntigravity Platform = "antigravity"
-	PlatformDevin       Platform = "devin"
+	platformClaude      Platform = "claude"
+	platformCodex       Platform = "codex"
+	platformAntigravity Platform = "antigravity"
+	platformDevin       Platform = "devin"
 )
 
 // ActionKind is the per-cell plan decision.
@@ -32,27 +32,27 @@ type platformRow struct {
 	HarnessHookConfig ActionKind
 }
 
-// Target is a bootstrap deploy destination: local checkout or global home.
-type Target string
+// deployTarget is a bootstrap deploy destination: local checkout or global home.
+type deployTarget string
 
 const (
-	TargetLocal  Target = "local"
-	TargetGlobal Target = "global"
+	targetLocal  deployTarget = "local"
+	targetGlobal deployTarget = "global"
 )
 
-func parseTarget(s string) (Target, error) {
+func parseTarget(s string) (deployTarget, error) {
 	if s == "" {
-		return TargetLocal, nil
+		return targetLocal, nil
 	}
-	t := Target(s)
+	t := deployTarget(s)
 	if !slices.Contains(allKnownTargets(), t) {
-		return "", fmt.Errorf("unknown target %q: allowed values are %q, %q", s, TargetLocal, TargetGlobal)
+		return "", fmt.Errorf("unknown target %q: allowed values are %q, %q", s, targetLocal, targetGlobal)
 	}
 	return t, nil
 }
 
-func allKnownTargets() []Target {
-	return []Target{TargetLocal, TargetGlobal}
+func allKnownTargets() []deployTarget {
+	return []deployTarget{targetLocal, targetGlobal}
 }
 
 // ArtifactKind is a harness artifact cell in a plan row.
@@ -76,7 +76,7 @@ const (
 
 // Plan is the full declarative harness setup plan.
 type Plan struct {
-	Target Target
+	Target deployTarget
 	Rows   []platformRow
 }
 
@@ -90,15 +90,15 @@ type HarnessArtifactResult struct {
 	Error    string         `json:"error,omitempty"`
 }
 
-// PlanRequest holds the inputs to BuildPlan.
-type PlanRequest struct {
-	Platforms []Platform // empty = DefaultPlatforms()
-	Target    Target
+// planRequest holds the inputs to buildPlan.
+type planRequest struct {
+	Platforms []Platform // empty = defaultPlatforms()
+	Target    deployTarget
 	WithHooks bool
 }
 
-// ParsePlatform maps a CLI platform flag onto the known set.
-func ParsePlatform(s string) (Platform, error) {
+// parsePlatform maps a CLI platform flag onto the known set.
+func parsePlatform(s string) (Platform, error) {
 	p := Platform(s)
 	if !slices.Contains(allKnownPlatforms(), p) {
 		return "", fmt.Errorf("unknown platform: %s", s)
@@ -108,7 +108,7 @@ func ParsePlatform(s string) (Platform, error) {
 
 func allKnownPlatforms() []Platform {
 	return []Platform{
-		PlatformClaude, PlatformCodex, PlatformAntigravity, PlatformDevin,
+		platformClaude, platformCodex, platformAntigravity, platformDevin,
 	}
 }
 
@@ -118,8 +118,8 @@ type platformArtifacts struct {
 
 func verifiedArtifacts() map[Platform]platformArtifacts {
 	return map[Platform]platformArtifacts{
-		PlatformClaude: {skills: true, pluginMetadata: true, harnessHookConfig: true},
-		PlatformCodex:  {harnessHookConfig: true},
+		platformClaude: {skills: true, pluginMetadata: true, harnessHookConfig: true},
+		platformCodex:  {harnessHookConfig: true},
 	}
 }
 
@@ -130,9 +130,9 @@ func installOrUnsupported(verified bool) ActionKind {
 	return ActionUnsupported
 }
 
-// DefaultPlatforms returns the verified default platform set.
+// defaultPlatforms returns the verified default platform set.
 // A platform is included if it has verified skills or plugin_metadata support.
-func DefaultPlatforms() []Platform {
+func defaultPlatforms() []Platform {
 	var result []Platform
 	for _, p := range allKnownPlatforms() {
 		a := verifiedArtifacts()[p]
@@ -143,10 +143,10 @@ func DefaultPlatforms() []Platform {
 	return result
 }
 
-// BuildPlan validates the request and generates a declarative harness setup plan.
-// Unknown platforms are rejected. An empty Platforms slice defaults to DefaultPlatforms();
+// buildPlan validates the request and generates a declarative harness setup plan.
+// Unknown platforms are rejected. An empty Platforms slice defaults to defaultPlatforms();
 // an empty Target defaults to local. Unknown Target values are rejected.
-func BuildPlan(req PlanRequest) (Plan, error) {
+func buildPlan(req planRequest) (Plan, error) {
 	target, err := parseTarget(string(req.Target))
 	if err != nil {
 		return Plan{}, err
@@ -154,11 +154,11 @@ func BuildPlan(req PlanRequest) (Plan, error) {
 
 	platforms := req.Platforms
 	if len(platforms) == 0 {
-		platforms = DefaultPlatforms()
+		platforms = defaultPlatforms()
 	}
 
 	for _, p := range platforms {
-		if _, err := ParsePlatform(string(p)); err != nil {
+		if _, err := parsePlatform(string(p)); err != nil {
 			return Plan{}, err
 		}
 	}
