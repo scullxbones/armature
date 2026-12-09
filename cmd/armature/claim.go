@@ -37,11 +37,24 @@ func mapClaimError(err error) error {
 		return mapped
 	}
 	msg := err.Error()
-	code, next, publish := claimPkg.ClassifyFailure(msg, isLocalArmatureTipPublishError(err))
-	if publish {
+	switch claimPkg.ClassifyFailure(msg, isLocalArmatureTipPublishError(err)) {
+	case claimPkg.ClassUsage:
+		return armerrors.Wrap(armerrors.CodeUSAGE, msg, []string{"arm claim --help"}, err)
+	case claimPkg.ClassNotFound:
+		return armerrors.Wrap(codeClaim1, msg, []string{"arm ready", "arm list"}, err)
+	case claimPkg.ClassForce:
+		return armerrors.Wrap(codeClaim1, msg, []string{"arm claim --force --worktree"}, err)
+	case claimPkg.ClassWorktree:
+		return armerrors.Wrap(codeClaim1, msg, []string{
+			"arm claim --worktree <new-path> --from <existing-branch-attached-worktree>",
+		}, err)
+	case claimPkg.ClassInferred:
+		return armerrors.Wrap(codeClaim1, msg, []string{"arm confirm <node-id>"}, err)
+	case claimPkg.ClassPublish:
 		return wrapOpsPublishFailure(codeClaim1, err)
+	default:
+		return armerrors.Wrap(codeClaim1, msg, []string{"arm doctor", "arm show"}, err)
 	}
-	return armerrors.Wrap(code, msg, next, err)
 }
 
 const defaultWorktreeFlagValue = ".armature-default-worktree"

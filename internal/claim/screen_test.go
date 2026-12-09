@@ -1,7 +1,6 @@
 package claim
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -256,58 +255,27 @@ func TestClassifyFailure_REQ_LNGHZN_S6_T2(t *testing.T) {
 		"ttl 9 is out of range (must not overflow claim TTL seconds)",
 	}
 	for _, msg := range usage {
-		code, next, publish := ClassifyFailure(msg, false)
-		assert.Equal(t, "USAGE", code, msg)
-		assert.Equal(t, []string{"arm claim --help"}, next, msg)
-		assert.False(t, publish, msg)
+		assert.Equal(t, ClassUsage, ClassifyFailure(msg, false), msg)
+		assert.Equal(t, ClassUsage, ClassifyFailure(msg, true), msg)
 	}
 
-	code, next, _ := ClassifyFailure("issue THIN-MISSING not found", false)
-	assert.Equal(t, "CLAIM-1", code)
-	assert.Equal(t, []string{"arm ready", "arm list"}, next)
-
-	_, next, _ = ClassifyFailure("issue task-01 not found after claim", false)
-	assert.Equal(t, []string{"arm doctor", "arm show"}, next)
-
-	_, next, _ = ClassifyFailure("cannot claim T: scope overlap — use --force to override", false)
-	assert.Equal(t, []string{"arm claim --force --worktree"}, next)
-
-	_, fromNext, _ := ClassifyFailure("--from path /x is not an existing worktree of this repository", false)
-	assert.Equal(t, []string{"arm claim --worktree <new-path> --from <existing-branch-attached-worktree>"}, fromNext)
-	_, detachedNext, _ := ClassifyFailure("--from worktree /x must be on a branch", false)
-	assert.Equal(t, fromNext, detachedNext)
-
-	_, next, _ = ClassifyFailure("cannot claim T: node has confidence=inferred — wait", false)
-	assert.Equal(t, []string{"arm confirm <node-id>"}, next)
-
-	code, _, publish := ClassifyFailure("publish _armature class=rejected", true)
-	assert.True(t, publish)
-	assert.Empty(t, code)
-
-	code, next, publish = ClassifyFailure("add worktree: path missing", false)
-	assert.False(t, publish)
-	assert.Equal(t, "CLAIM-1", code)
-	assert.Equal(t, []string{"arm doctor", "arm show"}, next)
-
-	// A publish flag does not override an earlier usage rule.
-	code, _, publish = ClassifyFailure("--worktree is required", true)
-	assert.Equal(t, "USAGE", code)
-	assert.False(t, publish)
+	assert.Equal(t, ClassNotFound, ClassifyFailure("issue THIN-MISSING not found", false))
+	assert.Equal(t, ClassGeneral, ClassifyFailure("issue task-01 not found after claim", false))
+	assert.Equal(t, ClassForce, ClassifyFailure("cannot claim T: scope overlap — use --force to override", false))
+	assert.Equal(t, ClassWorktree, ClassifyFailure("--from path /x is not an existing worktree of this repository", false))
+	assert.Equal(t, ClassWorktree, ClassifyFailure("--from worktree /x must be on a branch", false))
+	assert.Equal(t, ClassInferred, ClassifyFailure("cannot claim T: node has confidence=inferred — wait", false))
+	assert.Equal(t, ClassPublish, ClassifyFailure("publish _armature class=rejected", true))
+	assert.Equal(t, ClassGeneral, ClassifyFailure("add worktree: path missing", false))
 }
 
 func TestClassifyFailure_IssueIDMustNotBothHalves(t *testing.T) {
 	t.Parallel()
-	code, next, _ := ClassifyFailure("issue ID is fine", false)
-	assert.Equal(t, []string{"arm doctor", "arm show"}, next)
-	_, next, _ = ClassifyFailure("value must not be empty", false)
-	assert.Equal(t, []string{"arm doctor", "arm show"}, next)
-	_, next, _ = ClassifyFailure("record not found", false)
-	assert.Equal(t, []string{"arm doctor", "arm show"}, next)
-	_, next, _ = ClassifyFailure("--from worktree /x is detached", false)
-	assert.Equal(t, []string{"arm doctor", "arm show"}, next)
-	_, next, _ = ClassifyFailure("worktree must be on a branch someday", false)
-	assert.Equal(t, []string{"arm doctor", "arm show"}, next)
-	assert.False(t, strings.Contains(code, "USAGE"))
+	assert.Equal(t, ClassGeneral, ClassifyFailure("issue ID is fine", false))
+	assert.Equal(t, ClassGeneral, ClassifyFailure("value must not be empty", false))
+	assert.Equal(t, ClassGeneral, ClassifyFailure("record not found", false))
+	assert.Equal(t, ClassGeneral, ClassifyFailure("--from worktree /x is detached", false))
+	assert.Equal(t, ClassGeneral, ClassifyFailure("worktree must be on a branch someday", false))
 }
 
 func TestManagedWorktreeExcludePattern_REQ_LNGHZN_S5(t *testing.T) {

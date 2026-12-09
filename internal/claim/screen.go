@@ -202,10 +202,22 @@ func RebindExisting(worktreeExists bool, provisionAction string) bool {
 	return worktreeExists && (provisionAction == "already_at_dest" || provisionAction == "fresh")
 }
 
-// ClassifyFailure maps a claim failure message to its code and next actions.
-// publish is set when the failure is an ops-branch publish error the command wraps itself,
-// and only when no earlier rule matches.
-func ClassifyFailure(msg string, opsPublish bool) (code string, next []string, publish bool) {
+// Failure classes. The command maps each class to a literal failure code and
+// next-action list; those literals have to stay at the Wrap call
+// (REQ_LNGHZN_S6_T3).
+const (
+	ClassUsage    = "usage"
+	ClassNotFound = "not-found"
+	ClassForce    = "force"
+	ClassWorktree = "worktree"
+	ClassInferred = "inferred"
+	ClassPublish  = "publish"
+	ClassGeneral  = "general"
+)
+
+// ClassifyFailure maps a claim failure message to a failure class.
+// ClassPublish is used only when no earlier rule matches.
+func ClassifyFailure(msg string, opsPublish bool) string {
 	switch {
 	case strings.Contains(msg, "issue ID is required"),
 		strings.Contains(msg, "issue ID") && strings.Contains(msg, "must not"),
@@ -214,22 +226,20 @@ func ClassifyFailure(msg string, opsPublish bool) (code string, next []string, p
 		strings.Contains(msg, "accepts at most"),
 		strings.Contains(msg, "must be > 0 minutes"),
 		strings.Contains(msg, "must not overflow claim TTL seconds"):
-		return "USAGE", []string{"arm claim --help"}, false
+		return ClassUsage
 	case strings.Contains(msg, "issue") && strings.Contains(msg, "not found") &&
 		!strings.Contains(msg, "after claim"):
-		return "CLAIM-1", []string{"arm ready", "arm list"}, false
+		return ClassNotFound
 	case strings.Contains(msg, "use --force"):
-		return "CLAIM-1", []string{"arm claim --force --worktree"}, false
+		return ClassForce
 	case strings.Contains(msg, "is not an existing worktree of this repository"),
 		strings.Contains(msg, "--from worktree") && strings.Contains(msg, "must be on a branch"):
-		return "CLAIM-1", []string{
-			"arm claim --worktree <new-path> --from <existing-branch-attached-worktree>",
-		}, false
+		return ClassWorktree
 	case strings.Contains(msg, "confidence=inferred"):
-		return "CLAIM-1", []string{"arm confirm <node-id>"}, false
+		return ClassInferred
 	case opsPublish:
-		return "", nil, true
+		return ClassPublish
 	default:
-		return "CLAIM-1", []string{"arm doctor", "arm show"}, false
+		return ClassGeneral
 	}
 }
