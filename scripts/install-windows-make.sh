@@ -53,7 +53,6 @@ case "$ROOT" in
 esac
 
 command -v "$CURL" >/dev/null 2>&1 || fail "curl is required ($CURL)"
-command -v unzip >/dev/null 2>&1 || fail "unzip is required"
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
 [[ -f "$PIN_FILE" ]] || fail "pin file not found: $PIN_FILE"
 
@@ -115,12 +114,27 @@ publish() {
     echo "make ${VERSION}: installed ${out}/make.exe"
 }
 
+extract_zip() {
+    local archive="$1" dest="$2" py
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -q -o "$archive" -d "$dest"
+        return
+    fi
+    # windows-latest Git Bash sometimes has no unzip. Python is installed
+    # before this step and can read the same zip.
+    py=$(command -v python3 || command -v python || true)
+    if [[ -z "$py" ]]; then
+        fail "unzip or python is required to extract the make archive"
+    fi
+    "$py" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$archive" "$dest"
+}
+
 install_verified_exe() {
     local archive="$1" inner="$2" extract candidate got ver exe
     extract="$WORKDIR/extract"
     rm -rf "$extract"
     mkdir -p "$extract"
-    unzip -q -o "$archive" -d "$extract"
+    extract_zip "$archive" "$extract"
     candidate="$extract/$inner"
     if [[ ! -f "$candidate" ]]; then
         echo "make ${VERSION}: archive has no ${inner}; skipping this source" >&2
