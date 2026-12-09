@@ -12,7 +12,12 @@
 # is published. When every source fails, the script exits non-zero.
 set -euo pipefail
 
-SCRIPT_DIR=$(CDPATH= cd "$(dirname "$0")" && pwd)
+# $0's directory, without dirname: a bare PATH (Test 10) has no dirname binary.
+case "$0" in
+    */*) SCRIPT_DIR=${0%/*} ;;
+    *) SCRIPT_DIR=. ;;
+esac
+SCRIPT_DIR=$(CDPATH= cd -- "$SCRIPT_DIR" && pwd)
 PIN_FILE=${MAKE_PIN_FILE:-$SCRIPT_DIR/windows-make.sha256}
 CURL=${MAKE_CURL:-curl}
 ATTEMPTS=${MAKE_FETCH_ATTEMPTS:-4}
