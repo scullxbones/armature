@@ -22,9 +22,7 @@ import (
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/oporder"
 	"github.com/scullxbones/armature/internal/ops"
-	"github.com/scullxbones/armature/internal/promotion"
 	"github.com/scullxbones/armature/internal/snapshot"
-	"github.com/scullxbones/armature/internal/worker"
 	"github.com/scullxbones/armature/internal/worktree"
 )
 
@@ -39,32 +37,11 @@ func mapClaimError(err error) error {
 		return mapped
 	}
 	msg := err.Error()
-	switch {
-	case strings.Contains(msg, "issue ID is required"),
-		strings.Contains(msg, "issue ID") && strings.Contains(msg, "must not"),
-		strings.Contains(msg, "--worktree is required"),
-		strings.Contains(msg, "--from requires an explicit --worktree"),
-		strings.Contains(msg, "accepts at most"),
-		strings.Contains(msg, "must be > 0 minutes"),
-		strings.Contains(msg, "must not overflow claim TTL seconds"):
-		return armerrors.Wrap(armerrors.CodeUSAGE, msg, []string{"arm claim --help"}, err)
-	case strings.Contains(msg, "issue") && strings.Contains(msg, "not found") &&
-		!strings.Contains(msg, "after claim"):
-		return armerrors.Wrap(codeClaim1, msg, []string{"arm ready", "arm list"}, err)
-	case strings.Contains(msg, "use --force"):
-		return armerrors.Wrap(codeClaim1, msg, []string{"arm claim --force --worktree"}, err)
-	case strings.Contains(msg, "is not an existing worktree of this repository"),
-		strings.Contains(msg, "--from worktree") && strings.Contains(msg, "must be on a branch"):
-		return armerrors.Wrap(codeClaim1, msg, []string{
-			"arm claim --worktree <new-path> --from <existing-branch-attached-worktree>",
-		}, err)
-	case strings.Contains(msg, "confidence=inferred"):
-		return armerrors.Wrap(codeClaim1, msg, []string{"arm confirm <node-id>"}, err)
-	case isLocalArmatureTipPublishError(err):
+	code, next, publish := claimPkg.ClassifyFailure(msg, isLocalArmatureTipPublishError(err))
+	if publish {
 		return wrapOpsPublishFailure(codeClaim1, err)
-	default:
-		return armerrors.Wrap(codeClaim1, msg, []string{"arm doctor", "arm show"}, err)
 	}
+	return armerrors.Wrap(code, msg, next, err)
 }
 
 const defaultWorktreeFlagValue = ".armature-default-worktree"
@@ -98,39 +75,21 @@ func isWorktreeOf(repoPath, worktreePath string, environ []string) bool {
 func checkExistingWorktreeBinding(worktreePath, issueID, expectedBranch string) error {
 	actualGitDir, err := worktree.ResolveGitDir(worktreePath)
 	if err != nil {
-		return nil
+		return claimPkg.DecideExistingBinding(worktreePath, issueID, expectedBranch, "", "", false, false)
 	}
 
 	existingIssueID, err := worktree.ReadBinding(actualGitDir)
 	if err != nil {
 		return fmt.Errorf("read existing binding %s: %w", filepath.Join(actualGitDir, "armature-issue-id"), err)
 	}
-	if existingIssueID != "" && existingIssueID != issueID {
-		return fmt.Errorf("worktree at %s is already bound to %s: use a different --worktree path",
-			worktreePath, existingIssueID)
-	}
 
-	headFile := filepath.Join(actualGitDir, "HEAD")
-	headBytes, err := os.ReadFile(headFile) //nolint:gosec
-	if err != nil {
-		return nil
+	head, headOK := "", false
+	headBytes, headErr := os.ReadFile(filepath.Join(actualGitDir, "HEAD")) //nolint:gosec
+	if headErr == nil {
+		head = strings.TrimSpace(string(headBytes))
+		headOK = true
 	}
-	headStr := strings.TrimSpace(string(headBytes))
-	if !strings.HasPrefix(headStr, "ref: refs/heads/") {
-		if existingIssueID == issueID {
-			return nil
-		}
-		return fmt.Errorf("worktree at %s has a detached HEAD with no existing binding for %s: checkout the expected branch %q or use a different --worktree path",
-			worktreePath, issueID, expectedBranch)
-	}
-	expectedRef := "ref: refs/heads/" + expectedBranch
-	if headStr != expectedRef {
-		actualBranch := strings.TrimPrefix(headStr, "ref: refs/heads/")
-		return fmt.Errorf("worktree at %s is on branch %q but expected %q for issue %s: use a different --worktree path",
-			worktreePath, actualBranch, expectedBranch, issueID)
-	}
-
-	return nil
+	return claimPkg.DecideExistingBinding(worktreePath, issueID, expectedBranch, existingIssueID, head, true, headOK)
 }
 
 func canonicalWorktreePath(repoPath, issueID string) (string, error) {
@@ -206,20 +165,20 @@ func adoptSourcePath(inventory []worktree.Meta, adoptFrom string) string {
 }
 
 func sourceAdvancedOnlyByArmature(repoPath, sourcePath, oldTip, newTip string) (bool, error) {
-	if worktree.NormalizePath(repoPath) != worktree.NormalizePath(sourcePath) {
-		return false, nil
+	same := worktree.NormalizePath(repoPath) == worktree.NormalizePath(sourcePath)
+	if !same {
+		return claimPkg.DiffTouchesOnlyArmature(false, nil), nil
 	}
 	cmd := gitCommand(nil, "-C", sourcePath, "diff", "--name-only", oldTip, newTip)
 	out, err := cmd.Output()
 	if err != nil {
 		return false, fmt.Errorf("inspect coordinator source advance: %w", err)
 	}
+	var paths []string
 	for path := range strings.SplitSeq(string(out), "\n") {
-		if path != "" && !strings.HasPrefix(filepath.ToSlash(path), ".armature/") {
-			return false, nil
-		}
+		paths = append(paths, path)
 	}
-	return true, nil
+	return claimPkg.DiffTouchesOnlyArmature(true, paths), nil
 }
 
 func addWorktreeDetached(repoPath, worktreePath, baseRef string, environ []string) error {
@@ -299,7 +258,7 @@ type claimExclusion struct {
 const claimExclusionMarkerName = "armature-claim-exclusion"
 
 func writeClaimExclusionMarker(worktreePath, pattern string) error {
-	if pattern == "" {
+	if !claimPkg.WantsExclusionMarker(pattern) {
 		return nil
 	}
 	gitDir, err := worktree.ResolveGitDir(worktreePath)
@@ -307,13 +266,20 @@ func writeClaimExclusionMarker(worktreePath, pattern string) error {
 		return fmt.Errorf("resolve worktree git dir: %w", err)
 	}
 	markerPath := filepath.Join(gitDir, claimExclusionMarkerName)
-	if data, readErr := os.ReadFile(markerPath); readErr == nil { //nolint:gosec
-		if strings.TrimSuffix(string(data), "\n") == pattern {
-			return nil
-		}
-		return fmt.Errorf("claim exclusion marker already records a different pattern")
-	} else if !os.IsNotExist(readErr) {
+	data, readErr := os.ReadFile(markerPath) //nolint:gosec
+	if readErr != nil && !os.IsNotExist(readErr) {
 		return fmt.Errorf("read claim exclusion marker: %w", readErr)
+	}
+	recorded := ""
+	if readErr == nil {
+		recorded = strings.TrimSuffix(string(data), "\n")
+	}
+	write, err := claimPkg.PlanRecordedExclusion(pattern, recorded, readErr == nil)
+	if err != nil {
+		return err
+	}
+	if !write {
+		return nil
 	}
 	if err := os.WriteFile(markerPath, []byte(pattern+"\n"), 0o600); err != nil {
 		return fmt.Errorf("write claim exclusion marker: %w", err)
@@ -366,11 +332,7 @@ func cleanupClaimExclusionsLocked(repoPath string, exclusions []claimExclusion) 
 		for _, item := range worktrees {
 			path := worktree.NormalizePathAllowingMissing(item.Path)
 			want := worktree.NormalizePathAllowingMissing(exclusion.destination)
-			if exclusion.canonical {
-				protected = worktree.IsUnderRoot(path, want)
-			} else {
-				protected = path == want
-			}
+			protected = claimPkg.ExclusionStillNeeded(exclusion.canonical, path == want, worktree.IsUnderRoot(path, want))
 			if protected {
 				break
 			}
@@ -480,186 +442,6 @@ func compensateClaimIfHeldByToken(
 		return finish(fmt.Errorf("%s: %w; also failed to push claim release: %v (manual cleanup may be needed)", opLabel, cause, rbErr))
 	}
 	return finish(fmt.Errorf("%s: %w (claim released; retry arm claim)", opLabel, cause))
-}
-
-func recoverSpacedOptionalWorktreeArg(worktreePath, issueID string, args []string) (string, string, []string) {
-	if worktreePath != defaultWorktreeFlagValue {
-		return worktreePath, issueID, args
-	}
-	switch {
-	case issueID != "" && len(args) == 1:
-		return args[0], issueID, nil
-	case issueID == "" && len(args) == 2:
-		return args[1], args[0], nil
-	default:
-		return worktreePath, issueID, args
-	}
-}
-
-func createWorktreeAndBranchWithExclusion(
-	repoPath, worktreePath, issueID, workerID string,
-	issue materialize.Issue,
-	stillOwns func() bool,
-	exclusionPattern string,
-	environ []string,
-	sourceArgs ...string,
-) error {
-	branchName := materialize.DeriveBranchName(issue.Type, issueID)
-
-	if branchName == "" {
-		return fmt.Errorf("cannot create worktree for issue type %q: no branch mapping", issue.Type)
-	}
-
-	if len(sourceArgs) != 0 && len(sourceArgs) != 3 {
-		return fmt.Errorf("validated claim source requires path, branch, and tip")
-	}
-	var sourcePath, sourceBranch, sourceTip string
-	if len(sourceArgs) == 3 {
-		sourcePath, sourceBranch, sourceTip = sourceArgs[0], sourceArgs[1], sourceArgs[2]
-		if sourcePath == "" || sourceBranch == "" || sourceTip == "" {
-			return fmt.Errorf("validated claim source is incomplete")
-		}
-		if !isWorktreeOf(repoPath, sourcePath, environ) {
-			return fmt.Errorf("validated claim source %s is no longer an existing worktree of this repository", sourcePath)
-		}
-		currentBranch, err := adapters.New(sourcePath).WithEnviron(environ).CurrentBranch()
-		if err != nil {
-			return fmt.Errorf("revalidate claim source branch: %w", err)
-		}
-		if currentBranch != sourceBranch {
-			return fmt.Errorf("claim source branch changed from %s to %s", sourceBranch, currentBranch)
-		}
-		currentTip, err := adapters.New(sourcePath).WithEnviron(environ).ResolveRevision("HEAD")
-		if err != nil {
-			return fmt.Errorf("revalidate claim source tip: %w", err)
-		}
-		if currentTip != sourceTip {
-			internalAdvance, err := sourceAdvancedOnlyByArmature(repoPath, sourcePath, sourceTip, currentTip)
-			if err != nil {
-				return fmt.Errorf("revalidate claim source tip: %w", err)
-			}
-			if !internalAdvance {
-				return fmt.Errorf("claim source tip changed from %s to %s", sourceTip, currentTip)
-			}
-		}
-	}
-
-	gitClient := adapters.New(repoPath).WithEnviron(environ)
-	var headSHA, parentBranch string
-	var headErr, parentErr error
-	if sourcePath != "" {
-		headSHA, parentBranch = sourceTip, sourceBranch
-	} else {
-		headSHA, headErr = gitClient.ResolveRevision("HEAD")
-
-		parentBranch, parentErr = gitClient.CurrentBranch()
-	}
-
-	detachRef := "HEAD"
-	if headErr == nil && headSHA != "" {
-		detachRef = headSHA
-	}
-	adopted := false
-	adoptedFrom := ""
-	alreadyAtDest := false
-	inventory, inventoryErr := worktree.ListEnv(armIO(), repoPath, environ)
-	if inventoryErr != nil {
-		return fmt.Errorf("inspect existing worktrees: %w", inventoryErr)
-	}
-	for _, item := range inventory {
-		if item.Binding != issueID && item.Branch == "refs/heads/"+branchName {
-			return fmt.Errorf("branch %s is already checked out at %s; bind that worktree to %s before claiming", branchName, item.Path, issueID)
-		}
-	}
-	in, err := provisionInputFromInventory(repoPath, worktreePath, issueID, branchName, inventory)
-	if err != nil {
-		return err
-	}
-	plan, err := worktree.PlanProvision(in)
-	if err != nil {
-		return err
-	}
-	if plan.Action == worktree.ProvisionRefuse {
-		return errors.New(plan.RefuseReason)
-	}
-	switch plan.Action {
-	case worktree.ProvisionAlreadyAtDest:
-		alreadyAtDest = true
-	case worktree.ProvisionAdopt:
-		adoptFrom := adoptSourcePath(inventory, plan.AdoptFrom)
-		_, statErr := os.Stat(worktreePath)
-		switch {
-		case statErr == nil:
-		case !os.IsNotExist(statErr):
-			return fmt.Errorf("check canonical worktree path: %w", statErr)
-		default:
-			if err := os.MkdirAll(filepath.Dir(worktreePath), 0o750); err != nil {
-				return fmt.Errorf("create canonical worktree root: %w", err)
-			}
-			if err := gitClient.MoveWorktree(adoptFrom, worktreePath); err != nil {
-				return fmt.Errorf("adopt bound worktree: %w", err)
-			}
-			adopted = true
-			adoptedFrom = adoptFrom
-		}
-	}
-	if !adopted && !alreadyAtDest {
-		if err := addWorktreeDetached(repoPath, worktreePath, detachRef, environ); err != nil {
-			return fmt.Errorf("add worktree: %w", err)
-		}
-	}
-
-	cleanupPartialWorktree := func(cause error, label string) error {
-		if !stillOwns() {
-			fmt.Fprintf(os.Stderr, "worktree at %s superseded by a newer claim; leaving in place\n", worktreePath)
-			return fmt.Errorf("%s: %w", label, cause)
-		}
-		if adoptedFrom != "" {
-			if moveErr := gitClient.MoveWorktree(worktreePath, adoptedFrom); moveErr != nil {
-				fmt.Fprintf(os.Stderr, "warning: failed to restore adopted worktree at %s: %v\n", adoptedFrom, moveErr)
-			}
-		} else if alreadyAtDest {
-		} else if rmErr := gitClient.RemovePartiallyProvisionedWorktree(worktreePath); rmErr != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to clean up partial worktree at %s: %v\n", worktreePath, rmErr)
-		}
-		return fmt.Errorf("%s: %w", label, cause)
-	}
-
-	if !adopted && !alreadyAtDest {
-		if err := checkoutBranchInWorktree(worktreePath, branchName, environ); err != nil {
-			return cleanupPartialWorktree(err, "checkout branch in worktree")
-		}
-	}
-
-	if err := worktree.ApplyMitigations(repoPath, worktreePath); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: apply worktree mitigations: %v\n", err)
-	}
-
-	if err := updateIssueIDFile(worktreePath, issueID); err != nil {
-		return cleanupPartialWorktree(err, "write issue ID file")
-	}
-
-	if adopted {
-		if err := writeClaimedBranchFileIfAbsent(worktreePath, branchName); err != nil {
-			return cleanupPartialWorktree(err, "persist claimed branch metadata")
-		}
-	} else if alreadyAtDest {
-		worktreeGitClient := adapters.New(worktreePath).WithEnviron(environ)
-		if hasTrustedBranchPointMetadata(worktreeGitClient, worktreePath, branchName) {
-			if err := writeClaimedBranchFileIfAbsent(worktreePath, branchName); err != nil {
-				return cleanupPartialWorktree(err, "persist claimed branch metadata")
-			}
-		}
-	} else if err := persistBranchPointMetadata(gitClient, worktreePath, branchName, headSHA, headErr, parentBranch, parentErr); err != nil {
-		return cleanupPartialWorktree(err, "persist branch-point metadata")
-	}
-	if err := writeClaimExclusionMarker(worktreePath, exclusionPattern); err != nil {
-		return cleanupPartialWorktree(err, "persist claim exclusion metadata")
-	}
-	if err := worker.SeedWorktreeIdentity(armIO(), worktreePath, workerID); err != nil {
-		return cleanupPartialWorktree(err, "seed worktree worker identity")
-	}
-	return nil
 }
 
 func hasTrustedBranchPointMetadata(gitClient *adapters.Client, worktreePath, branchName string) bool {
@@ -823,43 +605,19 @@ it creates a new task worktree from the parent worktree's current branch and tip
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() { err = mapClaimError(err) }()
 			ctx := currentCtx(cmd)
-			if !cmd.Flags().Changed("ttl") && ctx.Config.DefaultTTL > 0 {
-				ttl = int(ctx.Config.DefaultTTL)
-			}
-			if err := claimPkg.ValidateTTLMinutes(ttl); err != nil {
-				return err
-			}
-			var fromBranch, fromTip string
-			worktreePath, issueID, args = recoverSpacedOptionalWorktreeArg(worktreePath, issueID, args)
-			if worktreePath != defaultWorktreeFlagValue && issueID != "" && len(args) > 0 {
-				return fmt.Errorf("accepts at most 1 arg(s), received %d", len(args)+1)
-			}
-			issueID, err = resolveIssueID(issueID, args)
+			outTTL, screenedIssue, screenedWorktree, canonical, err := claimPkg.ScreenInvocation(
+				ttl, cmd.Flags().Changed("ttl"), int(ctx.Config.DefaultTTL),
+				worktreePath, defaultWorktreeFlagValue, issueID, fromWorktreePath, args,
+			)
+			screen := screenedClaim{ttl: outTTL, issueID: screenedIssue, worktreeFlag: screenedWorktree, canonical: canonical}
 			if err != nil {
 				return err
 			}
-			if worktreePath == "" {
-				return fmt.Errorf("--worktree is required")
+			resolvedWorktree, err := claimWorktreePath(ctx.RepoPath, screen)
+			if err != nil {
+				return err
 			}
-
-			customWorktreePath := worktreePath != defaultWorktreeFlagValue
-			if fromWorktreePath != "" && !customWorktreePath {
-				return fmt.Errorf("--from requires an explicit --worktree <new-path> destination")
-			}
-			if customWorktreePath {
-				worktreePath, err = filepath.Abs(worktreePath)
-				if err != nil {
-					return fmt.Errorf("resolve worktree path: %w", err)
-				}
-			} else {
-				worktreePath, err = canonicalWorktreePath(ctx.RepoPath, issueID)
-				if err != nil {
-					return err
-				}
-			}
-			issuesDir := ctx.IssuesDir
-
-			cloneFlock, err := tryAcquirePessimisticCloneClaimFlock(ctx.RepoPath, issueID)
+			cloneFlock, err := tryAcquirePessimisticCloneClaimFlock(ctx.RepoPath, screen.issueID)
 			if err != nil {
 				return err
 			}
@@ -869,296 +627,7 @@ it creates a new task worktree from the parent worktree's current branch and tip
 				return err
 			}
 			defer excludeFlock.Release()
-
-			if customWorktreePath {
-				if err := refuseCustomWorktreeDestination(ctx.RepoPath, worktreePath, issueID, ""); err != nil {
-					return err
-				}
-			}
-			if fromWorktreePath != "" {
-				fromWorktreePath, err = filepath.Abs(fromWorktreePath)
-				if err != nil {
-					return fmt.Errorf("resolve --from worktree path: %w", err)
-				}
-				if !isWorktreeOf(ctx.RepoPath, fromWorktreePath, environFrom(cmd)) {
-					return fmt.Errorf("--from path %s is not an existing worktree of this repository", fromWorktreePath)
-				}
-				fromBranch, err = gitAt(cmd, fromWorktreePath).CurrentBranch()
-				if err != nil {
-					return fmt.Errorf("resolve --from worktree branch: %w", err)
-				}
-				if fromBranch == "" || fromBranch == "HEAD" {
-					return fmt.Errorf("--from worktree %s must be on a branch", fromWorktreePath)
-				}
-				fromTip, err = gitAt(cmd, fromWorktreePath).ResolveRevision("HEAD")
-				if err != nil {
-					return fmt.Errorf("resolve --from worktree tip: %w", err)
-				}
-			}
-
-			allOps, err := readAllOpsFromDir(filepath.Join(issuesDir, "ops"))
-			if err != nil {
-				return fmt.Errorf("read ops: %w", err)
-			}
-
-			store := newSnapshotStore(ctx)
-			snapshot, err := store.Load(context.Background())
-			if err != nil {
-				return fmt.Errorf("load store: %w", err)
-			}
-
-			issue := store.Issue(issueID)
-			if issue == nil {
-				return fmt.Errorf("issue %s not found", issueID)
-			}
-
-			if issue.Provenance.Confidence == "inferred" {
-				return fmt.Errorf("cannot claim %s: node has confidence=inferred — wait for a human to confirm it", issueID)
-			}
-
-			graph, graphErr := promotionGraphFromStore(store, store.Index())
-			if graphErr != nil {
-				return fmt.Errorf("promotion graph: %w", graphErr)
-			}
-			if promotion.WouldViolateTreeConsistency(issueID, graph) {
-				viewer, _, viewerErr := resolveWorkerAndLogCmd(cmd)
-				if viewerErr != nil {
-					viewer = ""
-				}
-				opts := planOptsForRemediation(ctx, viewer)
-				acts := promotion.RemediationsPlanOpts(issueID, graph, opts).RenderNextActions()
-				if len(acts) == 0 {
-					acts = []string{promotion.TreeRepairGuidance, "arm doctor"}
-				}
-				return armerrors.Map(codeClaim1,
-					fmt.Sprintf("cannot claim %s: under a merged ancestor (tree consistency)", issueID),
-					acts, nil)
-			}
-
-			expectedBranch := materialize.DeriveBranchName(issue.Type, issueID)
-			if expectedBranch == "" {
-				return fmt.Errorf("cannot create worktree for issue type %q: no branch mapping", issue.Type)
-			}
-			if fromWorktreePath != "" {
-				existingTip, exists, tipErr := branchTipIfExists(ctx.RepoPath, expectedBranch, environFrom(cmd))
-				if tipErr != nil {
-					return tipErr
-				}
-				if exists && existingTip != fromTip {
-					return fmt.Errorf(
-						"existing branch %s tip %s does not match --from tip %s; use a new issue branch or align it manually",
-						expectedBranch, existingTip, fromTip)
-				}
-				existingParent, exists, configErr := branchConfigIfExists(ctx.RepoPath, deliverygate.ParentBranchConfigKey(expectedBranch), environFrom(cmd))
-				if configErr != nil {
-					return configErr
-				}
-				if exists && existingParent != fromBranch {
-					return fmt.Errorf(
-						"existing branch %s parent %s does not match --from branch %s",
-						expectedBranch, existingParent, fromBranch)
-				}
-			}
-
-			if customWorktreePath {
-				if _, statErr := os.Lstat(worktreePath); statErr == nil {
-					return fmt.Errorf("new worktree path %s must not exist", worktreePath)
-				} else if !os.IsNotExist(statErr) {
-					return fmt.Errorf("check new worktree path: %w", statErr)
-				}
-			}
-			worktreeExists, err := worktreePathExists(worktreePath)
-			if err != nil {
-				return fmt.Errorf("check worktree path: %w", err)
-			}
-
-			if worktreeExists {
-				if !isWorktreeOf(ctx.RepoPath, worktreePath, environFrom(cmd)) {
-					return fmt.Errorf("worktree at %s is not registered to this repository; it may belong to a different clone", worktreePath)
-				}
-			}
-
-			if worktreeExists {
-				if err := checkExistingWorktreeBinding(worktreePath, issueID, expectedBranch); err != nil {
-					return err
-				}
-			}
-
-			provisionPlan, err := evaluateProvisionPlan(ctx.RepoPath, worktreePath, issueID, expectedBranch)
-			if err != nil {
-				return err
-			}
-			if provisionPlan.Action == worktree.ProvisionRefuse {
-				return errors.New(provisionPlan.RefuseReason)
-			}
-
-			workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
-			if err != nil {
-				return err
-			}
-
-			prior := priorClaimState{
-				status:                 issue.Status,
-				claimedBy:              issue.ClaimedBy,
-				claimedAt:              issue.ClaimedAt,
-				lastHeartbeat:          issue.LastHeartbeat,
-				claimTTL:               issue.ClaimTTL,
-				claimingWorkerActivity: issue.LastClaimingWorkerActivity,
-				worktreePath:           issue.WorktreePath,
-				claimToken:             issue.ClaimToken,
-			}
-
-			index := store.Index()
-			plan, err := claimPkg.PlanClaim(planInputFromSnapshot(issueID, issue.Scope, workerID, force, snapshot, allOps))
-			if err != nil {
-				return err
-			}
-			for _, reason := range plan.BlockReasons {
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Error: %s\n", reason)
-			}
-			for _, warning := range plan.Warnings {
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s\n", warning)
-			}
-			if len(plan.BlockReasons) > 0 {
-				return fmt.Errorf("cannot claim %s: %s — use --force to override", issueID, strings.Join(plan.BlockReasons, "; "))
-			}
-			if err := persistClaimPlanNotes(mustState(cmd), logPath, workerID, plan.Notes); err != nil {
-				return fmt.Errorf("persist claim overlap notes: %w", err)
-			}
-
-			var claimExclusions []claimExclusion
-			canonicalAdded, err := updateGitExcludeTrackedLocked(ctx.RepoPath, ".worktrees/", "")
-			if err != nil {
-				return fmt.Errorf("exclude managed worktree directory: %w", err)
-			}
-			if canonicalAdded {
-				claimExclusions = append(claimExclusions, claimExclusion{
-					pattern: ".worktrees/", destination: worktree.CanonicalRoot(ctx.RepoPath), canonical: true,
-				})
-			}
-
-			claimToken, err := newClaimToken()
-			if err != nil {
-				if cleanupErr := cleanupClaimExclusionsLocked(ctx.RepoPath, claimExclusions); cleanupErr != nil {
-					return fmt.Errorf("generate claim token: %w; exclusion rollback failed: %v", err, cleanupErr)
-				}
-				return fmt.Errorf("generate claim token: %w", err)
-			}
-			claimTimestamp := nowEpoch()
-			op, err := claimPkg.NewClaimOp(issueID, workerID, claimTimestamp, ttl, worktreePath, claimToken)
-			if err != nil {
-				if cleanupErr := cleanupClaimExclusionsLocked(ctx.RepoPath, claimExclusions); cleanupErr != nil {
-					return fmt.Errorf("%w; exclusion rollback failed: %v", err, cleanupErr)
-				}
-				return err
-			}
-			if err := appendHighStakesOp(mustState(cmd), logPath, op, skipAfterIntegrate()); err != nil {
-				if cleanupErr := cleanupClaimExclusionsLocked(ctx.RepoPath, claimExclusions); cleanupErr != nil {
-					return fmt.Errorf("%w; exclusion rollback failed: %v", err, cleanupErr)
-				}
-				return err
-			}
-
-			stillOwnsClaim := func() bool {
-				ok, winErr := publishedClaimWon(ctx, issueID, workerID, claimToken)
-				return winErr == nil && ok
-			}
-
-			if _, err := store.Load(context.Background()); err != nil {
-				return fmt.Errorf("refresh store after claim: %w", err)
-			}
-
-			issueAfter := store.Issue(issueID)
-			if issueAfter == nil {
-				return fmt.Errorf("issue %s not found after claim", issueID)
-			}
-			won, winErr := publishedClaimWon(ctx, issueID, workerID, claimToken)
-			if winErr != nil {
-				return fmt.Errorf("verify published claim owner: %w", winErr)
-			}
-			if !won {
-				supersededBySameWorker := issueAfter.ClaimedBy == workerID
-				format, _ := cmd.Root().PersistentFlags().GetString("format")
-				switch {
-				case isStructuredFormat(format):
-					result := map[string]any{
-						"issue":                     issueID,
-						"claimed":                   false,
-						"claimed_by":                issueAfter.ClaimedBy,
-						"reason":                    "lost_claim_race",
-						"superseded_by_same_worker": supersededBySameWorker,
-					}
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(marshalOrNil(result)))
-				case supersededBySameWorker:
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(),
-						"Claim lost for %s (superseded by a different claim from this same worker ID, %s)\n",
-						issueID, issueAfter.ClaimedBy)
-				default:
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Claim lost for %s (claimed by %s)\n", issueID, issueAfter.ClaimedBy)
-				}
-				if cleanupErr := cleanupClaimExclusionsLocked(ctx.RepoPath, claimExclusions); cleanupErr != nil {
-					return fmt.Errorf("claim lost: exclusion rollback failed: %w", cleanupErr)
-				}
-				return nil
-			}
-
-			rebindExistingDest := worktreeExists &&
-				(provisionPlan.Action == worktree.ProvisionAlreadyAtDest ||
-					provisionPlan.Action == worktree.ProvisionFresh)
-			if !rebindExistingDest {
-				var sourceArgs []string
-				if fromWorktreePath != "" {
-					sourceArgs = []string{fromWorktreePath, fromBranch, fromTip}
-				}
-				if err := createWorktreeAndBranchWithExclusion(
-					ctx.RepoPath, worktreePath, issueID, workerID, *issue,
-					stillOwnsClaim, "", environFrom(cmd), sourceArgs...,
-				); err != nil {
-					return compensateClaimIfHeldByToken(
-						cmd, store, logPath, issueID, workerID, "create worktree",
-						err, prior, claimToken, true, claimExclusions,
-					)
-				}
-			} else {
-				if err := updateIssueIDFile(worktreePath, issueID); err != nil {
-					return compensateClaimIfHeldByToken(
-						cmd, store, logPath, issueID, workerID, "update task ID file",
-						err, prior, claimToken, true, claimExclusions,
-					)
-				}
-
-				worktreeGitClient := gitAt(cmd, worktreePath)
-				if hasTrustedBranchPointMetadata(worktreeGitClient, worktreePath, expectedBranch) {
-					if err := writeClaimedBranchFileIfAbsent(worktreePath, expectedBranch); err != nil {
-						return compensateClaimIfHeldByToken(
-							cmd, store, logPath, issueID, workerID, "persist claimed branch metadata",
-							err, prior, claimToken, true, claimExclusions,
-						)
-					}
-				}
-				if err := worker.SeedWorktreeIdentity(armIO(), worktreePath, workerID); err != nil {
-					return compensateClaimIfHeldByToken(
-						cmd, store, logPath, issueID, workerID, "seed worktree worker identity",
-						err, prior, claimToken, true, claimExclusions,
-					)
-				}
-			}
-			if parentID := issue.Parent; parentID != "" {
-				if parentEntry, ok := index[parentID]; ok && parentEntry.Status == ops.StatusOpen {
-					advanceOp := ops.Op{
-						Type:      ops.OpTransition,
-						TargetID:  parentID,
-						Timestamp: nowEpoch(),
-						WorkerID:  workerID,
-						Payload:   ops.Payload{To: ops.StatusInProgress},
-					}
-					_ = appendOp(ctx, logPath, advanceOp) //nolint:errcheck
-				}
-			}
-
-			writeCommandResult(cmd, map[string]any{"issue": issueID, "claimed_by": workerID, "ttl": ttl},
-				"Claimed %s\n", issueID)
-			return nil
+			return runLockedClaim(cmd, ctx, screen, resolvedWorktree, fromWorktreePath, force)
 		},
 	}
 
