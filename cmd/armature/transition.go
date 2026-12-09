@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/scullxbones/armature/internal/adapters"
@@ -57,222 +56,21 @@ outcome) appends as an amendment at exit 0.`,
 			if err != nil {
 				return err
 			}
-			if to == "merged" {
-				return armerrors.Map(codeTransition1,
-					"arm transition --to merged is refused; use arm merged --issue to promote a done leaf",
-					[]string{"arm merged --issue " + issueID},
-					fmt.Errorf("arm transition --to merged is refused"))
+			if err = ops.RejectTransitionTarget(to, skipDeliveryGate); err != nil {
+				return presentTransitionError(issueID, err)
 			}
-			if to == "" {
-				return fmt.Errorf(`required flag(s) "to" not set`)
-			}
-
-			if !ops.ValidTransitionTargets()[to] {
-				valid := []string{}
-				for s := range ops.ValidTransitionTargets() {
-					valid = append(valid, s)
-				}
-				sort.Strings(valid)
-				return fmt.Errorf("invalid status %q: valid values are %v", to, valid)
-			}
-			if skipDeliveryGate && to != "done" {
-				return fmt.Errorf("--skip-delivery-gate is only valid with --to done")
-			}
-
-			state := mustState(cmd)
-			appCtx := state.ctx
-
-			workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
+			loaded, err := loadTransition(cmd, transitionRequest{
+				issueID: issueID, to: to, outcome: outcome, branch: branch, pr: pr,
+				base: baseSHA, tip: tipSHA, force: force, skipDeliveryGate: skipDeliveryGate,
+			})
 			if err != nil {
 				return err
 			}
-
-			cfg := appCtx.Config
-
-			store := newSnapshotStore(state.ctx)
-			index, _ := store.ReadIndex() //nolint:errcheck
-			if index == nil {
-				index = make(materialize.Index)
-			}
-			currentStatus := ""
-			var currentEntry *materialize.IndexEntry
-			if entry, ok := index[issueID]; ok {
-				currentStatus = entry.Status
-				currentEntry = &entry
-			}
-
-			payload := ops.Payload{
-				To:                  to,
-				Outcome:             outcome,
-				Branch:              branch,
-				PR:                  pr,
-				SkippedDeliveryGate: skipDeliveryGate,
-			}
-			liveIssue, allOps, replayErr := replayIssueOps(appCtx.IssuesDir, issueID)
-			sameStatusAmendment := false
-			if replayErr == nil && liveIssue != nil {
-				currentStatus = liveIssue.Status
-				sameStatusAmendment = liveIssue.Status == to
-			}
-			if to == "done" {
-				if liveIssue == nil {
-					if replayErr != nil {
-						return replayErr
-					}
-					return fmt.Errorf("issue %s not found", issueID)
-				}
-				if (baseSHA == "") != (tipSHA == "") {
-					return fmt.Errorf(`required flag(s) "base" and "tip" must be set together`)
-				}
-				payload.Base = baseSHA
-				payload.Tip = tipSHA
-				seedDoneSnapshotFromLive(liveIssue, &payload, sameStatusAmendment)
-				if payload.IntegrationBranch == "" {
-					payload.IntegrationBranch = cfg.IntegrationBranchOrDefault()
-				}
-				if payload.Base == "" || payload.Tip == "" {
-					if _, found, err := boundWorktreeForDelivery(appCtx.RepoPath, issueID); err != nil {
-						return err
-					} else if !found {
-						return &delivery.MissingSnapshotError{IssueID: issueID}
-					}
-				}
-			}
-
-			if leaseStatusAllowsOwnerGate(currentStatus) {
-				if err := requirePublishedOwner(appCtx, issueID, workerID); err != nil {
-					return err
-				}
-			}
-			recheckPublishedOwner := func() error {
-				if !leaseStatusAllowsOwnerGate(currentStatus) {
-					return nil
-				}
-				return requirePublishedOwner(appCtx, issueID, workerID)
-			}
-
-			if replayErr == nil && liveIssue != nil {
-				if ops.IdenticalTransition(allOps, issueID, liveIssue.Status, liveIssue.Outcome, liveIssue.Branch, liveIssue.PR, payload) {
-					if err := publishLocalArmatureTipAfter(state, runAfterIntegrate(recheckPublishedOwner)); err != nil {
-						return err
-					}
-					writeTransitionNoOp(cmd, issueID, to, fieldFlag)
-					return nil
-				}
-			}
-
-			if to == "done" && !force {
-				repoPath := appCtx.RepoPath
-				gc := adapters.New(repoPath)
-				currentBranch, err := gc.CurrentBranch()
-				if err == nil {
-					if currentBranch == "main" || currentBranch == "master" {
-						return fmt.Errorf("cannot transition to done while on %s branch: create a feature branch and open a PR\nUse --force to override", currentBranch)
-					}
-				}
-			}
-
-			if to == "done" && !force {
-				if uncited := isIssueUncited(issueID, appCtx); uncited {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
-						"WARNING: issue %s has no source citation.\n"+
-							"Run 'arm sources link --issue %s --source-id <UUID>' to link to a source document,\n"+
-							"or 'arm sources accept-citation --issue %s --rationale \"...\"' to accept a citation.\n"+
-							"Use --force to suppress this warning.\n",
-						issueID, issueID, issueID)
-				}
-			}
-
-			hookInput := adapters.HookInput{
-				IssueID:    issueID,
-				FromStatus: currentStatus,
-				ToStatus:   to,
-				WorkerID:   workerID,
-			}
-			if err := config.RunPreTransition(armIO(), &cfg, hookInput); err != nil {
-				return err
-			}
-
-			if to == "done" && !skipDeliveryGate {
-				gateIssue, _, err := replayIssueOps(appCtx.IssuesDir, issueID)
-				if err != nil {
-					return fmt.Errorf("determine current issue state for delivery gate %s: %w. Use --skip-delivery-gate to bypass", issueID, err)
-				}
-				gateRepoPath, _ := cmd.Flags().GetString("repo")
-				if gateRepoPath == "" {
-					gateRepoPath = "."
-				}
-				if resolved, resolveErr := adapters.New(gateRepoPath).Toplevel(); resolveErr == nil {
-					gateRepoPath = resolved
-				}
-
-				runGate, resolvedGateRepoPath, gateErr := deliveryGateRequiredByMarkerThenTypeClaimedBy(appCtx.RepoPath, gateRepoPath, issueID, gateIssue)
-				if gateErr != nil {
-					return gateErr
-				}
-				gateRepoPath = resolvedGateRepoPath
-
-				if runGate {
-					if err := runDeliveryGateCheck(gateRepoPath, issueID, gateIssue.Type, gateIssue.ClaimedBy, gateIssue.Scope); err != nil {
-						return err
-					}
-				}
-			}
-
-			if to == "done" {
-				if err := fillDoneSnapshot(appCtx, issueID, liveIssue, &payload); err != nil {
-					return err
-				}
-				if err := writeDeliverySnapshot(appCtx.RepoPath, issueID, liveIssueType(liveIssue), &payload); err != nil {
-					return err
-				}
-			}
-
-			if sess := sessionFrom(cmd); sess != nil && sess.inv.afterIdempotencyCheck != nil {
-				sess.inv.afterIdempotencyCheck()
-			}
-
-			op := ops.Op{
-				Type: ops.OpTransition, TargetID: issueID, Timestamp: nowEpoch(),
-				WorkerID: workerID,
-				Payload:  payload,
-			}
-			wrote, err := appendHighStakesOpIfAfter(state, logPath, op, func() (bool, error) {
-				live, all, replayErr := replayIssueOps(appCtx.IssuesDir, issueID)
-				if replayErr != nil || live == nil {
-					return true, nil
-				}
-				if ops.IdenticalTransition(all, issueID, live.Status, live.Outcome, live.Branch, live.PR, payload) {
-					return false, nil
-				}
-				return true, nil
-			}, runAfterIntegrate(recheckPublishedOwner))
+			plan, err := ops.PlanTransition(loaded.facts)
 			if err != nil {
-				return err
+				return presentTransitionError(issueID, err)
 			}
-			if !wrote {
-				writeTransitionNoOp(cmd, issueID, to, fieldFlag)
-				return nil
-			}
-
-			if to == "done" && currentEntry != nil && currentEntry.Parent != "" {
-				if err := checkAndWarnParentStoryStatus(index, issueID, cmd); err != nil {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not check parent story status: %v\n", err)
-				}
-			}
-
-			if writeTransitionFields(cmd, issueID, to, fieldFlag) {
-				return nil
-			}
-
-			if sameStatusAmendment {
-				writeCommandResult(cmd, map[string]any{"issue": issueID, "status": to, "amendment": true},
-					"%s → %s (amendment)\n", issueID, to)
-				return nil
-			}
-			writeCommandResult(cmd, map[string]string{"issue": issueID, "status": to},
-				"%s → %s\n", issueID, to)
-			return nil
+			return applyTransitionPlan(cmd, loaded, plan, fieldFlag)
 		},
 	}
 
@@ -289,12 +87,222 @@ outcome) appends as an amendment at exit 0.`,
 	return cmd
 }
 
-func writeTransitionNoOp(cmd *cobra.Command, issueID, to, fieldFlag string) {
+type transitionRequest struct {
+	issueID, to, outcome, branch, pr, base, tip string
+	force, skipDeliveryGate                     bool
+}
+
+type transitionLoaded struct {
+	facts    ops.TransitionFacts
+	state    *executionState
+	workerID string
+	logPath  string
+	index    materialize.Index
+	live     *materialize.Issue
+}
+
+func loadTransition(cmd *cobra.Command, req transitionRequest) (transitionLoaded, error) {
+	state := mustState(cmd)
+	appCtx := state.ctx
+	workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
+	if err != nil {
+		return transitionLoaded{}, err
+	}
+	store := newSnapshotStore(state.ctx)
+	index, _ := store.ReadIndex() //nolint:errcheck
+	if index == nil {
+		index = make(materialize.Index)
+	}
+	live, allOps, replayErr := replayIssueOps(appCtx.IssuesDir, req.issueID)
+	facts := ops.TransitionFacts{
+		IssueID:            req.issueID,
+		To:                 req.to,
+		Outcome:            req.outcome,
+		Branch:             req.branch,
+		PR:                 req.pr,
+		Base:               req.base,
+		Tip:                req.tip,
+		Force:              req.force,
+		SkipDeliveryGate:   req.skipDeliveryGate,
+		IntegrationDefault: appCtx.Config.IntegrationBranchOrDefault(),
+		ReplayErr:          replayErr,
+		Ops:                allOps,
+	}
+	if entry, ok := index[req.issueID]; ok {
+		facts.IndexStatus = entry.Status
+		facts.IndexHit = true
+		facts.IndexParent = entry.Parent
+	}
+	if replayErr == nil && live != nil {
+		facts.Live = &ops.TransitionLive{
+			Status:            live.Status,
+			Outcome:           live.Outcome,
+			Branch:            live.Branch,
+			PR:                live.PR,
+			Base:              live.Base,
+			Tip:               live.Tip,
+			IntegrationBranch: live.IntegrationBranch,
+		}
+	}
+	if ops.TransitionNeedsWorktree(facts) {
+		_, found, worktreeErr := boundWorktreeForDelivery(appCtx.RepoPath, req.issueID)
+		facts.WorktreeFound = found
+		facts.WorktreeErr = worktreeErr
+	}
+	if ops.TransitionNeedsBranchGuard(facts) {
+		currentBranch, branchErr := adapters.New(appCtx.RepoPath).CurrentBranch()
+		if branchErr == nil {
+			facts.BranchKnown = true
+			facts.CurrentBranch = currentBranch
+		}
+	}
+	if ops.TransitionNeedsUncitedWarning(facts) {
+		facts.Uncited = isIssueUncited(req.issueID, appCtx)
+	}
+	return transitionLoaded{
+		facts: facts, state: state, workerID: workerID, logPath: logPath, index: index, live: live,
+	}, nil
+}
+
+func presentTransitionError(issueID string, err error) error {
+	var merged ops.MergedTransitionError
+	if errors.As(err, &merged) {
+		return armerrors.Map(codeTransition1, merged.Cause(), []string{merged.NextAction(issueID)}, fmt.Errorf("%s", merged.Error()))
+	}
+	var absent *ops.DeliverySnapshotAbsent
+	if errors.As(err, &absent) {
+		return &delivery.MissingSnapshotError{IssueID: absent.IssueID}
+	}
+	return err
+}
+
+func applyTransitionPlan(cmd *cobra.Command, loaded transitionLoaded, plan ops.TransitionPlan, fieldFlag string) error {
+	appCtx := loaded.state.ctx
+	issueID := loaded.facts.IssueID
+	recheck := func() error {
+		return recheckTransitionOwner(plan.GateOwner, appCtx, issueID, loaded.workerID)
+	}
+	if plan.GateOwner {
+		if err := requirePublishedOwner(appCtx, issueID, loaded.workerID); err != nil {
+			return err
+		}
+	}
+	if plan.NoOp {
+		if err := publishLocalArmatureTipAfter(loaded.state, runAfterIntegrate(recheck)); err != nil {
+			return err
+		}
+		writeTransitionNoOp(cmd, issueID, plan.Payload.To, fieldFlag, plan.Human)
+		return nil
+	}
+	if plan.UncitedWarning != "" {
+		_, _ = fmt.Fprint(cmd.ErrOrStderr(), plan.UncitedWarning)
+	}
+	cfg := appCtx.Config
+	if err := config.RunPreTransition(armIO(), &cfg, adapters.HookInput{
+		IssueID:    issueID,
+		FromStatus: plan.FromStatus,
+		ToStatus:   plan.Payload.To,
+		WorkerID:   loaded.workerID,
+	}); err != nil {
+		return err
+	}
+	if plan.RunDeliveryGate {
+		if err := runLoadedDeliveryGate(cmd, loaded); err != nil {
+			return err
+		}
+	}
+	payload := plan.Payload
+	if plan.RecordSnapshot {
+		if err := fillDoneSnapshot(appCtx, issueID, loaded.live, &payload); err != nil {
+			return err
+		}
+		if err := writeDeliverySnapshot(appCtx.RepoPath, issueID, liveIssueType(loaded.live), &payload); err != nil {
+			return err
+		}
+	}
+	if sess := sessionFrom(cmd); sess != nil && sess.inv.afterIdempotencyCheck != nil {
+		sess.inv.afterIdempotencyCheck()
+	}
+	wrote, err := appendHighStakesOpIfAfter(loaded.state, loaded.logPath, ops.Op{
+		Type: ops.OpTransition, TargetID: issueID, Timestamp: nowEpoch(),
+		WorkerID: loaded.workerID, Payload: payload,
+	}, func() (bool, error) {
+		return transitionStillWrites(appCtx.IssuesDir, issueID, payload)
+	}, runAfterIntegrate(recheck))
+	if err != nil {
+		return err
+	}
+	if !wrote {
+		writeTransitionNoOp(cmd, issueID, payload.To, fieldFlag, ops.NoOpTransitionLine())
+		return nil
+	}
+	if plan.WarnParent {
+		if err := checkAndWarnParentStoryStatus(loaded.index, issueID, cmd); err != nil {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not check parent story status: %v\n", err)
+		}
+	}
+	writeTransitionOutcome(cmd, issueID, payload.To, fieldFlag, plan)
+	return nil
+}
+
+func recheckTransitionOwner(gate bool, appCtx *config.Context, issueID, workerID string) error {
+	if !gate {
+		return nil
+	}
+	return requirePublishedOwner(appCtx, issueID, workerID)
+}
+
+func transitionStillWrites(issuesDir, issueID string, payload ops.Payload) (bool, error) {
+	live, all, replayErr := replayIssueOps(issuesDir, issueID)
+	if replayErr != nil || live == nil {
+		return true, nil
+	}
+	if ops.IdenticalTransition(all, issueID, live.Status, live.Outcome, live.Branch, live.PR, payload) {
+		return false, nil
+	}
+	return true, nil
+}
+
+func runLoadedDeliveryGate(cmd *cobra.Command, loaded transitionLoaded) error {
+	appCtx := loaded.state.ctx
+	issueID := loaded.facts.IssueID
+	gateIssue, _, err := replayIssueOps(appCtx.IssuesDir, issueID)
+	if err != nil {
+		return fmt.Errorf("determine current issue state for delivery gate %s: %w. Use --skip-delivery-gate to bypass", issueID, err)
+	}
+	gateRepoPath, _ := cmd.Flags().GetString("repo")
+	if gateRepoPath == "" {
+		gateRepoPath = "."
+	}
+	if resolved, resolveErr := adapters.New(gateRepoPath).Toplevel(); resolveErr == nil {
+		gateRepoPath = resolved
+	}
+	runGate, resolvedGateRepoPath, gateErr := deliveryGateRequiredByMarkerThenTypeClaimedBy(appCtx.RepoPath, gateRepoPath, issueID, gateIssue)
+	if gateErr != nil {
+		return gateErr
+	}
+	if runGate {
+		return runDeliveryGateCheck(resolvedGateRepoPath, issueID, gateIssue.Type, gateIssue.ClaimedBy, gateIssue.Scope)
+	}
+	return nil
+}
+
+func writeTransitionNoOp(cmd *cobra.Command, issueID, to, fieldFlag, human string) {
 	if writeTransitionFields(cmd, issueID, to, fieldFlag) {
 		return
 	}
-	writeCommandResult(cmd, map[string]any{"issue": issueID, "status": to, "noop": true},
-		"no-op: identical payload, nothing appended\n")
+	writeCommandResult(cmd, map[string]any{"issue": issueID, "status": to, "noop": true}, "%s", human)
+}
+
+func writeTransitionOutcome(cmd *cobra.Command, issueID, to, fieldFlag string, plan ops.TransitionPlan) {
+	if writeTransitionFields(cmd, issueID, to, fieldFlag) {
+		return
+	}
+	if plan.Amendment {
+		writeCommandResult(cmd, map[string]any{"issue": issueID, "status": to, "amendment": true}, "%s", plan.Human)
+		return
+	}
+	writeCommandResult(cmd, map[string]string{"issue": issueID, "status": to}, "%s", plan.Human)
 }
 
 func writeTransitionFields(cmd *cobra.Command, issueID, to, fieldFlag string) bool {
@@ -335,47 +343,17 @@ func isIssueUncited(issueID string, appCtx *config.Context) bool {
 }
 
 func checkAndWarnParentStoryStatus(index materialize.Index, currentIssueID string, cmd *cobra.Command) error {
-	currentEntry, ok := index[currentIssueID]
-	if !ok {
-		return fmt.Errorf("current issue not found in index: %s", currentIssueID)
+	plain := make(map[string]ops.TransitionIndexEntry, len(index))
+	for id, entry := range index {
+		plain[id] = ops.TransitionIndexEntry{Status: entry.Status, Parent: entry.Parent, Children: entry.Children}
 	}
-
-	parentID := currentEntry.Parent
-	if parentID == "" {
-		return nil
+	notice, err := ops.ParentStoryWarning(currentIssueID, plain)
+	if err != nil {
+		return err
 	}
-
-	parentEntry, ok := index[parentID]
-	if !ok {
-		return fmt.Errorf("parent issue not found: %s", parentID)
+	if notice != "" {
+		_, _ = fmt.Fprint(cmd.ErrOrStderr(), notice)
 	}
-
-	if parentEntry.Status != "in-progress" {
-		return nil
-	}
-
-	allSiblingsDone := true
-	for _, siblingID := range parentEntry.Children {
-		siblingEntry, ok := index[siblingID]
-		if !ok {
-			continue
-		}
-		if siblingID == currentIssueID {
-			continue
-		}
-		if siblingEntry.Status != "done" {
-			allSiblingsDone = false
-			break
-		}
-	}
-
-	if allSiblingsDone {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "\n"+
-			"WARNING: All tasks under %s are done but the story is still in-progress.\n"+
-			"Run: arm transition %s --to done --outcome \"...\"\n\n",
-			parentID, parentID)
-	}
-
 	return nil
 }
 
@@ -538,22 +516,6 @@ func boundWorktreeForDelivery(repoPath, issueID string) (string, bool, error) {
 		return invoking, true, nil
 	}
 	return discoverIssueBoundWorktreeIndependentOfCheckout(repoPath, issueID)
-}
-
-func seedDoneSnapshotFromLive(live *materialize.Issue, payload *ops.Payload, sameStatus bool) {
-	if !sameStatus || live == nil {
-		return
-	}
-	if payload.Base == "" && payload.Tip == "" && live.Base != "" && live.Tip != "" {
-		payload.Base = live.Base
-		payload.Tip = live.Tip
-	}
-	if payload.Branch == "" {
-		payload.Branch = live.Branch
-	}
-	if payload.IntegrationBranch == "" {
-		payload.IntegrationBranch = live.IntegrationBranch
-	}
 }
 
 func fillDoneSnapshot(appCtx *config.Context, issueID string, live *materialize.Issue, payload *ops.Payload) error {
