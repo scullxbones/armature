@@ -53,14 +53,13 @@ func recoverSpacedWorktree(worktree, issue string, args []string, sentinel strin
 	if worktree != sentinel {
 		return worktree, issue, args
 	}
-	switch {
-	case issue != "" && len(args) == 1:
+	if issue != "" && len(args) == 1 {
 		return args[0], issue, nil
-	case issue == "" && len(args) == 2:
-		return args[1], args[0], nil
-	default:
-		return worktree, issue, args
 	}
+	if issue == "" && len(args) == 2 {
+		return args[1], args[0], nil
+	}
+	return worktree, issue, args
 }
 
 func resolveIssueArgument(flag string, args []string) (string, error) {
