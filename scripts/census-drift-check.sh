@@ -76,11 +76,12 @@ echo "Checking Confidence States..."
 
 # Confidence states aren't enumerated in a const block; they're documented in
 # the --confidence flag help text (draft/verified) plus a literal check for
-# the "inferred" provenance value in claim.go. Extract from both sources.
+# the "inferred" provenance value. That check lives in internal/claim; the
+# command file is still scanned so a literal left there is not dropped.
 CODE_CONFIDENCE=$( {
     grep -h 'confidence level:' "$REPO_ROOT/cmd/armature/create.go" | \
         sed -n 's/.*confidence level: \([a-z]*\) or \([a-z]*\).*/\1\n\2/p'
-    grep -oE '"inferred"' "$REPO_ROOT/cmd/armature/claim.go" | tr -d '"'
+    grep -h -oE '"inferred"' "$REPO_ROOT/cmd/armature/claim.go" "$REPO_ROOT/internal/claim/"*.go | tr -d '"'
 } | sort -u)
 
 # Extract from census

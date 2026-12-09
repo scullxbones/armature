@@ -403,6 +403,41 @@ else
     pass "uppercase digest refused"
 fi
 
+echo "Test 10: a runner without unzip extracts the archive with python..."
+write_pin "$WORKDIR/pin-py" "$SHA_A  $URL_A  bin/make.exe"
+CURL_BIN=$(new_curl ok)
+NO_UNZIP="$WORKDIR/no-unzip"
+rm -rf "$NO_UNZIP"
+mkdir -p "$NO_UNZIP"
+for cmd in bash python3 sha256sum cp mkdir rm chmod cat grep awk tr mktemp; do
+    src=$(command -v "$cmd" || true)
+    if [[ -n "$src" ]]; then
+        ln -s "$src" "$NO_UNZIP/$cmd"
+    fi
+done
+if [[ ! -x "$NO_UNZIP/python3" ]]; then
+    fail "python3 is required to prove the unzip fallback"
+else
+    set +e
+    PATH="$NO_UNZIP" \
+    MAKE_PIN_FILE="$WORKDIR/pin-py" \
+    MAKE_CURL="$CURL_BIN" \
+    MAKE_INSTALL_ROOT="$WORKDIR/gnumake-4.4.1" \
+    MAKE_FETCH_ATTEMPTS=2 \
+    MAKE_FETCH_BACKOFF_SECS=0 \
+    GITHUB_PATH="$WORKDIR/github-path" \
+    bash "$SCRIPT" >"$WORKDIR/out" 2>"$WORKDIR/err"
+    PY_STATUS=$?
+    set -e
+    if [[ "$PY_STATUS" -ne 0 ]]; then
+        fail "python zip extract exited $PY_STATUS: $(cat "$WORKDIR/err")"
+    elif ! grep -q 'GNU Make 4.4.1' "$WORKDIR/out"; then
+        fail "python zip extract did not publish make: $(cat "$WORKDIR/out")"
+    else
+        pass "python extracts the archive when unzip is absent"
+    fi
+fi
+
 echo "Test 9: a non-positive attempt budget fails closed..."
 write_pin "$WORKDIR/pin-one" "$SHA_A  $URL_A  bin/make.exe"
 CURL_BIN=$(new_curl fail-once)
