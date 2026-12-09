@@ -1429,12 +1429,7 @@ func TestExecuteHarnessSetupSkipsUnownedConfig(t *testing.T) {
 	codexPath := filepath.Join(codexDir, "config.toml")
 	require.NoError(t, os.WriteFile(codexPath, []byte("# Some other config\nkey = \"value\"\n"), 0o600))
 
-	req := bootstrap.PlanRequest{
-		Platforms: []bootstrap.Platform{bootstrap.PlatformCodex},
-		Target:    bootstrap.TargetLocal,
-		WithHooks: true,
-	}
-	plan, err := bootstrap.BuildPlan(req)
+	plan, err := bootstrap.PrepareHarness([]string{"codex"}, false, true)
 	require.NoError(t, err)
 
 	results, err := executeHarnessSetup(cmd, plan, repo, false)
@@ -1444,7 +1439,7 @@ func TestExecuteHarnessSetupSkipsUnownedConfig(t *testing.T) {
 	for _, result := range results {
 		if result.Artifact == bootstrap.ArtifactHarnessHookConfig && result.Status == bootstrap.StatusSkipped {
 			foundSkipped = true
-			assert.Equal(t, bootstrap.PlatformCodex, result.Platform)
+			assert.Equal(t, "codex", string(result.Platform))
 			assert.Equal(t, "existing config not managed by Armature", result.Note)
 			break
 		}
@@ -2425,7 +2420,7 @@ func TestMigrateLegacySingleBranchOpsRollsBackOnCommitFailure_P1(t *testing.T) {
 	require.True(t, wasTrackedBefore, ".armature should be tracked before migration")
 
 	restoreGit := interceptGitCommit(t)
-	migratedFlag, backupDir, preMigrationSHA, _, err := migrateLegacySingleBranchOps(testEnv(t), repo)
+	migratedFlag, backupDir, preMigrationSHA, _, _, err := migrateLegacySingleBranchOps(testEnv(t), repo)
 	restoreGit()
 
 	require.Error(t, err, "migration should fail because git commit was intercepted")
@@ -2454,7 +2449,7 @@ func TestMigrateLegacySingleBranchOpsRollsBackOnCommitFailure_P1(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, dirty, "working tree should be clean after rollback (no dangling staged removals)")
 
-	migratedRetry, backupDirRetry, preMigrationSHARetry, _, errRetry := migrateLegacySingleBranchOps(testEnv(t), repo)
+	migratedRetry, backupDirRetry, preMigrationSHARetry, _, _, errRetry := migrateLegacySingleBranchOps(testEnv(t), repo)
 	require.NoError(t, errRetry, "retry migration (without signing failure) should succeed")
 	assert.True(t, migratedRetry, "retry migration should report success")
 	assert.NotEmpty(t, backupDirRetry, "retry migration should return a backup dir path")

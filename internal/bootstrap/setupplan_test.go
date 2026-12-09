@@ -1,4 +1,4 @@
-package reposetup
+package bootstrap
 
 import (
 	"go/parser"
@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/bootstrap"
 	"github.com/scullxbones/armature/internal/config"
 	"github.com/stretchr/testify/require"
 )
@@ -506,20 +505,20 @@ func TestLegacyAndBackupNotes_REQ_LNGHZN_S1(t *testing.T) {
 
 func TestHumanArtifactLine_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
-	line, ok := humanArtifactLine(bootstrap.HarnessArtifactResult{
-		Platform: "claude", Artifact: "skills", Status: bootstrap.StatusOK, Action: bootstrap.ActionInstall,
+	line, ok := humanArtifactLine(HarnessArtifactResult{
+		Platform: "claude", Artifact: "skills", Status: StatusOK, Action: ActionInstall,
 	})
 	require.False(t, ok)
 	require.Empty(t, line)
 
-	line, ok = humanArtifactLine(bootstrap.HarnessArtifactResult{
-		Platform: "codex", Artifact: "skills", Status: bootstrap.StatusUnsupported,
+	line, ok = humanArtifactLine(HarnessArtifactResult{
+		Platform: "codex", Artifact: "skills", Status: StatusUnsupported,
 	})
 	require.True(t, ok)
 	require.Equal(t, "  skills (codex): unsupported\n", line)
 
-	line, ok = humanArtifactLine(bootstrap.HarnessArtifactResult{
-		Platform: "claude", Artifact: "harness_hook_config", Status: bootstrap.StatusSkipped, Note: "kept",
+	line, ok = humanArtifactLine(HarnessArtifactResult{
+		Platform: "claude", Artifact: "harness_hook_config", Status: StatusSkipped, Note: "kept",
 	})
 	require.True(t, ok)
 	require.Equal(t, "  harness_hook_config (claude): kept\n", line)
@@ -530,31 +529,31 @@ func TestHarnessRequestAndReject_REQ_THINCMD(t *testing.T) {
 	req, err := harnessRequest(nil, false, false)
 	require.NoError(t, err)
 	require.Empty(t, req.Platforms)
-	require.Equal(t, bootstrap.TargetLocal, req.Target)
+	require.Equal(t, targetLocal, req.Target)
 	require.False(t, req.WithHooks)
 
 	req, err = harnessRequest([]string{"claude"}, true, true)
 	require.NoError(t, err)
-	require.Equal(t, []bootstrap.Platform{bootstrap.PlatformClaude}, req.Platforms)
-	require.Equal(t, bootstrap.TargetGlobal, req.Target)
+	require.Equal(t, []Platform{platformClaude}, req.Platforms)
+	require.Equal(t, targetGlobal, req.Target)
 	require.True(t, req.WithHooks)
 
 	_, err = harnessRequest([]string{"nope"}, false, false)
 	require.EqualError(t, err, "build harness setup plan: unknown platform: nope")
 
-	plan, err := bootstrap.BuildPlan(bootstrap.PlanRequest{Platforms: []bootstrap.Platform{bootstrap.PlatformCodex}})
+	plan, err := buildPlan(planRequest{Platforms: []Platform{platformCodex}})
 	require.NoError(t, err)
 	require.NoError(t, rejectUnsupportedRequest(nil, plan, false))
 	require.EqualError(t, rejectUnsupportedRequest([]string{"codex"}, plan, false),
 		"platform codex has no supported requested artifacts")
-	withHooks, err := bootstrap.BuildPlan(bootstrap.PlanRequest{
-		Platforms: []bootstrap.Platform{bootstrap.PlatformCodex}, WithHooks: true,
+	withHooks, err := buildPlan(planRequest{
+		Platforms: []Platform{platformCodex}, WithHooks: true,
 	})
 	require.NoError(t, err)
 	require.NoError(t, rejectUnsupportedRequest([]string{"codex"}, withHooks, true))
 
-	mixed, err := bootstrap.BuildPlan(bootstrap.PlanRequest{
-		Platforms: []bootstrap.Platform{bootstrap.PlatformClaude, bootstrap.PlatformDevin},
+	mixed, err := buildPlan(planRequest{
+		Platforms: []Platform{platformClaude, platformDevin},
 		WithHooks: true,
 	})
 	require.NoError(t, err)

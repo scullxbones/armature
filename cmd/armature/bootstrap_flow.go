@@ -5,17 +5,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/scullxbones/armature/internal/bootstrap"
 	"github.com/scullxbones/armature/internal/config"
 	"github.com/scullxbones/armature/internal/ops"
-	"github.com/scullxbones/armature/internal/reposetup"
 	"github.com/scullxbones/armature/internal/worker"
 	"github.com/spf13/cobra"
 )
 
 func planHarness(names []string, global, withHooks bool) (bootstrap.Plan, error) {
-	return reposetup.Harness(names, global, withHooks)
+	return bootstrap.PrepareHarness(names, global, withHooks)
 }
 
 func reportRepoSetupFailure(cmd *cobra.Command, format string, result RepoSetupResult, err error) error {
@@ -68,7 +68,7 @@ func reportBootstrapSuccess(
 		return nil
 	}
 	for _, result := range harness {
-		if line, ok := reposetup.HumanLine(result); ok {
+		if line, ok := bootstrap.HumanLine(result); ok {
 			_, _ = fmt.Fprint(cmd.OutOrStdout(), line)
 		}
 	}
@@ -85,11 +85,18 @@ type repoSetup struct {
 	legacyBackup       string
 	preMigrationSHA    string
 	migrationCommitted bool
+	legacyLine         string
 	dualMigrated       bool
+	dualLine           string
+	guideLine          string
+	dualAdd            string
+	dualRemove         string
+	dualWarn           string
 	worktreePath       string
 	collapsed          bool
 	issuesDir          string
 	fresh              bool
+	drive              bootstrap.Drive
 	legacyConfig       *config.Config
 	legacyConfigErr    error
 	result             RepoSetupResult
@@ -126,14 +133,14 @@ func runRepoSetup(cmd *cobra.Command, repoPath string) (RepoSetupResult, error) 
 func (st *repoSetup) guard() error {
 	client := gitWith(st.env, st.repoPath)
 	branch, branchErr := client.CurrentBranch()
-	if err := reposetup.AdmitRepo(branch, branchErr == nil, st.repoPath, false); err != nil {
+	if err := bootstrap.Guard(branch, branchErr == nil, st.repoPath, false, false); err != nil {
 		return err
 	}
 	dirty, err := client.IsWorkingTreeDirty()
 	if err != nil {
 		return fmt.Errorf("check working tree: %w", err)
 	}
-	if err := reposetup.AdmitRepo("main", true, st.repoPath, dirty); err != nil {
+	if err := bootstrap.Guard(branch, branchErr == nil, st.repoPath, true, dirty); err != nil {
 		return err
 	}
 	return st.noteContext()
@@ -148,7 +155,7 @@ func (st *repoSetup) noteContext() error {
 		base = filepath.Base(existing.WorktreePath)
 		unmigrated = config.DetectUnmigratedLayout(existing.WorktreePath, existing.IssuesDir)
 	}
-	custom, admitErr := reposetup.AdmitContext(err == nil, path, base, unmigrated)
+	custom, admitErr := bootstrap.Context(err == nil, path, base, unmigrated)
 	if admitErr != nil {
 		return admitErr
 	}
@@ -157,7 +164,7 @@ func (st *repoSetup) noteContext() error {
 }
 
 func (st *repoSetup) migrateLegacy() error {
-	migrated, backup, sha, committed, err := migrateLegacySingleBranchOps(st.env, st.repoPath)
+	migrated, backup, sha, committed, line, err := migrateLegacySingleBranchOps(st.env, st.repoPath)
 	if err != nil {
 		return fmt.Errorf("migrate legacy single-branch layout: %w", err)
 	}
@@ -165,27 +172,27 @@ func (st *repoSetup) migrateLegacy() error {
 	st.legacyBackup = backup
 	st.preMigrationSHA = sha
 	st.migrationCommitted = committed
+	st.legacyLine = line
 	if migrated {
-		_, _ = fmt.Fprint(st.cmd.OutOrStdout(), reposetup.Notice("legacy", backup))
+		_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), st.legacyLine, backup)
 	}
 	return nil
 }
 
 func (st *repoSetup) collapseDual() error {
-	migrated, backup, err := migrateDualBranchToCollapsed(st.env, st.repoPath)
+	migrated, backup, err := collapseDualLayout(st.env, st.repoPath, st)
 	if err != nil {
 		return st.failLegacy(err, "migrate dual-branch layout to collapsed", "legacy migration rolled back")
 	}
 	st.dualMigrated = migrated
 	if migrated {
-		_, _ = fmt.Fprint(st.cmd.OutOrStdout(), reposetup.Notice("dual", backup))
-		printCollapseMigrationBackupGuidance(st.cmd, backup)
-		add, remove, warn := reposetup.DualSwap()
-		if exErr := updateGitExclude(st.repoPath, add, remove); exErr != nil {
-			_, _ = fmt.Fprintf(st.cmd.ErrOrStderr(), warn, exErr)
+		_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), st.dualLine, backup)
+		_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), st.guideLine, backup)
+		if exErr := updateGitExclude(st.repoPath, st.dualAdd, st.dualRemove); exErr != nil {
+			_, _ = fmt.Fprintf(st.cmd.ErrOrStderr(), st.dualWarn, exErr)
 		}
 	}
-	if err := gitWith(st.env, st.repoPath).CreateOrphanBranch(reposetup.OpsBranch()); err != nil {
+	if err := gitWith(st.env, st.repoPath).CreateOrphanBranch("_armature"); err != nil {
 		return st.failLegacy(err, "create _armature branch", "migration rolled back")
 	}
 	return nil
@@ -197,7 +204,7 @@ func (st *repoSetup) openWorktree() error {
 	if st.customPath != "" {
 		rel, relErr = filepath.Rel(st.repoPath, st.customPath)
 	}
-	worktree, issues, collapsed, add, remove, warn := reposetup.Layout(
+	worktree, issues, collapsed, excludes := bootstrap.Layout(
 		st.repoPath, st.customPath, rel, relErr != nil, st.dualMigrated,
 		worktreeGitFile(filepath.Join(st.repoPath, config.StateDirName)),
 		worktreeGitFile(filepath.Join(st.repoPath, ".arm")),
@@ -205,12 +212,13 @@ func (st *repoSetup) openWorktree() error {
 	st.worktreePath = worktree
 	st.collapsed = collapsed
 	st.issuesDir = issues
-	if err := gitWith(st.env, st.repoPath).AddWorktree(reposetup.OpsBranch(), worktree); err != nil {
+	if err := gitWith(st.env, st.repoPath).AddWorktree("_armature", worktree); err != nil {
 		return st.failLegacy(err, fmt.Sprintf("add %s worktree", filepath.Base(worktree)), "migration rolled back")
 	}
-	for i := range add {
-		if err := updateGitExclude(st.repoPath, add[i], remove[i]); err != nil {
-			_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), warn[i], err)
+	for i := 0; i < excludes.Len(); i++ {
+		_, add, remove, _, stage := excludes.At(i)
+		if err := updateGitExclude(st.repoPath, add, remove); err != nil && len(stage) > 0 {
+			_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), stage[0], err)
 		}
 	}
 	if err := gitWith(st.env, st.repoPath).SetGitConfig("armature.ops-worktree-path", worktree); err != nil {
@@ -226,11 +234,13 @@ func worktreeGitFile(dir string) bool {
 
 func (st *repoSetup) scaffold() error {
 	opsEntries, opsOK, configMissing, load := st.scaffoldFacts()
-	script := reposetup.Scaffold(
+	script := bootstrap.Scaffold(
 		st.collapsed, st.legacyMigrated, st.legacyBackup != "", st.dualMigrated,
 		opsOK, opsEntries, configMissing, load,
 	)
-	st.fresh = script.Fresh()
+	st.drive = script
+	status, _ := script.Status(true)
+	st.fresh = status == "initialized"
 	for i := 0; i < script.Len(); i++ {
 		kind, scope, msg, source, stage := script.At(i)
 		if err := st.execStep(kind, scope, msg, source, stage); err != nil {
@@ -273,12 +283,18 @@ func (st *repoSetup) observeLegacyLoad() int {
 func (st *repoSetup) execStep(kind, scope, msg, source string, stage []string) error {
 	switch kind {
 	case "prepare-dirs":
-		return st.prepareDirs()
-	case "warn-legacy-config", "note-backups", "print-status":
-		st.sideEffect(kind)
+		return st.prepareDirs(stage)
+	case "warn-legacy-config":
+		st.warnLegacyConfig()
+		return nil
+	case "note-backups":
+		st.noteBackups(msg)
+		return nil
+	case "print-status":
+		st.printStatus()
 		return nil
 	case "copy-legacy":
-		return st.copyLegacy()
+		return st.copyLegacy(msg)
 	case "write-config", "write-init-config":
 		return st.writePlannedConfig(source)
 	case "commit-migrated", "commit-init-config":
@@ -304,19 +320,8 @@ func (st *repoSetup) execStep(kind, scope, msg, source string, stage []string) e
 	}
 }
 
-func (st *repoSetup) sideEffect(kind string) {
-	switch kind {
-	case "warn-legacy-config":
-		st.warnLegacyConfig()
-	case "note-backups":
-		st.noteBackups()
-	case "print-status":
-		st.printStatus()
-	}
-}
-
-func (st *repoSetup) prepareDirs() error {
-	for _, rel := range reposetup.Dirs() {
+func (st *repoSetup) prepareDirs(stage []string) error {
+	for _, rel := range stage {
 		dir := filepath.Join(st.issuesDir, rel)
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return fmt.Errorf("create directory %s: %w", dir, err)
@@ -332,13 +337,13 @@ func (st *repoSetup) warnLegacyConfig() {
 		st.legacyConfigErr, legacyConfigPath)
 }
 
-func (st *repoSetup) copyLegacy() error {
+func (st *repoSetup) copyLegacy(format string) error {
 	skipped, err := copyLegacyOpsToNewWorktree(st.legacyBackup, st.issuesDir)
 	if err != nil {
 		return fmt.Errorf("copy legacy ops data (preserved at %s): %w", st.legacyBackup, err)
 	}
-	if msg, ok := reposetup.SkipNote(skipped); ok {
-		_, _ = fmt.Fprint(st.cmd.OutOrStdout(), msg)
+	if skipped > 0 {
+		_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), format, skipped)
 	}
 	return nil
 }
@@ -389,9 +394,10 @@ func (st *repoSetup) writeSchema() error {
 	return writeScaffoldingMonotonic(path, "SCHEMA", []byte(ops.GenerateSchema()), st.cmd.ErrOrStderr())
 }
 
-func (st *repoSetup) noteBackups() {
-	if msg, ok := reposetup.BackupNote(listMigrationBackups(st.repoPath)); ok {
-		_, _ = fmt.Fprint(st.cmd.OutOrStdout(), msg)
+func (st *repoSetup) noteBackups(format string) {
+	names := listMigrationBackups(st.repoPath)
+	if len(names) > 0 {
+		_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), format, strings.Join(names, ", "))
 	}
 }
 
@@ -424,7 +430,7 @@ func (st *repoSetup) installManagedHooks() error {
 
 func (st *repoSetup) ensureWorker() error {
 	ok, _ := worker.CheckWorkerID(armIO(), st.repoPath)
-	if !reposetup.InitWorker(ok) {
+	if ok {
 		return nil
 	}
 	if _, err := worker.Init(armIO(), worker.InitWorkerInput{RepoPath: st.repoPath}); err != nil {
@@ -434,7 +440,7 @@ func (st *repoSetup) ensureWorker() error {
 }
 
 func (st *repoSetup) chainCollapse() error {
-	chained, backup, err := migrateDualBranchToCollapsed(st.env, st.repoPath)
+	chained, backup, err := collapseDualLayout(st.env, st.repoPath, st)
 	if err != nil {
 		return fmt.Errorf("chain dual-branch to collapsed migration after legacy migration: %w", err)
 	}
@@ -444,12 +450,12 @@ func (st *repoSetup) chainCollapse() error {
 	st.collapsed = true
 	st.worktreePath = filepath.Join(st.repoPath, config.StateDirName)
 	st.issuesDir = st.worktreePath
-	_, _ = fmt.Fprint(st.cmd.OutOrStdout(), reposetup.Notice("dual", backup))
-	printCollapseMigrationBackupGuidance(st.cmd, backup)
+	_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), st.dualLine, backup)
+	_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), st.guideLine, backup)
 	if err := gitWith(st.env, st.repoPath).SetGitConfig("armature.ops-worktree-path", st.worktreePath); err != nil {
 		_, _ = fmt.Fprintf(st.cmd.ErrOrStderr(), "Warning: failed to update git config after migration: %v\n", err)
 	}
-	if err := updateGitExclude(st.repoPath, config.StateDirName+"/", ".arm/"); err != nil {
+	if err := updateGitExclude(st.repoPath, st.dualAdd, st.dualRemove); err != nil {
 		_, _ = fmt.Fprintf(st.cmd.ErrOrStderr(), "Warning: failed to update .git/info/exclude after migration: %v\n", err)
 	}
 	if err := os.MkdirAll(filepath.Join(st.issuesDir, "state", "issues"), 0o750); err != nil {
@@ -463,7 +469,7 @@ func (st *repoSetup) chainCollapse() error {
 }
 
 func (st *repoSetup) printStatus() {
-	status, format := reposetup.Status(st.fresh, st.collapsed)
+	status, format := st.drive.Status(st.collapsed)
 	st.result.Status = status
 	_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), format, st.issuesDir)
 }
@@ -513,25 +519,27 @@ func readLegacyFacts(repoPath string) legacyObs {
 	return facts
 }
 
-func migrateLegacySingleBranchOps(env Env, repoPath string) (bool, string, string, bool, error) {
+func migrateLegacySingleBranchOps(env Env, repoPath string) (bool, string, string, bool, string, error) {
 	facts := readLegacyFacts(repoPath)
-	proceed, err := reposetup.Legacy(facts.collapsed, facts.missing, facts.notDir, facts.entries, facts.statErr, facts.readErr)
+	gitClient := gitWith(env, repoPath)
+	proceed, touch, line, err := bootstrap.Legacy(
+		facts.collapsed, facts.missing, facts.notDir, facts.entries, facts.statErr, facts.readErr,
+		gitClient.IsTracked(config.StateDirName),
+	)
 	if err != nil {
-		return false, "", "", false, err
+		return false, "", "", false, "", err
 	}
 	if !proceed {
-		return false, "", "", false, nil
+		return false, "", "", false, "", nil
 	}
 
 	backupDir := uniqueTimestampedDir(repoPath, ".armature.migrated")
-	gitClient := gitWith(env, repoPath)
-	touch := reposetup.TouchIndex(gitClient.IsTracked(config.StateDirName))
 	preMigrationSHA := ""
 	if touch {
 		var err error
 		preMigrationSHA, err = gitClient.HeadSHA()
 		if err != nil {
-			return false, "", preMigrationSHA, false, fmt.Errorf("capture pre-migration HEAD: %w", err)
+			return false, "", preMigrationSHA, false, "", fmt.Errorf("capture pre-migration HEAD: %w", err)
 		}
 		_ = gitClient.RemoveFromIndex(config.StateDirName) //nolint:errcheck // re-staged on the rename failure path
 	}
@@ -540,12 +548,12 @@ func migrateLegacySingleBranchOps(env Env, repoPath string) (bool, string, strin
 	if err := os.Rename(legacyArmatureDir, backupDir); err != nil {
 		if touch {
 			if addErr := gitClient.AddPaths([]string{config.StateDirName}); addErr != nil {
-				return false, "", preMigrationSHA, false, fmt.Errorf(
+				return false, "", preMigrationSHA, false, "", fmt.Errorf(
 					"backup legacy .armature directory: %w; re-stage .armature after failed rename: %w", err, addErr,
 				)
 			}
 		}
-		return false, "", preMigrationSHA, false, fmt.Errorf("backup legacy .armature directory: %w", err)
+		return false, "", preMigrationSHA, false, "", fmt.Errorf("backup legacy .armature directory: %w", err)
 	}
 
 	if touch {
@@ -553,33 +561,46 @@ func migrateLegacySingleBranchOps(env Env, repoPath string) (bool, string, strin
 			"chore: migrate legacy .armature to dual-branch layout", config.StateDirName,
 		); err != nil {
 			if restoreErr := os.Rename(backupDir, legacyArmatureDir); restoreErr != nil {
-				return false, "", preMigrationSHA, false, fmt.Errorf(
+				return false, "", preMigrationSHA, false, "", fmt.Errorf(
 					"commit legacy .armature removal: %w; restore .armature from backup %s: %w",
 					err, backupDir, restoreErr,
 				)
 			}
 			if restoreIndexErr := gitClient.AddPaths([]string{config.StateDirName}); restoreIndexErr != nil {
-				return false, "", preMigrationSHA, false, fmt.Errorf(
+				return false, "", preMigrationSHA, false, "", fmt.Errorf(
 					"commit legacy .armature removal: %w; re-add .armature to index after rollback: %w",
 					err, restoreIndexErr,
 				)
 			}
-			return false, "", preMigrationSHA, false, fmt.Errorf("commit legacy .armature removal: %w", err)
+			return false, "", preMigrationSHA, false, "", fmt.Errorf("commit legacy .armature removal: %w", err)
 		}
 	}
-	return true, backupDir, preMigrationSHA, touch, nil
+	return true, backupDir, preMigrationSHA, touch, line, nil
 }
 
 func migrateDualBranchToCollapsed(env Env, repoPath string) (bool, string, error) {
+	return collapseDualLayout(env, repoPath, nil)
+}
+
+func collapseDualLayout(env Env, repoPath string, st *repoSetup) (bool, string, error) {
 	armFile, inner, innerErr, dirtyErr, paths, untracked, ignored := readCollapseFacts(env, repoPath)
-	skip, debris, err := reposetup.Collapse(armFile, inner, innerErr, dirtyErr, paths, untracked, ignored)
+	_, skip, debris, commit, dualFmt, guideFmt, add, remove, warn, err := bootstrap.Collapse(
+		armFile, inner, innerErr, dirtyErr, paths, untracked, ignored, false,
+	)
 	if err != nil {
 		return false, "", err
 	}
 	if skip {
 		return false, "", nil
 	}
-	return runCollapse(env, repoPath, debris)
+	if st != nil {
+		st.dualLine = dualFmt
+		st.guideLine = guideFmt
+		st.dualAdd = add
+		st.dualRemove = remove
+		st.dualWarn = warn
+	}
+	return runCollapse(env, repoPath, debris, commit)
 }
 
 func readCollapseFacts(env Env, repoPath string) (armFile bool, inner int, innerErr, dirtyErr string, paths []string, untracked, ignored []bool) {
@@ -598,7 +619,11 @@ func readCollapseFacts(env Env, repoPath string) (armFile bool, inner int, inner
 		inner = 2
 		innerErr = err.Error()
 	}
-	if !reposetup.NeedDirt(armFile, inner) {
+	need, _, _, _, _, _, _, _, _, probeErr := bootstrap.Collapse(armFile, inner, "", "", nil, nil, nil, true)
+	if probeErr != nil {
+		return armFile, inner, innerErr, probeErr.Error(), nil, nil, nil
+	}
+	if !need {
 		return armFile, inner, innerErr, "", nil, nil, nil
 	}
 	entries, err := gitWith(env, armPath).DirtyEntries()
@@ -613,9 +638,9 @@ func readCollapseFacts(env Env, repoPath string) (armFile bool, inner int, inner
 	return armFile, inner, innerErr, "", paths, untracked, ignored
 }
 
-func runCollapse(env Env, repoPath string, debris []string) (bool, string, error) {
+func runCollapse(env Env, repoPath string, debris []string, commit string) (bool, string, error) {
 	armPath := filepath.Join(repoPath, ".arm")
-	if err := commitCollapseDebris(env, armPath, debris); err != nil {
+	if err := commitCollapseDebris(env, armPath, debris, commit); err != nil {
 		return false, "", err
 	}
 	preSHA, backup, err := snapshotArmWorktree(env, repoPath, armPath)
@@ -634,15 +659,15 @@ func runCollapse(env Env, repoPath string, debris []string) (bool, string, error
 	return true, backup, nil
 }
 
-func commitCollapseDebris(env Env, armPath string, debris []string) error {
-	if !reposetup.Stage(debris) {
+func commitCollapseDebris(env Env, armPath string, debris []string, commit string) error {
+	if len(debris) == 0 {
 		return nil
 	}
 	client := gitWith(env, armPath)
 	if err := client.AddPaths(debris); err != nil {
 		return fmt.Errorf("stage pre-LNGHZN-B1 sources debris for reconciliation: %w", err)
 	}
-	if err := client.CommitWithMessage(reposetup.DebrisCommit()); err != nil {
+	if err := client.CommitWithMessage(commit); err != nil {
 		return fmt.Errorf("commit pre-LNGHZN-B1 sources debris: %w", err)
 	}
 	return nil
@@ -668,17 +693,17 @@ func flattenCollapsed(env Env, repoPath, newPath, armPath, backup, preSHA string
 		_, cfgErr := os.Stat(filepath.Join(inner, "config.json"))
 		legacyConfig = cfgErr == nil
 	}
-	active, copyConfig := reposetup.Flatten(statErr == nil, legacyConfig)
+	active, copyConfig, commit, roots := bootstrap.Flatten(statErr == nil, legacyConfig)
 	if active {
-		if err := applyFlatten(env, repoPath, newPath, armPath, backup, preSHA, inner, copyConfig); err != nil {
+		if err := applyFlatten(env, repoPath, newPath, armPath, backup, preSHA, inner, copyConfig, commit, roots); err != nil {
 			return err
 		}
 	}
 	if err := gitWith(env, repoPath).SetGitConfig("armature.ops-worktree-path", newPath); err != nil {
-		if reposetup.Rollback(active) {
-			return rollbackCollapse(env, repoPath, newPath, armPath, backup, preSHA, fmt.Errorf("set git config: %w", err))
+		if !active {
+			return rollbackCollapse(env, repoPath, newPath, armPath, backup, preSHA, roots, fmt.Errorf("set git config: %w", err))
 		}
-		return reposetup.ConfigError(err, newPath, backup)
+		return bootstrap.ConfigError(err, newPath, backup)
 	}
 	_ = gitWith(env, repoPath).UnsetGitConfig("armature.mode") //nolint:errcheck // mode is retired; unset is best-effort
 	return nil
@@ -688,9 +713,11 @@ func applyFlatten(
 	env Env,
 	repoPath, newPath, armPath, backup, preSHA, inner string,
 	copyConfig bool,
+	commit string,
+	roots []string,
 ) error {
 	rb := func(cause error) error {
-		return rollbackCollapse(env, repoPath, newPath, armPath, backup, preSHA, cause)
+		return rollbackCollapse(env, repoPath, newPath, armPath, backup, preSHA, roots, cause)
 	}
 	if _, err := copyLegacyOpsToNewWorktree(inner, newPath); err != nil {
 		return rb(fmt.Errorf("copy legacy ops to worktree root: %w", err))
@@ -708,32 +735,32 @@ func applyFlatten(
 		return rb(fmt.Errorf("remove untracked stale nested %s subtree: %w", config.StateDirName, err))
 	}
 	var stage []string
-	for _, rel := range reposetup.Roots() {
+	for _, rel := range roots {
 		if _, err := os.Stat(filepath.Join(newPath, rel)); err == nil {
 			stage = append(stage, rel)
 		}
 	}
-	if reposetup.Stage(stage) {
+	if len(stage) > 0 {
 		if err := client.AddPaths(stage); err != nil {
 			return rb(fmt.Errorf("stage collapsed layout files: %w", err))
 		}
 	}
-	if err := client.CommitPathsNoVerify(reposetup.FlattenCommit(), "."); err != nil {
+	if err := client.CommitPathsNoVerify(commit, "."); err != nil {
 		return rb(fmt.Errorf("commit collapsed layout: %w", err))
 	}
 	return nil
 }
 
-func rollbackCollapse(env Env, repoPath, newPath, armPath, backup, preSHA string, cause error) error {
+func rollbackCollapse(env Env, repoPath, newPath, armPath, backup, preSHA string, roots []string, cause error) error {
 	if resetErr := gitWith(env, newPath).ResetHard(preSHA); resetErr != nil {
 		return fmt.Errorf("%w; additionally, reset collapsed worktree failed: %w (backup at %s)", cause, resetErr, backup)
 	}
-	for _, rel := range reposetup.Roots() {
+	for _, rel := range roots {
 		if removeErr := os.RemoveAll(filepath.Join(newPath, rel)); removeErr != nil {
 			return fmt.Errorf("%w; additionally, remove flattened %s during rollback: %w (backup at %s)", cause, rel, removeErr, backup)
 		}
 	}
-	for _, rel := range reposetup.Roots() {
+	for _, rel := range roots {
 		snapshotPath := filepath.Join(backup, rel)
 		if _, statErr := os.Lstat(snapshotPath); statErr != nil {
 			if os.IsNotExist(statErr) {

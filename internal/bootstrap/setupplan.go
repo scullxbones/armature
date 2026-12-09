@@ -1,12 +1,10 @@
-package reposetup
+package bootstrap
 
 import (
 	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
-
-	"github.com/scullxbones/armature/internal/bootstrap"
 )
 
 // StateDirName is the collapsed ops directory. It matches config.StateDirName.
@@ -628,8 +626,8 @@ func strandedBackupNote(names []string) (string, bool) {
 }
 
 // HumanArtifactLine is the human line for a skipped or unsupported harness artifact.
-func humanArtifactLine(r bootstrap.HarnessArtifactResult) (string, bool) {
-	if r.Status != bootstrap.StatusUnsupported && r.Status != bootstrap.StatusSkipped {
+func humanArtifactLine(r HarnessArtifactResult) (string, bool) {
+	if r.Status != StatusUnsupported && r.Status != StatusSkipped {
 		return "", false
 	}
 	msg := string(r.Status)
@@ -641,24 +639,24 @@ func humanArtifactLine(r bootstrap.HarnessArtifactResult) (string, bool) {
 
 // HarnessRequest maps CLI flags onto a PlanRequest. Names are parsed; an empty list stays empty
 // so BuildPlan applies its default platforms.
-func harnessRequest(names []string, global, withHooks bool) (bootstrap.PlanRequest, error) {
-	var platforms []bootstrap.Platform
+func harnessRequest(names []string, global, withHooks bool) (planRequest, error) {
+	var platforms []Platform
 	for _, name := range names {
-		parsed, err := bootstrap.ParsePlatform(name)
+		parsed, err := parsePlatform(name)
 		if err != nil {
-			return bootstrap.PlanRequest{}, fmt.Errorf("build harness setup plan: %w", err)
+			return planRequest{}, fmt.Errorf("build harness setup plan: %w", err)
 		}
 		platforms = append(platforms, parsed)
 	}
-	target := bootstrap.TargetLocal
+	target := targetLocal
 	if global {
-		target = bootstrap.TargetGlobal
+		target = targetGlobal
 	}
-	return bootstrap.PlanRequest{Platforms: platforms, Target: target, WithHooks: withHooks}, nil
+	return planRequest{Platforms: platforms, Target: target, WithHooks: withHooks}, nil
 }
 
 // RejectUnsupportedRequest refuses an explicit platform list whose requested artifacts are all unsupported.
-func rejectUnsupportedRequest(requested []string, plan bootstrap.Plan, withHooks bool) error {
+func rejectUnsupportedRequest(requested []string, plan Plan, withHooks bool) error {
 	if len(requested) == 0 {
 		return nil
 	}
@@ -671,14 +669,14 @@ func rejectUnsupportedRequest(requested []string, plan bootstrap.Plan, withHooks
 	return nil
 }
 
-func rowHasRequestedArtifact(skills, plugin, hooks bootstrap.ActionKind, withHooks bool) bool {
-	if skills != bootstrap.ActionUnsupported {
+func rowHasRequestedArtifact(skills, plugin, hooks ActionKind, withHooks bool) bool {
+	if skills != ActionUnsupported {
 		return true
 	}
-	if plugin != bootstrap.ActionUnsupported {
+	if plugin != ActionUnsupported {
 		return true
 	}
-	if withHooks && hooks != bootstrap.ActionUnsupported {
+	if withHooks && hooks != ActionUnsupported {
 		return true
 	}
 	return false

@@ -1799,40 +1799,6 @@
         "Secrets"
       ]
     },
-    "internal/reposetup": {
-      "count": 29,
-      "names": [
-        "AdmitContext",
-        "AdmitRepo",
-        "BackupNote",
-        "Collapse",
-        "ConfigError",
-        "DebrisCommit",
-        "Dirs",
-        "DualSwap",
-        "Flatten",
-        "FlattenCommit",
-        "Harness",
-        "HumanLine",
-        "InitWorker",
-        "Layout",
-        "Legacy",
-        "NeedDirt",
-        "Notice",
-        "OpsBranch",
-        "Rollback",
-        "Roots",
-        "Scaffold",
-        "Script",
-        "Script.At",
-        "Script.Fresh",
-        "Script.Len",
-        "SkipNote",
-        "Stage",
-        "Status",
-        "TouchIndex"
-      ]
-    },
     "internal/review": {
       "count": 77,
       "names": [

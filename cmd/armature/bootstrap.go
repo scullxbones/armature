@@ -15,7 +15,6 @@ import (
 	"github.com/scullxbones/armature/internal/config"
 	"github.com/scullxbones/armature/internal/harnesshook"
 	"github.com/scullxbones/armature/internal/ops"
-	"github.com/scullxbones/armature/internal/reposetup"
 	"github.com/scullxbones/armature/internal/skillsembed"
 	"github.com/spf13/cobra"
 )
@@ -718,10 +717,6 @@ func copyRecursive(src string, dst string) (int, error) {
 	}
 
 	return 0, nil
-}
-
-func printCollapseMigrationBackupGuidance(cmd *cobra.Command, backupDir string) {
-	_, _ = fmt.Fprint(cmd.OutOrStdout(), reposetup.Notice("guidance", backupDir))
 }
 
 func updateGitExclude(repoPath string, addPattern, removePattern string) error {
