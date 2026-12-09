@@ -327,18 +327,20 @@ type layoutPlan struct {
 // PlanLayout chooses the ops worktree and the exclude edits that follow worktree add.
 func planLayout(f layoutFacts) layoutPlan {
 	var plan layoutPlan
-	switch {
-	case f.CustomPath != "":
+	if f.CustomPath != "" {
 		plan.WorktreePath = f.CustomPath
 		plan.Collapsed = true
-	case f.DualMigrated || f.AlreadyCollapsed:
-		plan.WorktreePath = filepath.Join(f.RepoPath, stateDirName)
-		plan.Collapsed = true
-	case f.PreExistingArm:
-		plan.WorktreePath = filepath.Join(f.RepoPath, armWorktreeDir)
-	default:
-		plan.WorktreePath = filepath.Join(f.RepoPath, stateDirName)
-		plan.Collapsed = true
+	} else {
+		switch {
+		case f.DualMigrated || f.AlreadyCollapsed:
+			plan.WorktreePath = filepath.Join(f.RepoPath, stateDirName)
+			plan.Collapsed = true
+		case f.PreExistingArm:
+			plan.WorktreePath = filepath.Join(f.RepoPath, armWorktreeDir)
+		default:
+			plan.WorktreePath = filepath.Join(f.RepoPath, stateDirName)
+			plan.Collapsed = true
+		}
 	}
 	if !f.DualMigrated {
 		if ex, ok := layoutExclude(f, plan.Collapsed); ok {

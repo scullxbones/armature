@@ -71,14 +71,9 @@ func Collapse(armFile bool, inner int, innerErr, dirtyErr string, paths []string
 		DirtyErr: dirtyErr,
 	}
 	for i, path := range paths {
-		entry := dirtyPath{Path: path}
-		if i < len(untracked) {
-			entry.Untracked = untracked[i]
-		}
-		if i < len(ignored) {
-			entry.Ignored = ignored[i]
-		}
-		facts.Dirty = append(facts.Dirty, entry)
+		facts.Dirty = append(facts.Dirty, dirtyPath{
+			Path: path, Untracked: untracked[i], Ignored: ignored[i],
+		})
 	}
 	plan, err := planCollapse(facts)
 	if err != nil {
