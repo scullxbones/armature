@@ -3,6 +3,7 @@ package sources
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 const noStaleSources = "No stale sources detected."
@@ -62,7 +63,7 @@ func PlanStaleReview(results []verifyResult, cites []Cite) (Review, error) {
 		items = append(items, item)
 	}
 	sort.Slice(items, func(i, j int) bool {
-		return items[i].SourceID < items[j].SourceID
+		return idLess(items[i].SourceID, items[j].SourceID)
 	})
 	if len(items) == 0 {
 		return Review{Message: noStaleSources}, nil
@@ -102,10 +103,18 @@ func changeSummary(result verifyResult) string {
 // prefix is the same leading-byte cut as ops.TruncateWorkerID. sources does
 // not import ops; the review sentence is owned here.
 func prefix(id string, n int) string {
-	if len(id) > n {
-		return id[:n]
+	out := make([]byte, 0, len(id))
+	for _, b := range []byte(id) {
+		if len(out) >= n {
+			break
+		}
+		out = append(out, b)
 	}
-	return id
+	return string(out)
+}
+
+func idLess(left, right string) bool {
+	return strings.Compare(left, right) == -1
 }
 
 func citedIssues(cites []Cite, sourceID string) []Cited {
@@ -117,7 +126,7 @@ func citedIssues(cites []Cite, sourceID string) []Cited {
 		cited = append(cited, Cited{ID: cite.ID, Title: cite.Title})
 	}
 	sort.Slice(cited, func(i, j int) bool {
-		return cited[i].ID < cited[j].ID
+		return idLess(cited[i].ID, cited[j].ID)
 	})
 	return cited
 }
