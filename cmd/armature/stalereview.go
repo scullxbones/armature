@@ -52,7 +52,7 @@ func newStaleReviewCmd() *cobra.Command {
 				printStaleReview(cmd, plan)
 				return nil
 			}
-			return applyStaleReview(cmd, execState, logPath, workerID, plan, nowEpoch())
+			return applyStaleReview(cmd, execState, logPath, workerID, plan)
 		},
 	}
 }
@@ -100,7 +100,7 @@ func printStaleReview(cmd *cobra.Command, plan sources.Review) {
 	_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
 }
 
-func applyStaleReview(cmd *cobra.Command, execState *executionState, logPath, workerID string, plan sources.Review, now int64) error {
+func applyStaleReview(cmd *cobra.Command, execState *executionState, logPath, workerID string, plan sources.Review) error {
 	final, err := runStaleReviewTUI(staleTUIItems(plan.Items), workerID)
 	if err != nil {
 		return err
@@ -110,7 +110,8 @@ func applyStaleReview(cmd *cobra.Command, execState *executionState, logPath, wo
 	for i := range raw {
 		codes[i] = int(raw[i])
 	}
-	for _, note := range sources.PlanReviewNotes(plan.Items, codes, workerID, now) {
+	// Sample after the TUI returns so a long interactive session is not backdated.
+	for _, note := range sources.PlanReviewNotes(plan.Items, codes, workerID, nowEpoch()) {
 		op := ops.Op{
 			Type:      ops.OpNote,
 			TargetID:  note.IssueID,
