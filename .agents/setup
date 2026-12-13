@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+start=$SECONDS
+go_version=$(awk '$1 == "go" { print $2; exit }' go.mod)
+case "$(uname -m)" in
+  x86_64|amd64) arch=amd64 ;;
+  aarch64|arm64) arch=arm64 ;;
+  *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+go_dir="$HOME/.local/share/armature/go-$go_version"
+bin_dir="$HOME/.local/bin"
+mkdir -p "$bin_dir" "$(dirname "$go_dir")"
+export PATH="$bin_dir:$PATH"
+
+echo "==> Go $go_version"
+if [[ ! -x "$go_dir/bin/go" ]] || [[ $("$go_dir/bin/go" version) != "go version go$go_version "* ]]; then
+  archive="go$go_version.linux-$arch.tar.gz"
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  curl -fsSL --compressed --retry 3 'https://go.dev/dl/?mode=json&include=all' -o "$work/releases.json"
+  checksum=$(python3 -c 'import json,sys
+releases=json.load(open(sys.argv[1], encoding="utf-8"))
+print(next(f["sha256"] for r in releases if r["version"] == "go"+sys.argv[2] for f in r["files"] if f["filename"] == sys.argv[3]))' "$work/releases.json" "$go_version" "$archive")
+  curl -fsSL --compressed --retry 3 "https://go.dev/dl/$archive" -o "$work/$archive"
+  echo "$checksum  $work/$archive" | sha256sum -c -
+  tar -xzf "$work/$archive" -C "$work"
+  rm -rf "$go_dir"
+  mv "$work/go" "$go_dir"
+  rm -rf "$work"
+  trap - EXIT
+fi
+ln -sfn "$go_dir/bin/go" "$bin_dir/go"
+ln -sfn "$go_dir/bin/gofmt" "$bin_dir/gofmt"
+echo "==> Go modules (${SECONDS}s)"
+go mod download
+
+echo "==> Pinned check tools (${SECONDS}s)"
+lint_version=$(make -s print-tool-versions | sed -n 's/^GOLANGCI_LINT_VERSION=//p')
+gremlins_version=$(make -s print-tool-versions | sed -n 's/^GREMLINS_VERSION=//p')
+if [[ ! -x "$bin_dir/golangci-lint" ]] || [[ $("$bin_dir/golangci-lint" version --short --color never 2>/dev/null || true) != "${lint_version#v}" ]]; then
+  make install-golangci-lint-release DEST="$bin_dir"
+fi
+if [[ ! -x "$bin_dir/gremlins" ]] || ! go version -m "$bin_dir/gremlins" | awk -v version="$gremlins_version" '$1 == "mod" && $2 == "github.com/go-gremlins/gremlins" && $3 == version { found=1 } END { exit !found }'; then
+  make install-gremlins-release DEST="$bin_dir"
+fi
+echo "==> Setup complete in $((SECONDS - start))s"
