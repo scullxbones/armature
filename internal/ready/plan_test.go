@@ -94,27 +94,25 @@ func TestPlanQueueEmptyWaves_REQ_THINCMD(t *testing.T) {
 	assert.Empty(t, plan.Waves)
 }
 
-func TestFilterExpiredAssigned_REQ_THINCMD(t *testing.T) {
+func TestPlanQueueExpiredAssignedUsesAssigneeNotClaimant_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
-	expired := []ExpiredClaimEntry{
-		{Issue: "task-01", ClaimedBy: "worker-b"},
-		{Issue: "task-02", ClaimedBy: "worker-a"},
-		{Issue: "task-missing", ClaimedBy: "worker-a"},
-	}
 	claims := map[string]Facts{
-		"task-01": {AssignedWorker: "worker-a", ClaimedBy: "worker-b"},
-		"task-02": {AssignedWorker: "worker-c", ClaimedBy: "worker-a"},
+		"task-01": staleClaim("worker-a", "worker-b"),
+		"task-02": staleClaim("worker-c", "worker-a"),
 	}
-	got := filterExpiredAssigned(expired, claims, "worker-a")
-	require.Len(t, got, 1)
-	assert.Equal(t, "task-01", got[0].Issue)
+	plan := PlanQueue(nil, claims, QueueRequest{AssignedTo: "worker-a"})
+	assert.Equal(t, []string{"task-01"}, expiredIDs(plan.Expired))
+}
 
-	missing := filterExpiredAssigned(
-		[]ExpiredClaimEntry{{Issue: "task-missing", ClaimedBy: "worker-a"}},
-		map[string]Facts{},
-		"worker-a",
-	)
-	assert.Empty(t, missing)
+func TestPlanQueueExpiredAssignedMissingIssueExcluded_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
+	// The stale claim is present so ExpiredClaims emits it. AssignedWorker is
+	// unset: there is no assignee record. ClaimedBy must not keep it.
+	claims := map[string]Facts{
+		"task-missing": staleClaim("", "worker-a"),
+	}
+	plan := PlanQueue(nil, claims, QueueRequest{AssignedTo: "worker-a"})
+	assert.Empty(t, plan.Expired)
 }
 
 func planFixture() (map[string]Facts, map[string]Facts) {
@@ -160,6 +158,15 @@ func planFixture() (map[string]Facts, map[string]Facts) {
 		"B":           {Status: "open", AssignedWorker: "bea"},
 	}
 	return queue, claims
+}
+
+func staleClaim(assigned, claimedBy string) Facts {
+	return Facts{
+		Status:         "claimed",
+		ClaimStale:     true,
+		AssignedWorker: assigned,
+		ClaimedBy:      claimedBy,
+	}
 }
 
 func issueIDs(entries []ReadyEntry) []string {

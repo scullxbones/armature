@@ -353,23 +353,6 @@ func readyOutputExpired(claims []ready.ExpiredClaimEntry) []output.ExpiredClaim 
 	return rows
 }
 
-// filterExpiredClaimsByIssueAssignedWorker stays so the direct tests of this
-// signature keep their caller. arm ready applies the same rule in ready.PlanQueue.
-func filterExpiredClaimsByIssueAssignedWorker(
-	expiredClaims []ready.ExpiredClaimEntry,
-	issues map[string]*materialize.Issue,
-	assignedWorker string,
-) []ready.ExpiredClaimEntry {
-	filtered := expiredClaims[:0]
-	for _, e := range expiredClaims {
-		issue := issues[e.Issue]
-		if issue != nil && issue.AssignedWorker == assignedWorker {
-			filtered = append(filtered, e)
-		}
-	}
-	return filtered
-}
-
 const codeReady1 = "READY-1"
 
 func init() {
