@@ -21,7 +21,7 @@ Reuse exact-commit CI evidence. Run targeted checks only to resolve material unc
 
 Inspect Git objects as data without checking out the PR in the credentialed workspace. Execute PR code, including build steps and reproducers, only inside an isolated sandbox. For example, use Bubblewrap with `--unshare-all --clearenv --new-session --die-with-parent`, private scratch space and only read-only system tools, clean dependencies and a source archive. Extract the archive inside the sandbox. Exclude host home, Git metadata, credentials, host sockets and network. If isolation is unavailable, stick to static inspection and CI and state the gap.
 
-Order by severity: critical (catastrophic loss or compromise), high (major correctness, security or contract failure), medium (material bounded defect), low (minor defect worth fixing), informational (context needed to interpret a defect or limitation).
+Label findings inline and in the summary by severity, in order: 🛑 Critical (catastrophic loss or compromise), 🔴 High (major correctness, security or contract failure), 🟠 Medium (material bounded defect), 🟡 Low (minor defect worth fixing), ℹ️ Informational (context needed to interpret a defect or limitation).
 
 Critical and high findings require an attached demonstration: executed reproducer, failing regression test, captured output, trace, benchmark, screenshot or recording. Include commands, expected versus observed behavior, commit and environment. Source citations alone don't qualify. Without proof, report an **unverified risk** at the suspected severity and explain the gap. Never downgrade to avoid proof.
 
@@ -29,12 +29,16 @@ Critical and high findings require an attached demonstration: executed reproduce
 
 Recheck the open PR's base and head immediately before publishing. If either moved, refresh the comparison first. Use a GitHub `COMMENT` review pinned to the head, with inline findings on changed lines where possible and PR comments otherwise. Check GitHub before retrying an uncertain post.
 
-Keep the summary short: prioritized new defects, verification gaps and **merge risk: low, medium or high** even when clean. Explain the dominant risk separately from severity. Give a brief verdict for each:
+Maintain one PR conversation comment marked `<!-- armature-review-summary -->`. Edit your existing summary in place on each reviewed push. Link the reviewed head and its audit. Keep the head-pinned review for evidence and new inline findings, without duplicating the summary.
 
-- Alignment: requirements, assumptions and unrelated changes.
-- Impact: blast radius, especially journal integrity, replay, worker isolation, Git operations and agent contracts.
-- Verification: demonstrated behavior, edge cases and gaps. Use recordings for visual behavior and measurements for performance claims where applicable.
-- Rollback cost: safe revert, persistent state and compatibility.
-- Error detection: visible failure versus silent fallback, or N/A.
+Include a table of all findings: **Severity | Axis | Finding | Discussion / evidence**. Keep each finding to one line, link existing inline comments or evidence where available, and mark verified fixes as resolved. If none remain actionable, say **No actionable findings**. For an empty table use that text in the finding column with dashes elsewhere.
+
+Always give **merge risk: ✅ Low, 👀 Medium or ⚠️ High**. Explain the dominant risk and verification gaps separately from severity. Keep these five verdicts brief:
+
+- Alignment (✅ Good / 👀 Decent / ⚠️ Poor): requirements, assumptions and unrelated changes.
+- Impact (✅ Small / 👀 Medium / ⚠️ Large): blast radius, especially journal integrity, replay, worker isolation, Git operations and agent contracts.
+- Verification (✅ Good / 👀 Decent / ⚠️ Poor): demonstrated behavior, edge cases and gaps. Use recordings for visual behavior and measurements for performance claims where applicable.
+- Rollback cost (✅ Low / 👀 Medium / ⚠️ High): safe revert, persistent state and compatibility.
+- Error detection (✅ Good / 👀 Decent / ⚠️ Poor / ✅ N/A): visible failure versus silent fallback, or N/A.
 
 Attach a concise audit in a collapsed `<details>` section of the review. Include base, policy and reviewed head SHAs, scope, checks, assumptions, evidence links and limitations. Link inline findings to supporting evidence in the review or a companion GitHub comment by permalink. Include generated output directly so repository readers need no Amp access. Redact secrets and omit private reasoning. Use a small visual only when clearer than prose; a conceptual diagram isn't execution evidence.
