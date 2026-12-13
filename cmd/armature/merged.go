@@ -9,12 +9,14 @@ import (
 	"strings"
 
 	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/config"
 	"github.com/scullxbones/armature/internal/delivery"
 	"github.com/scullxbones/armature/internal/deliverygate"
 	armerrors "github.com/scullxbones/armature/internal/errors"
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
 	"github.com/scullxbones/armature/internal/promotion"
+	"github.com/scullxbones/armature/internal/snapshot"
 	"github.com/scullxbones/armature/internal/worktree"
 	"github.com/spf13/cobra"
 )
@@ -263,181 +265,251 @@ func newMergedCmd() *cobra.Command {
 }
 
 func runMerged(cmd *cobra.Command, issueID, pr string, force bool) error {
-	ctx := currentCtx(cmd)
+	session, err := newMergedSession(cmd, issueID, pr, force)
+	if err != nil {
+		return err
+	}
+	for {
+		done, stepErr := session.apply(promotion.PlanMerged(session.facts))
+		if done || stepErr != nil {
+			return stepErr
+		}
+	}
+}
 
+type mergedSession struct {
+	cmd         *cobra.Command
+	ctx         *config.Context
+	store       *snapshot.Store
+	index       materialize.Index
+	issue       *materialize.Issue
+	live        *materialize.Issue
+	facts       promotion.MergedFacts
+	integration string
+	git         *adapters.Client
+	workerID    string
+	logPath     string
+	workerReady bool
+}
+
+func newMergedSession(cmd *cobra.Command, issueID, pr string, force bool) (mergedSession, error) {
+	ctx := currentCtx(cmd)
 	store := newSnapshotStore(ctx)
 	index, err := store.ReadIndex()
 	if err != nil {
-		return fmt.Errorf("read index: %w", err)
+		return mergedSession{}, fmt.Errorf("read index: %w", err)
 	}
-
-	entry, ok := index[issueID]
-	if !ok {
-		return fmt.Errorf("issue %s not found", issueID)
+	entry, found := index[issueID]
+	facts := promotion.MergedFacts{IssueID: issueID, PR: pr, Force: force, Found: found}
+	if found {
+		facts.Status = entry.Status
 	}
+	return mergedSession{cmd: cmd, ctx: ctx, store: store, index: index, facts: facts}, nil
+}
 
-	if entry.Status != ops.StatusDone && entry.Status != ops.StatusMerged {
-		return fmt.Errorf("issue %s is in status %q; arm merged requires status=done (transition it to done first)", issueID, entry.Status)
+func (s *mergedSession) apply(plan promotion.MergedPlan) (bool, error) {
+	if plan.Stderr != "" {
+		_, _ = fmt.Fprint(s.cmd.ErrOrStderr(), plan.Stderr)
 	}
+	switch {
+	case plan.LoadIssue:
+		return false, s.loadIssue()
+	case plan.CheckViolations:
+		s.checkViolations()
+		return false, nil
+	case plan.Evaluate:
+		return false, s.evaluate()
+	case plan.AppendCheck:
+		return false, s.appendCheck()
+	case plan.AppendPR:
+		return false, s.appendPR(plan)
+	case plan.Promote:
+		return false, s.promote()
+	case plan.LoadRace:
+		return false, s.loadRace()
+	case plan.EvaluateRace:
+		return false, s.evaluateRace()
+	default:
+		return true, s.finish(plan)
+	}
+}
 
-	issue, err := store.ReadIssue(issueID)
+func (s *mergedSession) loadIssue() error {
+	issue, err := s.store.ReadIssue(s.facts.IssueID)
 	if err != nil {
-		return fmt.Errorf("load issue %s: %w", issueID, err)
+		return fmt.Errorf("load issue %s: %w", s.facts.IssueID, err)
 	}
-
-	if !force {
-		hasViolations, err := issueWorktreeHasViolations(ctx.RepoPath, *issue)
-		if err != nil {
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Error: cannot verify hook log for %s: %v\n", issueID, err)
-			return fmt.Errorf("issue %s cannot be merged: worktree inventory unreadable (use --force to override): %w", issueID, err)
-		}
-		if hasViolations {
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Error: %s has violation entries in armature-hook.log\n", issueID)
-			return fmt.Errorf("issue %s cannot be merged: hook log contains violations (use --force to override)", issueID)
-		}
-	}
-
-	alreadyMerged := entry.Status == ops.StatusMerged
-	prAlreadyRecorded := alreadyMerged && issue.PR == pr
-	git := adapters.New(ctx.RepoPath)
-
-	if alreadyMerged {
-		if pr != "" && !prAlreadyRecorded {
-			state := mustState(cmd)
-			workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
-			if err != nil {
-				return err
-			}
-			op := ops.Op{
-				Type:      ops.OpTransition,
-				TargetID:  issueID,
-				Timestamp: nowEpoch(),
-				WorkerID:  workerID,
-				Payload:   ops.Payload{To: ops.StatusMerged, PR: pr},
-			}
-			if err := appendOp(state.ctx, logPath, op); err != nil {
-				return err
-			}
-		}
-		if err := teardownDeliveryArtifacts(ctx.RepoPath, git, *issue, cmd.ErrOrStderr()); err != nil {
-			return err
-		}
-		printAlreadyMerged(cmd, issueID, pr)
-		return nil
-	}
-
-	allOps, err := readAllOpsFromDir(filepath.Join(ctx.IssuesDir, "ops"))
-	if err != nil {
-		return fmt.Errorf("read ops: %w", err)
-	}
-	integration := issue.IntegrationBranch
-	if integration == "" {
-		integration = ctx.Config.IntegrationBranchOrDefault()
-	}
-	graph, graphErr := promotionGraphFromStore(store, index)
-	if graphErr != nil {
-		return fmt.Errorf("promotion graph: %w", graphErr)
-	}
-	viewer, _, viewerErr := resolveWorkerAndLogCmd(cmd)
-	if viewerErr != nil {
-		viewer = ""
-	}
-	planOpts := planOptsForRemediation(ctx, viewer)
-	result := promotion.Evaluate(git, promotion.Input{
-		Issue:       promotionIssueFacts(*issue),
-		PriorOps:    allOps,
-		Integration: integration,
-		PR:          pr,
-		Graph:       graph,
-		Opts:        planOpts,
-	})
-	if result.AppendCheck || result.Promote {
-		state := mustState(cmd)
-		workerID, logPath, resolveErr := resolveWorkerAndLogCmd(cmd)
-		if resolveErr != nil {
-			return resolveErr
-		}
-		if result.AppendCheck {
-			checkOp := ops.Op{
-				Type:      ops.OpPromotionCheck,
-				TargetID:  issueID,
-				Timestamp: nowEpoch(),
-				WorkerID:  workerID,
-				Payload:   result.CheckPayload,
-			}
-			if err := appendOp(state.ctx, logPath, checkOp); err != nil {
-				return err
-			}
-		}
-		if result.Promote {
-			wrote, appendErr := appendMergedIfCurrent(state.ctx, git, logPath, workerID, *issue, integration, false, pr)
-			if appendErr != nil {
-				return appendErr
-			}
-			if !wrote {
-				live, _, replayErr := replayIssueOps(ctx.IssuesDir, issueID)
-				if replayErr != nil {
-					return replayErr
-				}
-				if live != nil && live.Status == ops.StatusMerged {
-					if err := teardownDeliveryArtifacts(ctx.RepoPath, git, *live, cmd.ErrOrStderr()); err != nil {
-						return err
-					}
-					printAlreadyMerged(cmd, issueID, pr)
-					return nil
-				}
-				freshOps, readErr := readAllOpsFromDir(filepath.Join(ctx.IssuesDir, "ops"))
-				if readErr != nil {
-					return fmt.Errorf("read ops: %w", readErr)
-				}
-				freshIssue := issue
-				if live != nil {
-					freshIssue = live
-				}
-				fresh := promotion.Evaluate(git, promotion.Input{
-					Issue:       promotionIssueFacts(*freshIssue),
-					PriorOps:    freshOps,
-					Integration: integration,
-					PR:          pr,
-					Graph:       graph,
-					Opts:        planOpts,
-				})
-				if fresh.Err != nil {
-					return fresh.Err
-				}
-				return &promotion.Error{IssueID: issueID, Kind: fresh.Kind, Msg: "promotion check did not pass for " + issueID, Graph: graph, Opts: planOpts}
-			}
-		}
-	}
-	if !result.Promote {
-		if result.Err != nil {
-			return result.Err
-		}
-		return &promotion.Error{IssueID: issueID, Kind: result.Kind, Msg: "promotion check did not pass for " + issueID, Graph: graph, Opts: planOpts}
-	}
-
-	if err := teardownDeliveryArtifacts(ctx.RepoPath, git, *issue, cmd.ErrOrStderr()); err != nil {
-		return err
-	}
-
-	printMerged(cmd, issueID, pr)
+	s.issue = issue
+	s.facts.Loaded = true
+	s.facts.RecordedPR = issue.PR
 	return nil
 }
 
-func printMerged(cmd *cobra.Command, issueID, pr string) {
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Marked %s as merged", issueID)
-	if pr != "" {
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), " (PR #%s)", pr)
-	}
-	_, _ = fmt.Fprintln(cmd.OutOrStdout())
+func (s *mergedSession) checkViolations() {
+	has, err := issueWorktreeHasViolations(s.ctx.RepoPath, *s.issue)
+	s.facts.ViolationsChecked = true
+	s.facts.HasViolations = has
+	s.facts.ViolationErr = err
 }
 
-func printAlreadyMerged(cmd *cobra.Command, issueID, pr string) {
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s is already merged", issueID)
-	if pr != "" {
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), " (PR #%s)", pr)
+func (s *mergedSession) evaluate() error {
+	allOps, err := readAllOpsFromDir(filepath.Join(s.ctx.IssuesDir, "ops"))
+	if err != nil {
+		return fmt.Errorf("read ops: %w", err)
 	}
-	_, _ = fmt.Fprintln(cmd.OutOrStdout())
+	integration := s.issue.IntegrationBranch
+	if integration == "" {
+		integration = s.ctx.Config.IntegrationBranchOrDefault()
+	}
+	graph, graphErr := promotionGraphFromStore(s.store, s.index)
+	if graphErr != nil {
+		return fmt.Errorf("promotion graph: %w", graphErr)
+	}
+	viewer, _, viewerErr := resolveWorkerAndLogCmd(s.cmd)
+	if viewerErr != nil {
+		viewer = ""
+	}
+	s.integration = integration
+	s.facts.Graph = graph
+	s.facts.Opts = planOptsForRemediation(s.ctx, viewer)
+	s.facts.Result = promotion.Evaluate(s.client(), promotion.Input{
+		Issue:       promotionIssueFacts(*s.issue),
+		PriorOps:    allOps,
+		Integration: integration,
+		PR:          s.facts.PR,
+		Graph:       graph,
+		Opts:        s.facts.Opts,
+	})
+	s.facts.Evaluated = true
+	return nil
+}
+
+func (s *mergedSession) worker() (string, string, error) {
+	if s.workerReady {
+		return s.workerID, s.logPath, nil
+	}
+	id, path, err := resolveWorkerAndLogCmd(s.cmd)
+	if err != nil {
+		return "", "", err
+	}
+	s.workerID = id
+	s.logPath = path
+	s.workerReady = true
+	return id, path, nil
+}
+
+func (s *mergedSession) appendCheck() error {
+	state := mustState(s.cmd)
+	workerID, logPath, err := s.worker()
+	if err != nil {
+		return err
+	}
+	op := ops.Op{
+		Type:      ops.OpPromotionCheck,
+		TargetID:  s.facts.IssueID,
+		Timestamp: nowEpoch(),
+		WorkerID:  workerID,
+		Payload:   s.facts.Result.CheckPayload,
+	}
+	if err := appendOp(state.ctx, logPath, op); err != nil {
+		return err
+	}
+	s.facts.CheckAppended = true
+	return nil
+}
+
+func (s *mergedSession) appendPR(plan promotion.MergedPlan) error {
+	state := mustState(s.cmd)
+	workerID, logPath, err := s.worker()
+	if err != nil {
+		return err
+	}
+	op := ops.Op{
+		Type:      ops.OpTransition,
+		TargetID:  s.facts.IssueID,
+		Timestamp: nowEpoch(),
+		WorkerID:  workerID,
+		Payload:   plan.Payload,
+	}
+	if err := appendOp(state.ctx, logPath, op); err != nil {
+		return err
+	}
+	s.facts.PRAppended = true
+	return nil
+}
+
+func (s *mergedSession) promote() error {
+	state := mustState(s.cmd)
+	workerID, logPath, err := s.worker()
+	if err != nil {
+		return err
+	}
+	wrote, err := appendMergedIfCurrent(state.ctx, s.client(), logPath, workerID, *s.issue, s.integration, false, s.facts.PR)
+	if err != nil {
+		return err
+	}
+	s.facts.PromoteAttempted = true
+	s.facts.PromoteWrote = wrote
+	return nil
+}
+
+func (s *mergedSession) loadRace() error {
+	live, _, err := replayIssueOps(s.ctx.IssuesDir, s.facts.IssueID)
+	if err != nil {
+		return err
+	}
+	s.live = live
+	s.facts.RaceLoaded = true
+	s.facts.LivePresent = live != nil
+	if live != nil {
+		s.facts.LiveStatus = live.Status
+	}
+	return nil
+}
+
+func (s *mergedSession) evaluateRace() error {
+	freshOps, err := readAllOpsFromDir(filepath.Join(s.ctx.IssuesDir, "ops"))
+	if err != nil {
+		return fmt.Errorf("read ops: %w", err)
+	}
+	freshIssue := s.issue
+	if s.live != nil {
+		freshIssue = s.live
+	}
+	s.facts.Result = promotion.Evaluate(s.client(), promotion.Input{
+		Issue:       promotionIssueFacts(*freshIssue),
+		PriorOps:    freshOps,
+		Integration: s.integration,
+		PR:          s.facts.PR,
+		Graph:       s.facts.Graph,
+		Opts:        s.facts.Opts,
+	})
+	s.facts.RaceEvaluated = true
+	return nil
+}
+
+func (s *mergedSession) finish(plan promotion.MergedPlan) error {
+	if plan.Teardown {
+		if err := teardownDeliveryArtifacts(s.ctx.RepoPath, s.client(), *s.issue, s.cmd.ErrOrStderr()); err != nil {
+			return err
+		}
+	}
+	if plan.TeardownLive {
+		if err := teardownDeliveryArtifacts(s.ctx.RepoPath, s.client(), *s.live, s.cmd.ErrOrStderr()); err != nil {
+			return err
+		}
+	}
+	if plan.Line != "" {
+		_, _ = fmt.Fprint(s.cmd.OutOrStdout(), plan.Line)
+	}
+	return plan.Err
+}
+
+func (s *mergedSession) client() *adapters.Client {
+	if s.git == nil {
+		s.git = adapters.New(s.ctx.RepoPath)
+	}
+	return s.git
 }
 
 func teardownDeliveryArtifacts(repoPath string, git *adapters.Client, issue materialize.Issue, errWriter io.Writer) error {
