@@ -1966,7 +1966,7 @@
       ]
     },
     "internal/review": {
-      "count": 77,
+      "count": 84,
       "names": [
         "AnnotateValidateError",
         "AttachGateEvidence",
@@ -2025,6 +2025,7 @@
         "NotSatisfied",
         "ParseAcceptanceCriteria",
         "PartiallySatisfied",
+        "PlanRecord",
         "Prepare",
         "RecordInput",
         "RecordInput.Assessment",
@@ -2032,6 +2033,12 @@
         "RecordInput.Issue",
         "RecordInput.IssueID",
         "RecordWithDuplicateCheck",
+        "Recorded",
+        "Recorded.Append",
+        "Recorded.BundleID",
+        "Recorded.Line",
+        "Recorded.Rating",
+        "Recorded.Status",
         "ReviewBundle",
         "ReviewBundle.Activity",
         "ReviewBundle.BundleID",

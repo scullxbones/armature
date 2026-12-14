@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/attestation"
 	"github.com/scullxbones/armature/internal/commitref"
 	armerrors "github.com/scullxbones/armature/internal/errors"
 	"github.com/scullxbones/armature/internal/harnesshook"
@@ -316,98 +317,99 @@ func runReviewCommits(cmd *cobra.Command, issueID, branch string) error {
 }
 
 func runReviewRecord(cmd *cobra.Command, issueID, assessmentFile, bundleFile string) error {
+	if err := reviewRecordArgs(issueID, assessmentFile, bundleFile); err != nil {
+		return err
+	}
+	assessment, bundle, err := reviewRecordDocs(cmd, assessmentFile, bundleFile)
+	if err != nil {
+		return err
+	}
+	issue, attestations, err := reviewRecordIssue(cmd, issueID)
+	if err != nil {
+		return err
+	}
+	format, _ := cmd.Root().PersistentFlags().GetString("format")
+	recorded, err := review.PlanRecord(review.RecordInput{
+		Assessment: &assessment,
+		Bundle:     bundle,
+		Issue:      issue,
+		IssueID:    issueID,
+	}, attestations, isStructuredFormat(format))
+	if err != nil {
+		return err
+	}
+	if recorded.Append != nil {
+		if err := appendReviewAttestation(cmd, issueID, recorded); err != nil {
+			return err
+		}
+	}
+	return writeReviewRecord(cmd, issueID, recorded)
+}
+
+func reviewRecordArgs(issueID, assessmentFile, bundleFile string) error {
 	if issueID == "" {
 		return fmt.Errorf("--issue is required")
 	}
 	if assessmentFile == "" {
 		return fmt.Errorf("--assessment is required")
 	}
-
 	if looksLikeJSONArg(bundleFile) {
 		if _, err := os.Stat(filepath.Clean(bundleFile)); err != nil {
 			return fmt.Errorf("--bundle expects a file path, not JSON content")
 		}
 	}
+	return nil
+}
 
-	assessmentData, err := readAssessmentFile(cmd, assessmentFile)
+func reviewRecordDocs(cmd *cobra.Command, assessmentFile, bundleFile string) (review.ConformanceAssessment, *review.ReviewBundle, error) {
+	data, err := readAssessmentFile(cmd, assessmentFile)
 	if err != nil {
-		return err
+		return review.ConformanceAssessment{}, nil, err
 	}
-
-	assessment, err := review.DecodeConformanceAssessment(assessmentData)
+	assessment, err := review.DecodeConformanceAssessment(data)
 	if err != nil {
-		return fmt.Errorf("parse assessment JSON: %w", err)
+		return review.ConformanceAssessment{}, nil, fmt.Errorf("parse assessment JSON: %w", err)
 	}
-
-	var bundlePtr *review.ReviewBundle
-	if bundleFile != "" {
-		bundleData, err := os.ReadFile(filepath.Clean(bundleFile))
-		if err != nil {
-			return fmt.Errorf("read bundle file: %w", err)
-		}
-		bundle, err := review.DecodeReviewBundle(bundleData)
-		if err != nil {
-			return fmt.Errorf("parse bundle JSON: %w", err)
-		}
-		bundlePtr = &bundle
+	if bundleFile == "" {
+		return assessment, nil, nil
 	}
-
-	ctx := currentCtx(cmd)
-
-	store := newSnapshotStore(ctx)
-	snap, err := store.Load(cmd.Context())
+	bundleData, err := os.ReadFile(filepath.Clean(bundleFile))
 	if err != nil {
-		return fmt.Errorf("load snapshot: %w", err)
+		return review.ConformanceAssessment{}, nil, fmt.Errorf("read bundle file: %w", err)
 	}
+	bundle, err := review.DecodeReviewBundle(bundleData)
+	if err != nil {
+		return review.ConformanceAssessment{}, nil, fmt.Errorf("parse bundle JSON: %w", err)
+	}
+	return assessment, &bundle, nil
+}
 
+func reviewRecordIssue(cmd *cobra.Command, issueID string) (*review.IssueData, []attestation.AssessmentAttestation, error) {
+	snap, err := newSnapshotStore(currentCtx(cmd)).Load(cmd.Context())
+	if err != nil {
+		return nil, nil, fmt.Errorf("load snapshot: %w", err)
+	}
 	issuePtr, ok := snap.Issues[issueID]
 	if !ok || issuePtr == nil {
-		return fmt.Errorf("issue %q not found", issueID)
+		return nil, nil, nil
 	}
 	issue := *issuePtr
-
-	issueData := &review.IssueData{
+	return &review.IssueData{
 		DefinitionOfDone: issue.DefinitionOfDone,
 		Scope:            issue.Scope,
 		Acceptance:       string(issue.Acceptance),
-	}
+	}, issue.AssessmentAttestations, nil
+}
 
-	recordInput := review.RecordInput{
-		Assessment: &assessment,
-		Bundle:     bundlePtr,
-		Issue:      issueData,
-		IssueID:    issueID,
-	}
-
-	recordResult, err := review.RecordWithDuplicateCheck(recordInput, issue.AssessmentAttestations)
-	if err != nil {
-		return err
-	}
-
-	if recordResult.IsDuplicate {
-		format, _ := cmd.Root().PersistentFlags().GetString("format")
-		if isStructuredFormat(format) {
-			return writeReviewAssessmentEnvelope(cmd, reviewAssessmentRow{
-				Issue:    issueID,
-				Status:   "duplicate",
-				BundleID: recordResult.Attestation.BundleID,
-			})
-		}
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Assessment for bundle %s already recorded (idempotent)\n", recordResult.Attestation.BundleID)
-		return nil
-	}
-
-	attJSON, err := json.Marshal(recordResult.Attestation)
+func appendReviewAttestation(cmd *cobra.Command, issueID string, recorded review.Recorded) error {
+	attJSON, err := json.Marshal(recorded.Append)
 	if err != nil {
 		return fmt.Errorf("marshal attestation: %w", err)
 	}
-
-	state := mustState(cmd)
 	workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
 	if err != nil {
 		return err
 	}
-
 	op := ops.Op{
 		Type:      ops.OpAssessmentAttested,
 		TargetID:  issueID,
@@ -417,24 +419,20 @@ func runReviewRecord(cmd *cobra.Command, issueID, assessmentFile, bundleFile str
 			Assessment: json.RawMessage(attJSON),
 		},
 	}
+	return appendLowStakesOp(mustState(cmd), logPath, op)
+}
 
-	if err := appendLowStakesOp(state, logPath, op); err != nil {
-		return err
+func writeReviewRecord(cmd *cobra.Command, issueID string, recorded review.Recorded) error {
+	if recorded.Line != "" {
+		_, _ = fmt.Fprint(cmd.OutOrStdout(), recorded.Line)
+		return nil
 	}
-
-	format, _ := cmd.Root().PersistentFlags().GetString("format")
-	if isStructuredFormat(format) {
-		return writeReviewAssessmentEnvelope(cmd, reviewAssessmentRow{
-			Issue:    issueID,
-			Status:   "recorded",
-			BundleID: recordResult.Attestation.BundleID,
-			Rating:   recordResult.Attestation.Rating.String(),
-		})
-	}
-	rating := recordResult.Attestation.Rating.String()
-	bundleID := recordResult.Attestation.BundleID
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Assessment for bundle %s recorded with rating %s\n", bundleID, rating)
-	return nil
+	return writeReviewAssessmentEnvelope(cmd, reviewAssessmentRow{
+		Issue:    issueID,
+		Status:   recorded.Status,
+		BundleID: recorded.BundleID,
+		Rating:   recorded.Rating,
+	})
 }
 
 const codeReview1 = "TRACEABILITY-1"
