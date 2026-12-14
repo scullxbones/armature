@@ -632,6 +632,9 @@ func TestRealRepoPassesGuards(t *testing.T) {
 		if check == "err-swallow" && !strings.Contains(out, "OK: no swallow helper discards errors off the errcheck path") {
 			t.Fatalf("missing err-swallow OK line: %s", out)
 		}
+		if check == "rev-verify" && !strings.Contains(out, "OK: rev-parse --verify revisions force the object to exist") {
+			t.Fatalf("missing rev-verify OK line: %s", out)
+		}
 		if check == "git-network" {
 			if !strings.Contains(out, "OK: remote-network git calls go through networkCmd") {
 				t.Fatalf("missing git-network OK line: %s", out)
@@ -1903,4 +1906,79 @@ func legacyIgnoreSubstring(src string) bool {
 		return false
 	}
 	return false
+}
+
+func TestRevVerify_BareRevisionFails(t *testing.T) {
+	t.Parallel()
+	root := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"p/bad.go": `package p
+import "os/exec"
+func bad(c *Client, rev string) {
+	c.cmd("rev-parse", "--verify", rev)
+	exec.Command("git", "-C", "repo", "rev-parse", "--verify", "HEAD")
+	f := func() { c.cmd("rev-parse", "--verify", rev) }
+	_ = f
+}
+`,
+		"scripts/bad.sh": "#!/bin/sh\ngit rev-parse --verify --quiet origin/main\n",
+		"scripts/bad.py": "subprocess.check_call([\"git\", \"rev-parse\", \"--verify\", \"HEAD\"])\n",
+	})
+	_, errOut, code := runCheck(t, "rev-verify", root)
+	if code == 0 {
+		t.Fatalf("expected fail, stderr=%s", errOut)
+	}
+	for _, needle := range []string{
+		"p/bad.go",
+		"scripts/bad.sh",
+		"scripts/bad.py",
+		"append ^{commit} so an absent full sha fails; see #571",
+	} {
+		if !strings.Contains(errOut, needle) {
+			t.Fatalf("stderr missing %q:\n%s", needle, errOut)
+		}
+	}
+}
+
+func TestRevVerify_ForcingSuffixPasses(t *testing.T) {
+	t.Parallel()
+	root := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"p/good.go": `package p
+import "os/exec"
+func good(c *Client, rev, sha, name string) {
+	c.cmd("rev-parse", "--verify", rev+"^{object}")
+	c.cmd("rev-parse", "--verify", sha+"^")
+	c.cmd("rev-parse", "--verify", "refs/heads/"+name+"^{commit}")
+	c.cmd("rev-parse", "HEAD")
+	args := []string{"rev-parse", "--verify", rev+"^{object}"}
+	c.cmd(args...)
+	f := func() { c.cmd("rev-parse", "--verify", rev+"^{commit}") }
+	_ = f
+	exec.Command("git", "rev-parse", "--verify", rev+"^{object}")
+}
+`,
+		"p/good_test.go": `package p
+import "os/exec"
+func TestBare(t *testing.T) { exec.Command("git", "rev-parse", "--verify", "HEAD") }
+`,
+		"scripts/good.sh": `#!/bin/sh
+# git rev-parse --verify origin/main
+git rev-parse --verify --quiet "$base^{commit}" >/dev/null
+git rev-parse --verify \
+  --quiet \
+  "origin/main^{commit}"
+git rev-parse HEAD
+`,
+		"scripts/good.py": `subprocess.check_call(["git", "rev-parse", "--verify", base + "^{object}"])
+# git rev-parse --verify HEAD
+`,
+	})
+	out, errOut, code := runCheck(t, "rev-verify", root)
+	if code != 0 {
+		t.Fatalf("expected pass, stdout=%s stderr=%s", out, errOut)
+	}
+	if !strings.Contains(out, "OK: rev-parse --verify revisions force the object to exist") {
+		t.Fatalf("missing OK line: %s", out)
+	}
 }

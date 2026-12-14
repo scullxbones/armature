@@ -37,7 +37,7 @@ func checkGitNetwork(root string, stdout, stderr io.Writer) error {
 	var hits []string
 	for _, pf := range files {
 		cmap := ast.NewCommentMap(fset, pf.file, pf.file.Comments)
-		fileStrs, fileSlices := fileFacts(pf.file)
+		baseEnv := fileFacts(pf.file)
 		dir := dirOf(pf.rel)
 		for _, decl := range pf.file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -45,7 +45,7 @@ func checkGitNetwork(root string, stdout, stderr io.Writer) error {
 				continue
 			}
 			allows.see(pf.rel, fn.Name.Name)
-			env := newFactEnv(fileStrs, fileSlices)
+			env := baseEnv.clone()
 			walkBlock(fn.Body, env, walkCtx{
 				fn:         fn.Name.Name,
 				rel:        pf.rel,
@@ -116,16 +116,18 @@ type elem struct {
 }
 
 type factEnv struct {
-	strs    map[string]string
-	slices  map[string][]elem
-	aliases map[string]builderRef
+	strs      map[string]string
+	slices    map[string][]elem
+	sliceExpr map[string][]ast.Expr
+	aliases   map[string]builderRef
 }
 
 func newFactEnv(strs map[string]string, slices map[string][]elem) *factEnv {
 	e := &factEnv{
-		strs:    map[string]string{},
-		slices:  map[string][]elem{},
-		aliases: map[string]builderRef{},
+		strs:      map[string]string{},
+		slices:    map[string][]elem{},
+		sliceExpr: map[string][]ast.Expr{},
+		aliases:   map[string]builderRef{},
 	}
 	for k, v := range strs {
 		e.strs[k] = v
@@ -141,6 +143,9 @@ func (e *factEnv) clone() *factEnv {
 	for k, v := range e.aliases {
 		out.aliases[k] = v
 	}
+	for k, v := range e.sliceExpr {
+		out.sliceExpr[k] = append([]ast.Expr(nil), v...)
+	}
 	return out
 }
 
@@ -154,6 +159,11 @@ type walkCtx struct {
 	fset       *token.FileSet
 	allows     *allowState
 	hits       *[]string
+	// onArgv sees git argv for checks other than the network verb.
+	// skipNet leaves the network verb alone. enterLit walks function literals.
+	onArgv   func(call *ast.CallExpr, argv []ast.Expr, ellipsis bool, env *factEnv)
+	skipNet  bool
+	enterLit bool
 }
 
 func walkBlock(block *ast.BlockStmt, env *factEnv, ctx walkCtx) {
@@ -261,7 +271,10 @@ func scanStmt(stmt ast.Stmt, env *factEnv, comment ast.Node, ctx walkCtx) {
 		if _, ok := n.(*ast.BlockStmt); ok {
 			return false
 		}
-		if _, ok := n.(*ast.FuncLit); ok {
+		if lit, ok := n.(*ast.FuncLit); ok {
+			if ctx.enterLit && lit.Body != nil {
+				walkBlock(lit.Body, env.clone(), ctx)
+			}
 			return false
 		}
 		call, ok := n.(*ast.CallExpr)
@@ -277,7 +290,10 @@ func scanExpr(e ast.Expr, env *factEnv, comment ast.Node, ctx walkCtx) {
 		return
 	}
 	ast.Inspect(e, func(n ast.Node) bool {
-		if _, ok := n.(*ast.FuncLit); ok {
+		if lit, ok := n.(*ast.FuncLit); ok {
+			if ctx.enterLit && lit.Body != nil {
+				walkBlock(lit.Body, env.clone(), ctx)
+			}
 			return false
 		}
 		call, ok := n.(*ast.CallExpr)
@@ -299,6 +315,12 @@ func considerCall(call *ast.CallExpr, env *factEnv, comment ast.Node, ctx walkCt
 		}
 	}
 	if b.argvFrom > len(call.Args) {
+		return
+	}
+	if ctx.onArgv != nil {
+		ctx.onArgv(call, call.Args[b.argvFrom:], call.Ellipsis.IsValid(), env)
+	}
+	if ctx.skipNet {
 		return
 	}
 	elems := evalElems(call.Args[b.argvFrom:], call.Ellipsis.IsValid(), env)
@@ -552,6 +574,11 @@ func bindOne(name string, expr ast.Expr, env *factEnv, imports map[string]string
 	} else {
 		delete(env.slices, name)
 	}
+	if exprs, ok := literalSliceExprs(expr, env); ok {
+		env.sliceExpr[name] = exprs
+	} else {
+		delete(env.sliceExpr, name)
+	}
 	if _, ok := foldString(expr, env.strs); !ok {
 		delete(env.strs, name)
 	}
@@ -578,7 +605,7 @@ func evalAlias(expr ast.Expr, env *factEnv, imports map[string]string) (builderR
 	}
 }
 
-func fileFacts(file *ast.File) (map[string]string, map[string][]elem) {
+func fileFacts(file *ast.File) *factEnv {
 	_, strs := collectFileConsts(file, importMap(file))
 	env := newFactEnv(strs, nil)
 	for _, decl := range file.Decls {
@@ -588,7 +615,7 @@ func fileFacts(file *ast.File) (map[string]string, map[string][]elem) {
 		}
 		bindFacts(gen, env, importMap(file))
 	}
-	return env.strs, env.slices
+	return env
 }
 
 type fnFact struct {

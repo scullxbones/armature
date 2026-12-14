@@ -1504,6 +1504,37 @@ func TestResolveRevision(t *testing.T) {
 	assert.Equal(t, expectedSHA, tagSHA)
 }
 
+func TestResolveRevision_AbsentFullSHA(t *testing.T) {
+	t.Parallel()
+	repo := initTestRepo(t)
+	c := adapters.New(repo)
+
+	absent := gitoid.PadSHA1("a")
+	if _, err := exec.CommandContext(context.Background(), "git", "-C", repo, "cat-file", "-e", absent).CombinedOutput(); err == nil {
+		t.Fatal("fixture sha must be absent")
+	}
+	_, err := c.ResolveRevision(absent)
+	require.Error(t, err)
+
+	gittest.Git(t, repo, "commit", "--allow-empty", "-m", "second")
+	parent := runGitOutput(t, repo, "rev-parse", "HEAD^")
+	got, err := c.ResolveRevision("HEAD^")
+	require.NoError(t, err)
+	assert.Equal(t, parent, got)
+
+	gittest.Git(t, repo, "tag", "-a", "ann", "-m", "note")
+	tagID := runGitOutput(t, repo, "rev-parse", "ann")
+	got, err = c.ResolveRevision("ann")
+	require.NoError(t, err)
+	assert.Equal(t, tagID, got)
+	assert.NotEqual(t, runGitOutput(t, repo, "rev-parse", "HEAD"), got)
+
+	tree := runGitOutput(t, repo, "rev-parse", "HEAD^{tree}")
+	got, err = c.ResolveRevision(tree)
+	require.NoError(t, err)
+	assert.Equal(t, tree, got)
+}
+
 func TestResolveRevision_InvalidRevision(t *testing.T) {
 	t.Parallel()
 	repo := initTestRepo(t)

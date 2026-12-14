@@ -327,6 +327,7 @@ lint: adr-principles
 	@$(GO) run ./scripts/repoguard -check residual-trls .
 	@$(GO) run ./scripts/repoguard -check git-network .
 	@$(GO) run ./scripts/repoguard -check err-swallow .
+	@$(GO) run ./scripts/repoguard -check rev-verify .
 	@scripts/check-tracked-logs.sh .
 
 adr-principles:
