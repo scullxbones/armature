@@ -77,7 +77,9 @@ func TestPromotionScopeDerivesDeliveries_REQ_THINCMD(t *testing.T) {
 	requireOK(t, stacked)
 	require.Empty(t, stacked.Stderr)
 	headerAt := strings.Index(stacked.Stdout, "kind=scoped")
-	stackedAt := strings.Index(stacked.Stdout, "promotion-scope: stacked base ref feat/parent is not integration main; pass/fail is still R2/R3/R4 on each recorded delivery base at this head\n")
+	stackedLine := "promotion-scope: stacked base ref feat/parent is not integration main; " +
+		"pass/fail is still R2/R3/R4 on each recorded delivery base at this head\n"
+	stackedAt := strings.Index(stacked.Stdout, stackedLine)
 	deliveryAt := strings.Index(stacked.Stdout, "promotion-scope: delivery ")
 	require.GreaterOrEqual(t, headerAt, 0)
 	require.Greater(t, stackedAt, headerAt)
@@ -88,10 +90,10 @@ func TestPromotionScopeDerivesDeliveries_REQ_THINCMD(t *testing.T) {
 	none := armHuman(h, h.WorkDir, "promotion-ready", "scope",
 		"--head", tip, "--boundary", tip, "--boundary-ref", "main")
 	requireOK(t, none)
-	require.Equal(t, fmt.Sprintf(
-		"promotion-scope: kind=no-scope head=%s boundary=%s boundary_ref=main stacked=false integration=main\n"+
-			"promotion-scope: no ID-scoped delivery; pass is not a bypass of R2/R3/R4 because arm land promotes only done leaves whose tip is in this range and there are none\n",
-		tip, tip), none.Stdout)
+	wantNone := fmt.Sprintf("promotion-scope: kind=no-scope head=%s boundary=%s boundary_ref=main stacked=false integration=main\n", tip, tip)
+	wantNone += "promotion-scope: no ID-scoped delivery; pass is not a bypass of R2/R3/R4 " +
+		"because arm land promotes only done leaves whose tip is in this range and there are none\n"
+	require.Equal(t, wantNone, none.Stdout)
 	t.Logf("no-scope stdout:\n%s", none.Stdout)
 
 	recordAssessment(t, h, wt, "THIN-SCOPE", base, tip2, "scope.go")
