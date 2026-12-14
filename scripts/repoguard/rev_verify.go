@@ -708,6 +708,9 @@ func shellExpansionHits(rel string, startLine int, body string) []string {
 func commandSubs(line string) []string {
 	var out []string
 	for i := 0; i < len(line); i++ {
+		if shellEscaped(line, i) {
+			continue
+		}
 		if line[i] == '`' {
 			end := strings.IndexByte(line[i+1:], '`')
 			if end < 0 {
@@ -730,6 +733,17 @@ func commandSubs(line string) []string {
 		i += n - 1
 	}
 	return out
+}
+
+// shellEscaped reports whether a backslash quotes this character.
+// An unquoted heredoc treats \$, \`, and \\ as escapes, so an odd run of
+// backslashes leaves the following character literal.
+func shellEscaped(line string, i int) bool {
+	n := 0
+	for j := i - 1; j >= 0 && line[j] == '\\'; j-- {
+		n++
+	}
+	return n%2 == 1
 }
 
 func takeDollarParen(line string, start int) (string, int, bool) {
@@ -812,44 +826,142 @@ func pythonStmtProblem(stmt string) string {
 
 func maskPythonStrings(s string) string {
 	b := []byte(s)
-	for i := 0; i < len(b); {
-		if bytes.HasPrefix(b[i:], []byte("'''")) || bytes.HasPrefix(b[i:], []byte(`"""`)) {
-			q := append([]byte(nil), b[i:i+3]...)
-			j := i + 3
-			for j+2 < len(b) && !bytes.Equal(b[j:j+3], q) {
-				b[j] = ' '
-				j++
-			}
-			if j+2 < len(b) {
-				i = j + 3
-			} else {
-				i = len(b)
-			}
-			continue
-		}
-		if b[i] != '\'' && b[i] != '"' {
-			i++
-			continue
-		}
-		q := b[i]
-		j := i + 1
-		for j < len(b) && b[j] != q {
-			if b[j] == '\\' && j+1 < len(b) {
-				b[j] = ' '
-				j++
-			}
-			if j < len(b) {
-				b[j] = ' '
-			}
-			j++
-		}
-		if j < len(b) {
-			i = j + 1
-		} else {
-			i = len(b)
-		}
-	}
+	maskPythonCode(b, 0, len(b))
 	return string(b)
+}
+
+func maskPythonCode(b []byte, start, end int) {
+	for i := start; i < end; {
+		if quoteLen(b, i, end) > 0 {
+			i = maskPythonString(b, i, end)
+			continue
+		}
+		i++
+	}
+}
+
+func quoteLen(b []byte, i, end int) int {
+	if i >= end || (b[i] != '\'' && b[i] != '"') {
+		return 0
+	}
+	if i+2 < end && b[i+1] == b[i] && b[i+2] == b[i] {
+		return 3
+	}
+	return 1
+}
+
+func fStringAt(b []byte, quoteAt int) bool {
+	i := quoteAt - 1
+	sawF := false
+	n := 0
+	for i >= 0 && n < 3 && isPyPrefixByte(b[i]) {
+		if b[i] == 'f' || b[i] == 'F' {
+			sawF = true
+		}
+		i--
+		n++
+	}
+	if !sawF {
+		return false
+	}
+	if i >= 0 && isPyNameByte(b[i]) {
+		return false
+	}
+	return true
+}
+
+func isPyPrefixByte(c byte) bool {
+	switch c {
+	case 'b', 'B', 'r', 'R', 'f', 'F', 'u', 'U':
+		return true
+	default:
+		return false
+	}
+}
+
+func maskPythonString(b []byte, quoteAt, end int) int {
+	n := quoteLen(b, quoteAt, end)
+	if n == 0 {
+		return quoteAt + 1
+	}
+	q := b[quoteAt : quoteAt+n]
+	i := quoteAt + n
+	if !fStringAt(b, quoteAt) {
+		for i < end {
+			if i+n <= end && bytes.Equal(b[i:i+n], q) {
+				return i + n
+			}
+			if b[i] == '\\' && n == 1 && i+1 < end {
+				b[i] = ' '
+				b[i+1] = ' '
+				i += 2
+				continue
+			}
+			b[i] = ' '
+			i++
+		}
+		return end
+	}
+	for i < end {
+		if i+n <= end && bytes.Equal(b[i:i+n], q) {
+			return i + n
+		}
+		if b[i] == '\\' && i+1 < end {
+			b[i] = ' '
+			b[i+1] = ' '
+			i += 2
+			continue
+		}
+		if b[i] == '{' && i+1 < end && b[i+1] == '{' {
+			b[i] = ' '
+			b[i+1] = ' '
+			i += 2
+			continue
+		}
+		if b[i] == '}' && i+1 < end && b[i+1] == '}' {
+			b[i] = ' '
+			b[i+1] = ' '
+			i += 2
+			continue
+		}
+		if b[i] == '{' {
+			close := matchingBrace(b, i, end)
+			maskPythonCode(b, i+1, close)
+			if close < end {
+				i = close + 1
+			} else {
+				i = end
+			}
+			continue
+		}
+		b[i] = ' '
+		i++
+	}
+	return end
+}
+
+func matchingBrace(b []byte, open, end int) int {
+	depth := 0
+	for i := open; i < end; {
+		if n := quoteLen(b, i, end); n > 0 {
+			i = maskPythonString(b, i, end)
+			continue
+		}
+		switch b[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+		i++
+	}
+	if end == 0 {
+		return 0
+	}
+	return end - 1
 }
 
 func pythonCallProblem(stmt string, open int) string {

@@ -2188,3 +2188,66 @@ func TestRevVerify_QuotedTextExecArgvAndUnquotedHeredoc(t *testing.T) {
 		t.Fatalf("quoted heredoc must stay literal, stdout=%s stderr=%s", out, errOut)
 	}
 }
+
+func TestRevVerify_EscapedHeredocAndFString(t *testing.T) {
+	t.Parallel()
+	escaped := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"probe.sh": `#!/bin/sh
+cat <<EOF
+\$(git rev-parse --verify HEAD)
+EOF
+`,
+	})
+	trackFiles(t, escaped, "probe.sh")
+	out, errOut, code := runCheck(t, "rev-verify", escaped)
+	if code != 0 {
+		t.Fatalf("escaped heredoc substitution must stay literal, stdout=%s stderr=%s", out, errOut)
+	}
+
+	real := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"probe.sh": `#!/bin/sh
+cat <<EOF
+\\$(git rev-parse --verify HEAD)
+EOF
+`,
+	})
+	trackFiles(t, real, "probe.sh")
+	_, errOut, code = runCheck(t, "rev-verify", real)
+	if code == 0 || !strings.Contains(errOut, "lacks an object peel") {
+		t.Fatalf("even backslash count must still expand, code=%d stderr=%s", code, errOut)
+	}
+
+	fstring := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"probe.py": "import subprocess\n" +
+			"print(f\"{subprocess.check_output(['git', 'rev-parse', '--verify', 'HEAD'])}\")\n",
+	})
+	trackFiles(t, fstring, "probe.py")
+	_, errOut, code = runCheck(t, "rev-verify", fstring)
+	if code == 0 || !strings.Contains(errOut, "lacks an object peel") {
+		t.Fatalf("f-string expression must be checked, code=%d stderr=%s", code, errOut)
+	}
+
+	literalPy := writeTree(t, map[string]string{
+		"go.mod":   "module fixture\n\ngo 1.22\n",
+		"probe.py": "print(\"{subprocess.check_output(['git', 'rev-parse', '--verify', 'HEAD'])}\")\n",
+	})
+	trackFiles(t, literalPy, "probe.py")
+	out, errOut, code = runCheck(t, "rev-verify", literalPy)
+	if code != 0 {
+		t.Fatalf("non-f string must stay literal, stdout=%s stderr=%s", out, errOut)
+	}
+
+	peeled := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"probe.py": "import subprocess\n" +
+			"print(f\"{subprocess.check_output(['git', 'rev-parse', '--verify', 'HEAD^{commit}'])}\")\n",
+	})
+	trackFiles(t, peeled, "probe.py")
+	out, errOut, code = runCheck(t, "rev-verify", peeled)
+	if code != 0 {
+		t.Fatalf("peeled f-string expression must pass, stdout=%s stderr=%s", out, errOut)
+	}
+}
