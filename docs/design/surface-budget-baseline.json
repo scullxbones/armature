@@ -1104,7 +1104,7 @@
       ]
     },
     "internal/ops": {
-      "count": 283,
+      "count": 284,
       "names": [
         "AffectsValidity",
         "AppendAndCommit",
@@ -1323,6 +1323,7 @@
         "ReadLog",
         "ReadLogFromOffset",
         "RejectTransitionTarget",
+        "RunGate",
         "ScaffoldingVersion",
         "StatusBlocked",
         "StatusCancelled",

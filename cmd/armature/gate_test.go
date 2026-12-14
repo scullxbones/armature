@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/spf13/cobra"
@@ -558,36 +556,6 @@ func TestGateRunLogMode0600_REQ_LNGHZN_S10_T3(t *testing.T) {
 	info, err := os.Stat(ev.LogPath)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm()&0o777)
-}
-
-func TestGateOutputExcerptFitsExactlyTwoChunks(t *testing.T) {
-	t.Parallel()
-	in := bytes.Repeat([]byte("x"), gateOutputChunkSize*2)
-	head, tail := gateOutputExcerpt(in)
-	assert.Equal(t, string(in), head)
-	assert.Empty(t, tail)
-}
-
-func TestGateOutputExcerptSplitsLongASCII(t *testing.T) {
-	t.Parallel()
-	in := bytes.Repeat([]byte("x"), gateOutputChunkSize*2+1)
-	head, tail := gateOutputExcerpt(in)
-	assert.Equal(t, strings.Repeat("x", gateOutputChunkSize), head)
-	assert.Equal(t, strings.Repeat("x", gateOutputChunkSize), tail)
-}
-
-func TestGateOutputExcerptWalksUTF8Boundaries(t *testing.T) {
-	t.Parallel()
-	prefix := append(bytes.Repeat([]byte("a"), gateOutputChunkSize-1), []byte("世")...)
-	suffix := append([]byte("世"), bytes.Repeat([]byte("c"), gateOutputChunkSize-1)...)
-	in := append(append(prefix, bytes.Repeat([]byte("b"), 8)...), suffix...)
-	require.Greater(t, len(in), gateOutputChunkSize*2)
-
-	head, tail := gateOutputExcerpt(in)
-	assert.True(t, utf8.ValidString(head))
-	assert.True(t, utf8.ValidString(tail))
-	assert.Equal(t, strings.Repeat("a", gateOutputChunkSize-1), head)
-	assert.Equal(t, strings.Repeat("c", gateOutputChunkSize-1), tail)
 }
 
 func TestGateRunEmptyGatesMapIsUnconfigured_REQ_LNGHZN_S10_T3(t *testing.T) {
