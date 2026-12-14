@@ -951,6 +951,141 @@ else
     fail "check-commit-subjects empty/merge-only demo failed"
 fi
 
+echo "Test 11c: GitHub update-branch merge of main into the PR branch..."
+
+UPDATE_DEMO=$(mktemp -d)
+cleanup_update() { rm -rf "$UPDATE_DEMO"; }
+(
+    set -e
+    subj_script="$REPO_ROOT/scripts/check-commit-subjects.sh"
+    main_into='Merge branch '"'"'main'"'"' into feature-x'
+    other_into='Merge branch '"'"'other'"'"' into feature-x'
+
+    init_fx() {
+        local dir="$1"
+        git init -q -b main "$dir"
+        git -C "$dir" config user.email "subj@example.com"
+        git -C "$dir" config user.name "subj"
+        git -C "$dir" commit -q --allow-empty -m "feat(SUBJ-1): base"
+        git -C "$dir" update-ref refs/remotes/origin/main HEAD
+        git -C "$dir" checkout -q -b feature-x
+        git -C "$dir" commit -q --allow-empty -m "feat(SUBJ-1): feature work"
+    }
+
+    run_subjects() {
+        local dir="$1"
+        shift
+        (
+            cd "$dir"
+            set +e
+            out=$(env "$@" bash "$subj_script" origin/main..HEAD 2>&1)
+            st=$?
+            set -e
+            printf '%s\n' "$st"
+            printf '%s\n' "$out"
+        )
+    }
+
+    expect_exit() {
+        local want="$1"
+        local label="$2"
+        local payload="$3"
+        local st body
+        st=${payload%%$'\n'*}
+        body=${payload#*$'\n'}
+        if [[ "$st" != "$want" ]]; then
+            echo "FAIL: $label exit $st want $want"
+            printf '%s\n' "$body"
+            exit 1
+        fi
+        if [[ "$want" != "0" ]] && ! printf '%s\n' "$body" | rg -q 'unscoped commit subject'; then
+            echo "FAIL: $label missing unscoped message"
+            printf '%s\n' "$body"
+            exit 1
+        fi
+    }
+
+    printf '%-8s %-8s %-44s %-6s %s\n' "case" "parents" "subject" "exit" "result"
+
+    # (a) real two-parent merge of main into feature-x.
+    a="$UPDATE_DEMO/a"
+    init_fx "$a"
+    git -C "$a" checkout -q main
+    git -C "$a" commit -q --allow-empty -m "feat(SUBJ-1): main moves"
+    git -C "$a" checkout -q feature-x
+    git -C "$a" merge -q --no-ff -m "$main_into" main
+    git -C "$a" update-ref refs/remotes/origin/main main
+    git -C "$a" merge-base --is-ancestor HEAD^2 origin/main
+    payload=$(run_subjects "$a" -u GITHUB_HEAD_REF)
+    expect_exit 0 "a on branch" "$payload"
+    git -C "$a" checkout -q --detach
+    payload=$(run_subjects "$a" GITHUB_HEAD_REF=feature-x)
+    expect_exit 0 "a detached PR branch" "$payload"
+    payload=$(run_subjects "$a" GITHUB_HEAD_REF=other-branch)
+    expect_exit 1 "a wrong PR branch" "$payload"
+    git -C "$a" update-ref refs/remotes/origin/main HEAD^1
+    # HEAD^1 is the previous PR tip, not main. Second parent must no longer count as main.
+    if git -C "$a" merge-base --is-ancestor HEAD^2 origin/main; then
+        echo "FAIL: fixture second parent still on origin/main"
+        exit 1
+    fi
+    payload=$(run_subjects "$a" GITHUB_HEAD_REF=feature-x)
+    expect_exit 1 "a second parent not on main" "$payload"
+    printf '%-8s %-8s %-44s %-6s %s\n' "a" "2" "$main_into" "0" "pass"
+
+    # (b) same subject, one parent.
+    b="$UPDATE_DEMO/b"
+    init_fx "$b"
+    git -C "$b" commit -q --allow-empty -m "$main_into"
+    parents=$(git -C "$b" rev-parse 'HEAD^@' | wc -l | tr -d ' ')
+    if [[ "$parents" != "1" ]]; then
+        echo "FAIL: case b parent count $parents"
+        exit 1
+    fi
+    payload=$(run_subjects "$b" -u GITHUB_HEAD_REF)
+    expect_exit 1 "b single parent" "$payload"
+    printf '%-8s %-8s %-44s %-6s %s\n' "b" "1" "$main_into" "1" "fail"
+
+    # (c) two-parent merge of some other branch.
+    c="$UPDATE_DEMO/c"
+    init_fx "$c"
+    git -C "$c" checkout -q main
+    git -C "$c" checkout -q -b other
+    git -C "$c" commit -q --allow-empty -m "feat(SUBJ-1): other tip"
+    git -C "$c" checkout -q feature-x
+    git -C "$c" merge -q --no-ff -m "$other_into" other
+    parents=$(git -C "$c" rev-parse 'HEAD^@' | wc -l | tr -d ' ')
+    if [[ "$parents" != "2" ]]; then
+        echo "FAIL: case c parent count $parents"
+        exit 1
+    fi
+    payload=$(run_subjects "$c" -u GITHUB_HEAD_REF)
+    expect_exit 1 "c other branch" "$payload"
+    printf '%-8s %-8s %-44s %-6s %s\n' "c" "2" "$other_into" "1" "fail"
+
+    # (d) ordinary unscoped subject.
+    d="$UPDATE_DEMO/d"
+    init_fx "$d"
+    git -C "$d" commit -q --allow-empty -m "fix: no scope"
+    payload=$(run_subjects "$d" -u GITHUB_HEAD_REF)
+    expect_exit 1 "d unscoped" "$payload"
+    printf '%-8s %-8s %-44s %-6s %s\n' "d" "1" "fix: no scope" "1" "fail"
+
+    # (e) normal scoped subject.
+    e="$UPDATE_DEMO/e"
+    init_fx "$e"
+    payload=$(run_subjects "$e" -u GITHUB_HEAD_REF)
+    expect_exit 0 "e scoped" "$payload"
+    printf '%-8s %-8s %-44s %-6s %s\n' "e" "1" "feat(SUBJ-1): feature work" "0" "pass"
+) && UPDATE_STATUS=0 || UPDATE_STATUS=$?
+cleanup_update
+
+if [[ $UPDATE_STATUS -eq 0 ]]; then
+    pass "GitHub update-branch merge of main is the only extra subject accepted"
+else
+    fail "GitHub update-branch subject cases failed"
+fi
+
 echo "Test 12: shallow --depth=50 origin/main widens range past branch point (>50 behind)..."
 
 DEPTH_DEMO=$(mktemp -d)
