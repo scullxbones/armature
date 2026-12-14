@@ -819,7 +819,7 @@ else
     fail "${ORIGIN_MAIN_RESULT:-origin/main fetch mapping failed}"
 fi
 
-echo "Test 10b: own edited workflow rechecks quotes; CI never skips required jobs on edit..."
+echo "Test 10b: check-core writes coverage to the job summary and does not read the PR body..."
 
 QUOTE_EDIT_RESULT=$(python3 - "$REPO_ROOT" <<'PY'
 import re
@@ -829,106 +829,67 @@ from pathlib import Path
 root = Path(sys.argv[1])
 ci = (root / ".github/workflows/ci.yml").read_text()
 edit_wf = root / ".github/workflows/pr-coverage-quotes-on-edit.yml"
-if not edit_wf.is_file():
-    print("FAIL: missing .github/workflows/pr-coverage-quotes-on-edit.yml")
+if edit_wf.exists():
+    print("FAIL: pr-coverage-quotes-on-edit.yml must be removed")
     sys.exit(1)
-edit = edit_wf.read_text()
 
-# CI must NOT subscribe to edited (would emit required jobs as skipped).
 if re.search(r"(?m)^  pull_request:\n(?:.*\n)*?    types:\s*\[[^\]]*edited", ci):
-    print("FAIL: ci.yml pull_request must not list edited (own workflow owns that)")
-    sys.exit(1)
-if "pr-coverage-quotes-on-edit:" in ci:
-    print("FAIL: pr-coverage-quotes-on-edit must not live in ci.yml")
+    print("FAIL: ci.yml pull_request must not list edited")
     sys.exit(1)
 if "github.event.action != 'edited'" in ci or 'github.event.action != "edited"' in ci:
-    print("FAIL: ci.yml must not skip jobs on edited (never emit required names as skipped)")
+    print("FAIL: ci.yml must not skip jobs on edited")
     sys.exit(1)
 
-# check-core: live body via gh api; upload before compare; always() upload.
-if 'gh api "repos/${REPO}/pulls/${PR_NUMBER}"' not in ci and \
-   "gh api \"repos/${REPO}/pulls/${PR_NUMBER}\"" not in ci:
-    print("FAIL: check-core must fetch CURRENT body via gh api pulls/$N")
-    sys.exit(1)
-if "GITHUB_EVENT_PATH" in ci and "pull_request.body" in ci:
-    print("FAIL: check-core must not read coverage body from GITHUB_EVENT_PATH")
-    sys.exit(1)
-# Upload step must use always() and precede the compare step.
-upload_idx = ci.find("Upload coverage-check.log for late PR body paste")
-compare_idx = ci.find("PR body coverage quotes match this job's coverage.out")
-write_idx = ci.find("Write coverage-check.log")
-if min(write_idx, upload_idx, compare_idx) < 0:
-    print("FAIL: check-core missing write/upload/compare coverage-check steps")
-    sys.exit(1)
-if not (write_idx < upload_idx < compare_idx):
-    print("FAIL: check-core must write log, upload (always), then compare")
-    sys.exit(1)
-upload_block = ci[upload_idx:compare_idx]
-if "always()" not in upload_block:
-    print("FAIL: coverage-check.log upload must use always() so failed compare still leaves artifact")
-    sys.exit(1)
-if "coverage-check-${{ github.event.pull_request.head.sha }}" not in ci and \
-   "coverage-check-${{github.event.pull_request.head.sha}}" not in ci:
-    print("FAIL: check-core must upload coverage-check-<head.sha> artifact")
-    sys.exit(1)
-
-# Own edited workflow contract.
-if "types: [edited]" not in edit and 'types: ["edited"]' not in edit:
-    print("FAIL: edit workflow must be on: pull_request types: [edited]")
-    sys.exit(1)
-if "pr-coverage-quotes-on-edit:" not in edit:
-    print("FAIL: edit workflow missing pr-coverage-quotes-on-edit job")
-    sys.exit(1)
-if "assert-git-min.sh" not in edit:
-    print("FAIL: edit workflow must run assert-git-min.sh")
-    sys.exit(1)
-if "ci-path-shadow-engines.sh" not in edit:
-    print("FAIL: edit workflow must PATH-shadow container engines")
-    sys.exit(1)
-if "pr-coverage-quote-check.sh" not in edit:
-    print("FAIL: edit workflow must invoke pr-coverage-quote-check.sh")
-    sys.exit(1)
-if "wait-coverage-check-artifact.sh" not in edit:
-    print("FAIL: edit workflow must call wait-coverage-check-artifact.sh (poll loop not inline YAML)")
-    sys.exit(1)
-if "|| true" in edit and "select-coverage-check-artifact-id" in edit:
-    print("FAIL: edit workflow must not || true the artifact selector")
-    sys.exit(1)
-if re.search(r"gh api[^\n]*--jq[^\n]*(--arg|--argjson)", edit):
-    print("FAIL: gh api --jq does not accept --arg/--argjson (CI class failure on #432)")
-    sys.exit(1)
-if "ci-path-shadow-selfcheck.sh" not in edit:
-    print("FAIL: edit workflow must run PATH-shadow self-check")
-    sys.exit(1)
-if 'gh api "repos/${REPO}/pulls/${PR_NUMBER}"' not in edit:
-    print("FAIL: edit workflow must fetch CURRENT body via gh api")
-    sys.exit(1)
-# SHA-pinned checkout only (no @vN floating tags).
-for m in re.finditer(r"uses:\s*(\S+)", edit):
-    uses = m.group(1)
-    if uses.startswith("./"):
-        continue
-    if "@" not in uses or not re.search(r"@[0-9a-f]{40}\b", uses):
-        print(f"FAIL: edit workflow action not SHA-pinned: {uses}")
+body_field = "pull_request" + ".body"
+dead = (
+    "pr-coverage-quote-check.sh",
+    "wait-coverage-check-artifact.sh",
+    "select-coverage-check-artifact-id.sh",
+    "apply-quote-verdict-to-check-core.sh",
+    "check-core-quote-rerun-skip.sh",
+    "pr-coverage-quotes-on-edit",
+    "GITHUB_EVENT_PATH",
+    body_field,
+)
+for needle in dead:
+    if needle in ci:
+        print(f"FAIL: ci.yml still references {needle}")
         sys.exit(1)
-if "apply-quote-verdict-to-check-core.sh plan" not in edit or "apply-quote-verdict-to-check-core.sh commit" not in edit:
-    print("FAIL: edit workflow must plan and commit a check-core rerun for the quote verdict")
+
+summary = "cmd coverage: %s%%. " + "internal coverage: %s%%.\\n"
+if summary not in ci:
+    print("FAIL: check-core must append the coverage line to the job summary")
     sys.exit(1)
-if "check-core-quote-rerun-skip.sh" not in ci:
-    print("FAIL: check-core must skip the suite on a quote-only rerun")
+if "GITHUB_STEP_SUMMARY" not in ci:
+    print("FAIL: check-core must write $GITHUB_STEP_SUMMARY")
     sys.exit(1)
-if "make check-job" in edit or "coverage-check.sh" in edit:
-    print("FAIL: edit workflow must not recompute coverage")
+if "scripts/coverage-check.sh" not in ci:
+    print("FAIL: check-core must reuse scripts/coverage-check.sh")
     sys.exit(1)
+
+for rel in (
+    "scripts/pr-coverage-quote-check.sh",
+    "scripts/test_pr_coverage_quote_check.sh",
+    "scripts/wait-coverage-check-artifact.sh",
+    "scripts/test_wait_coverage_check_artifact.sh",
+    "scripts/select-coverage-check-artifact-id.sh",
+    "scripts/test_select_coverage_check_artifact_id.sh",
+    "scripts/apply-quote-verdict-to-check-core.sh",
+    "scripts/check-core-quote-rerun-skip.sh",
+    "scripts/test_quote_verdict_gates_check_core.sh",
+):
+    if (root / rel).exists():
+        print(f"FAIL: dead helper still present: {rel}")
+        sys.exit(1)
 
 print("PASS")
 PY
 ) && QUOTE_EDIT_STATUS=0 || QUOTE_EDIT_STATUS=$?
 
 if [[ $QUOTE_EDIT_STATUS -eq 0 ]]; then
-    pass "own edited workflow rechecks quotes; CI never skips required jobs on edit"
+    pass "check-core reports coverage in the job summary and does not read the PR body"
 else
-    fail "${QUOTE_EDIT_RESULT:-PR edited quote-check workflow assertion failed}"
+    fail "${QUOTE_EDIT_RESULT:-coverage summary workflow assertion failed}"
 fi
 
 echo "Test 11: check-commit-subjects fails loud on empty and merge-only ranges..."
