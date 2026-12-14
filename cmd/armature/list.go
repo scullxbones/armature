@@ -3,12 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
-	"slices"
-	"sort"
 
 	"github.com/scullxbones/armature/internal/externalref"
 	"github.com/scullxbones/armature/internal/materialize"
-	"github.com/scullxbones/armature/internal/ops"
 	"github.com/scullxbones/armature/internal/output"
 	"github.com/spf13/cobra"
 )
@@ -31,55 +28,29 @@ func newListCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("load snapshot: %w", err)
 			}
-
-			index := snap.Index
-			if index == nil {
-				index = make(materialize.Index)
+			hostURL, err := listHostURL(filterExternalRef)
+			if err != nil {
+				return err
 			}
+			plan := materialize.PlanList(snap.Index, materialize.ListQuery{
+				Parent:   filterParent,
+				Type:     filterType,
+				Status:   filterStatus,
+				HostURL:  hostURL,
+				Terminal: terminal,
+			})
 
-			var wantHostURL string
-			if filterExternalRef != "" {
-				gh, parseErr := externalref.ParseGitHubIssueURL(filterExternalRef)
-				if parseErr != nil {
-					return fmt.Errorf("parse --external-ref: %w", parseErr)
-				}
-				wantHostURL = gh.URL()
-			}
-
-			var ids []string
-			for id, entry := range index {
-				if filterParent != "" && entry.Parent != filterParent {
-					continue
-				}
-				if filterType != "" && entry.Type != filterType {
-					continue
-				}
-				if filterStatus != "" && entry.Status != filterStatus {
-					continue
-				}
-				if terminal && !ops.IsTerminalStatus(entry.Status) {
-					continue
-				}
-				if wantHostURL != "" && !slices.Contains(entry.LiveHostURLs, wantHostURL) {
-					continue
-				}
-				ids = append(ids, id)
-			}
-			sort.Strings(ids)
-
-			filtered := filterParent != "" || filterType != "" || filterStatus != "" || terminal || wantHostURL != ""
-			listFacts := outputListFacts(index)
+			listFacts := outputListFacts(snap.Index)
 			out := cmd.OutOrStdout()
 			if structuredFormat(cmd) {
-				rows := output.ListRows(listFacts, ids)
+				rows := output.ListRows(listFacts, plan.IDs)
 				var groups []output.ListGroup
 				if group {
-					groups = output.ListGroupsByStatus(listFacts, ids)
+					groups = output.ListGroupsByStatus(listFacts, plan.IDs)
 				}
-				return output.WriteListEnvelope(out, rows, groups, group, filtered)
+				return output.WriteListEnvelope(out, rows, groups, group, plan.Filtered)
 			}
-
-			return output.RenderList(out, listHumanRows(index, snap.State.Issues, ids), group, filterParent != "")
+			return output.RenderList(out, listHumanRows(snap.Index, snap.State.Issues, plan.IDs), group, filterParent != "")
 		},
 	}
 
@@ -91,6 +62,17 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&terminal, "terminal", false, "filter to all terminal statuses (done, merged, cancelled)")
 
 	return cmd
+}
+
+func listHostURL(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	gh, err := externalref.ParseGitHubIssueURL(raw)
+	if err != nil {
+		return "", fmt.Errorf("parse --external-ref: %w", err)
+	}
+	return gh.URL(), nil
 }
 
 func listHumanRows(index materialize.Index, issues map[string]*materialize.Issue, ids []string) []output.IssueFacts {

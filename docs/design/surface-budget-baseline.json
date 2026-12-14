@@ -926,7 +926,7 @@
       ]
     },
     "internal/materialize": {
-      "count": 127,
+      "count": 137,
       "names": [
         "ApplyOpsSorted",
         "CitationAcceptance",
@@ -1017,6 +1017,15 @@
         "Issue.Type",
         "Issue.Updated",
         "Issue.WorktreePath",
+        "ListPlan",
+        "ListPlan.Filtered",
+        "ListPlan.IDs",
+        "ListQuery",
+        "ListQuery.HostURL",
+        "ListQuery.Parent",
+        "ListQuery.Status",
+        "ListQuery.Terminal",
+        "ListQuery.Type",
         "LiveHostRefs",
         "LoadAllIssues",
         "LoadCheckpoint",
@@ -1035,6 +1044,7 @@
         "Options.OpsWorktree",
         "Options.Ports",
         "Options.WriteStateFiles",
+        "PlanList",
         "Provenance",
         "Provenance.Confidence",
         "Provenance.DAGConfirmed",
