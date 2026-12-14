@@ -828,9 +828,11 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 ci = (root / ".github/workflows/ci.yml").read_text()
-edit_wf = root / ".github/workflows/pr-coverage-quotes-on-edit.yml"
+# Split so the removed helper's name is not a literal in this file.
+gone = "pr-" + "coverage-quote"
+edit_wf = root / ".github" / "workflows" / (gone + "s-on-edit.yml")
 if edit_wf.exists():
-    print("FAIL: pr-coverage-quotes-on-edit.yml must be removed")
+    print("FAIL: edit workflow must be removed")
     sys.exit(1)
 
 if re.search(r"(?m)^  pull_request:\n(?:.*\n)*?    types:\s*\[[^\]]*edited", ci):
@@ -842,12 +844,12 @@ if "github.event.action != 'edited'" in ci or 'github.event.action != "edited"' 
 
 body_field = "pull_request" + ".body"
 dead = (
-    "pr-coverage-quote-check.sh",
-    "wait-coverage-check-artifact.sh",
-    "select-coverage-check-artifact-id.sh",
-    "apply-quote-verdict-to-check-core.sh",
-    "check-core-quote-rerun-skip.sh",
-    "pr-coverage-quotes-on-edit",
+    gone + "-check.sh",
+    "wait-" + "coverage-check-artifact.sh",
+    "select-" + "coverage-check-artifact-id.sh",
+    "apply-" + "quote-verdict-to-check-core.sh",
+    "check-core-" + "quote-rerun-skip.sh",
+    gone + "s-on-edit",
     "GITHUB_EVENT_PATH",
     body_field,
 )
@@ -868,14 +870,14 @@ if "scripts/coverage-check.sh" not in ci:
     sys.exit(1)
 
 for rel in (
-    "scripts/pr-coverage-quote-check.sh",
+    "scripts/" + gone + "-check.sh",
     "scripts/test_pr_coverage_quote_check.sh",
-    "scripts/wait-coverage-check-artifact.sh",
+    "scripts/wait-" + "coverage-check-artifact.sh",
     "scripts/test_wait_coverage_check_artifact.sh",
-    "scripts/select-coverage-check-artifact-id.sh",
+    "scripts/select-" + "coverage-check-artifact-id.sh",
     "scripts/test_select_coverage_check_artifact_id.sh",
-    "scripts/apply-quote-verdict-to-check-core.sh",
-    "scripts/check-core-quote-rerun-skip.sh",
+    "scripts/apply-" + "quote-verdict-to-check-core.sh",
+    "scripts/check-core-" + "quote-rerun-skip.sh",
     "scripts/test_quote_verdict_gates_check_core.sh",
 ):
     if (root / rel).exists():
