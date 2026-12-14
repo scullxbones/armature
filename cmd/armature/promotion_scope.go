@@ -47,32 +47,13 @@ type scopeResult struct {
 	Deliveries []scopeDelivery
 }
 
-// deriveScope applies the ancestor checks PlanScope names and returns the grouping.
+// deriveScope loads plain facts and returns the grouping DeriveScope computed.
 func deriveScope(in scopeInput) (scopeResult, error) {
-	facts := scopeFacts(in)
-	plan := promotion.PlanScope(facts)
-	if plan.Err != nil {
-		return scopeResult{}, plan.Err
+	plan, err := promotion.DeriveScope(scopeFacts(in), in.Ancestor)
+	if err != nil {
+		return scopeResult{}, err
 	}
-	if in.Ancestor == nil {
-		return scopeResult{}, fmt.Errorf("promotion-ready: ancestor check is required")
-	}
-	for {
-		if plan.Place == nil {
-			return scopeResultFrom(plan), nil
-		}
-		inRange, err := in.Ancestor(plan.Place.Ancestor, plan.Place.Descendant)
-		facts.Checks = append(facts.Checks, promotion.ScopeCheck{
-			IssueID: plan.Place.IssueID,
-			Against: plan.Place.Against,
-			InRange: inRange,
-			Err:     err,
-		})
-		plan = promotion.PlanScope(facts)
-		if plan.Err != nil {
-			return scopeResult{}, plan.Err
-		}
-	}
+	return scopeResultFrom(plan), nil
 }
 
 func scopeFacts(in scopeInput) promotion.ScopeFacts {

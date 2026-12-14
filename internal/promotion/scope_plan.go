@@ -11,37 +11,17 @@ import (
 const (
 	scopeKindScoped      = "scoped"
 	scopeKindNone        = "no-scope"
-	scopeAgainstHead     = "head"
-	scopeAgainstBoundary = "boundary"
 	scopeIntegrationMain = "main"
 )
 
-// ScopeFacts is the promotion-ready scope decision. Checks are the ancestor
-// results the shell has already applied. Against is an opaque token: the
-// shell copies it from ScopePlace onto ScopeCheck and does not interpret it.
+// ScopeFacts is the promotion-ready scope decision. Ancestor checks are
+// applied by the function passed to DeriveScope; this value stays plain data.
 type ScopeFacts struct {
 	Head           string
 	Boundary       string
 	BoundaryRef    string
 	IntegrationRef string
 	Issues         []IssueFacts
-	Checks         []ScopeCheck
-}
-
-// ScopeCheck is one ancestor result for a candidate tip.
-type ScopeCheck struct {
-	IssueID string
-	Against string
-	InRange bool
-	Err     error
-}
-
-// ScopePlace is the next ancestor check the shell applies.
-type ScopePlace struct {
-	IssueID    string
-	Ancestor   string
-	Descendant string
-	Against    string
 }
 
 // ScopeDelivery is one promotion-ready invocation: done leaves that share a
@@ -53,25 +33,42 @@ type ScopeDelivery struct {
 	Assessed bool
 }
 
-// ScopePlan is the next scope effect, or the finished grouping when Place is nil.
+// ScopePlan is the finished grouping of done leaves in Head..Boundary.
 type ScopePlan struct {
-	Place      *ScopePlace
-	Err        error
 	Kind       string
 	Stacked    bool
 	Deliveries []ScopeDelivery
 }
 
-// PlanScope decides the next ancestor check, or the deliveries in Head..Boundary.
+// DeriveScope groups done leaves whose tip is in Head and not on Boundary.
+// ancestor reports whether the first SHA is an ancestor of the second, including
+// equality. The walk asks for each candidate once: a tip outside Head is not
+// placed on Boundary, and a missing delivery base is returned before the next leaf.
 // It does not read git, the clock, or the filesystem.
-func PlanScope(f ScopeFacts) ScopePlan {
+func DeriveScope(f ScopeFacts, ancestor func(ancestor, descendant string) (bool, error)) (ScopePlan, error) {
 	if err := scopeRequired(f); err != nil {
-		return ScopePlan{Err: err}
+		return ScopePlan{}, err
 	}
-	if plan, wait := nextPlacement(f); wait {
-		return plan
+	if ancestor == nil {
+		return ScopePlan{}, fmt.Errorf("promotion-ready: ancestor check is required")
 	}
-	return finishScope(f)
+	groups := map[string][]string{}
+	assessed := map[string]bool{}
+	seen := map[string]bool{}
+	for _, iss := range f.Issues {
+		if !scopeCandidate(iss, seen) {
+			continue
+		}
+		if err := scopeLeaf(f, iss, ancestor, groups, assessed); err != nil {
+			return ScopePlan{}, err
+		}
+	}
+	deliveries := scopeDeliveries(groups, assessed)
+	kind := scopeKindNone
+	if len(deliveries) > 0 {
+		kind = scopeKindScoped
+	}
+	return ScopePlan{Kind: kind, Stacked: scopeStacked(f), Deliveries: deliveries}, nil
 }
 
 func scopeRequired(f ScopeFacts) error {
@@ -82,19 +79,6 @@ func scopeRequired(f ScopeFacts) error {
 		return fmt.Errorf("promotion-ready: boundary SHA is required")
 	}
 	return nil
-}
-
-func nextPlacement(f ScopeFacts) (ScopePlan, bool) {
-	seen := map[string]bool{}
-	for _, iss := range f.Issues {
-		if !scopeCandidate(iss, seen) {
-			continue
-		}
-		if plan, wait := placeCandidate(f, iss); wait {
-			return plan, true
-		}
-	}
-	return ScopePlan{}, false
 }
 
 func scopeCandidate(iss IssueFacts, seen map[string]bool) bool {
@@ -108,87 +92,27 @@ func scopeCandidate(iss IssueFacts, seen map[string]bool) bool {
 	return strings.TrimSpace(iss.Tip) != ""
 }
 
-func placeCandidate(f ScopeFacts, iss IssueFacts) (ScopePlan, bool) {
+func scopeLeaf(f ScopeFacts, iss IssueFacts, ancestor func(string, string) (bool, error), groups map[string][]string, assessed map[string]bool) error {
 	tip := strings.TrimSpace(iss.Tip)
-	if plan, wait := placeAgainst(f, iss.ID, tip, f.Head, scopeAgainstHead); wait {
-		return plan, true
+	inHead, err := ancestor(tip, f.Head)
+	if err != nil {
+		return placeErr(iss.ID, err)
 	}
-	head, _ := placed(f, iss.ID, scopeAgainstHead)
-	if head.Err != nil {
-		return ScopePlan{Err: placeErr(iss.ID, head.Err)}, true
-	}
-	if !head.InRange {
-		return ScopePlan{}, false
-	}
-	if plan, wait := placeAgainst(f, iss.ID, tip, f.Boundary, scopeAgainstBoundary); wait {
-		return plan, true
-	}
-	boundary, _ := placed(f, iss.ID, scopeAgainstBoundary)
-	if boundary.Err != nil {
-		return ScopePlan{Err: placeErr(iss.ID, boundary.Err)}, true
-	}
-	return ScopePlan{}, false
-}
-
-func placeAgainst(f ScopeFacts, id, tip, descendant, against string) (ScopePlan, bool) {
-	if _, ok := placed(f, id, against); ok {
-		return ScopePlan{}, false
-	}
-	return ScopePlan{Place: &ScopePlace{
-		IssueID:    id,
-		Ancestor:   tip,
-		Descendant: descendant,
-		Against:    against,
-	}}, true
-}
-
-func placed(f ScopeFacts, id, against string) (ScopeCheck, bool) {
-	for _, check := range f.Checks {
-		if check.IssueID == id && check.Against == against {
-			return check, true
-		}
-	}
-	return ScopeCheck{}, false
-}
-
-func placeErr(id string, err error) error {
-	return fmt.Errorf("promotion-ready: place tip of %s: %w", id, err)
-}
-
-func finishScope(f ScopeFacts) ScopePlan {
-	groups := map[string][]string{}
-	assessed := map[string]bool{}
-	seen := map[string]bool{}
-	for _, iss := range f.Issues {
-		if !scopeCandidate(iss, seen) {
-			continue
-		}
-		if err := addDelivery(f, iss, groups, assessed); err != nil {
-			return ScopePlan{Err: err}
-		}
-	}
-	deliveries := scopeDeliveries(groups, assessed)
-	kind := scopeKindNone
-	if len(deliveries) > 0 {
-		kind = scopeKindScoped
-	}
-	return ScopePlan{Kind: kind, Stacked: scopeStacked(f), Deliveries: deliveries}
-}
-
-func addDelivery(f ScopeFacts, iss IssueFacts, groups map[string][]string, assessed map[string]bool) error {
-	head, _ := placed(f, iss.ID, scopeAgainstHead)
-	if !head.InRange {
+	if !inHead {
 		return nil
 	}
-	boundary, _ := placed(f, iss.ID, scopeAgainstBoundary)
-	if boundary.InRange {
+	onBoundary, err := ancestor(tip, f.Boundary)
+	if err != nil {
+		return placeErr(iss.ID, err)
+	}
+	if onBoundary {
 		return nil
 	}
 	base := strings.TrimSpace(iss.Base)
 	if base == "" {
 		return fmt.Errorf(
 			"promotion-ready: %s has tip %s in %s..%s but no recorded delivery base",
-			iss.ID, strings.TrimSpace(iss.Tip), f.Boundary, f.Head,
+			iss.ID, tip, f.Boundary, f.Head,
 		)
 	}
 	groups[base] = append(groups[base], iss.ID)
@@ -196,6 +120,10 @@ func addDelivery(f ScopeFacts, iss IssueFacts, groups map[string][]string, asses
 		assessed[base] = true
 	}
 	return nil
+}
+
+func placeErr(id string, err error) error {
+	return fmt.Errorf("promotion-ready: place tip of %s: %w", id, err)
 }
 
 func hasScopeAssessment(atts []AssessmentFact, base, head string) bool {

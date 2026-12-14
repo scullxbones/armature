@@ -8,21 +8,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPlanScopeRejectsBlankHeadAndBoundary_REQ_THINCMD(t *testing.T) {
+func TestDeriveScopeRejectsBlankHeadAndBoundary_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 
-	head := PlanScope(ScopeFacts{Head: " ", Boundary: "boundary"})
-	require.EqualError(t, head.Err, "promotion-ready: head SHA is required")
-	require.Nil(t, head.Place)
+	_, err := DeriveScope(ScopeFacts{Head: " ", Boundary: "boundary"}, nil)
+	require.EqualError(t, err, "promotion-ready: head SHA is required")
 
-	both := PlanScope(ScopeFacts{Head: "", Boundary: ""})
-	require.EqualError(t, both.Err, "promotion-ready: head SHA is required")
+	_, err = DeriveScope(ScopeFacts{Head: "", Boundary: ""}, nil)
+	require.EqualError(t, err, "promotion-ready: head SHA is required")
 
-	boundary := PlanScope(ScopeFacts{Head: "head", Boundary: "\t"})
-	require.EqualError(t, boundary.Err, "promotion-ready: boundary SHA is required")
+	_, err = DeriveScope(ScopeFacts{Head: "head", Boundary: "\t"}, nil)
+	require.EqualError(t, err, "promotion-ready: boundary SHA is required")
+
+	_, err = DeriveScope(ScopeFacts{
+		Head: "head", Boundary: "boundary",
+		Issues: []IssueFacts{{ID: "task-01", Status: ops.StatusDone, Base: "b", Tip: "t"}},
+	}, nil)
+	require.EqualError(t, err, "promotion-ready: ancestor check is required")
 }
 
-func TestPlanScopeNoScopeFilters_REQ_THINCMD(t *testing.T) {
+func TestDeriveScopeNoScopeFilters_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	head, boundary := "head", "boundary"
 	oracle := &scopeOracle{ok: map[string]bool{
@@ -30,7 +35,7 @@ func TestPlanScopeNoScopeFilters_REQ_THINCMD(t *testing.T) {
 		boundary + " " + head:     true,
 		head + " " + head:         true,
 	}, failDescendant: boundary}
-	got := applyPlanScope(t, ScopeFacts{
+	got, err := DeriveScope(ScopeFacts{
 		Head: head, Boundary: boundary, BoundaryRef: "feat/parent", IntegrationRef: "main",
 		Issues: []IssueFacts{
 			{ID: "on-base", Status: ops.StatusDone, Base: "older", Tip: boundary},
@@ -43,7 +48,7 @@ func TestPlanScopeNoScopeFilters_REQ_THINCMD(t *testing.T) {
 			{ID: "outside", Status: ops.StatusDone, Base: "older", Tip: "  tip  "},
 		},
 	}, oracle.ancestor)
-	require.NoError(t, got.Err)
+	require.NoError(t, err)
 	require.Equal(t, scopeKindNone, got.Kind)
 	require.True(t, got.Stacked)
 	require.Empty(t, got.Deliveries)
@@ -51,22 +56,22 @@ func TestPlanScopeNoScopeFilters_REQ_THINCMD(t *testing.T) {
 	require.Contains(t, oracle.calls, "tip "+head)
 }
 
-func TestPlanScopeAncestorErrors_REQ_THINCMD(t *testing.T) {
+func TestDeriveScopeAncestorErrors_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
 
 	t.Run("head", func(t *testing.T) {
 		t.Parallel()
-		got := applyPlanScope(t, ScopeFacts{
+		_, err := DeriveScope(ScopeFacts{
 			Head: "head", Boundary: "boundary",
 			Issues: []IssueFacts{{ID: "task-01", Status: ops.StatusDone, Base: "b", Tip: "t"}},
 		}, func(string, string) (bool, error) { return false, boom })
-		require.EqualError(t, got.Err, "promotion-ready: place tip of task-01: boom")
+		require.EqualError(t, err, "promotion-ready: place tip of task-01: boom")
 	})
 
 	t.Run("boundary", func(t *testing.T) {
 		t.Parallel()
-		got := applyPlanScope(t, ScopeFacts{
+		_, err := DeriveScope(ScopeFacts{
 			Head: "head", Boundary: "boundary",
 			Issues: []IssueFacts{{ID: "task-01", Status: ops.StatusDone, Base: "b", Tip: "t"}},
 		}, func(_, descendant string) (bool, error) {
@@ -75,13 +80,13 @@ func TestPlanScopeAncestorErrors_REQ_THINCMD(t *testing.T) {
 			}
 			return false, boom
 		})
-		require.EqualError(t, got.Err, "promotion-ready: place tip of task-01: boom")
+		require.EqualError(t, err, "promotion-ready: place tip of task-01: boom")
 	})
 
 	t.Run("same sha still checks twice", func(t *testing.T) {
 		t.Parallel()
 		n := 0
-		got := applyPlanScope(t, ScopeFacts{
+		_, err := DeriveScope(ScopeFacts{
 			Head: "sha", Boundary: "sha",
 			Issues: []IssueFacts{{ID: "task-01", Status: ops.StatusDone, Base: "b", Tip: "t"}},
 		}, func(string, string) (bool, error) {
@@ -92,33 +97,53 @@ func TestPlanScopeAncestorErrors_REQ_THINCMD(t *testing.T) {
 			return true, nil
 		})
 		require.Equal(t, 2, n)
-		require.EqualError(t, got.Err, "promotion-ready: place tip of task-01: boom")
+		require.EqualError(t, err, "promotion-ready: place tip of task-01: boom")
 	})
 }
 
-func TestPlanScopeMissingBase_REQ_THINCMD(t *testing.T) {
+func TestDeriveScopeMissingBase_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	ancestor := func(ancestor, descendant string) (bool, error) {
 		return ancestor == "head" && descendant != "boundary", nil
 	}
-	got := applyPlanScope(t, ScopeFacts{
+	_, err := DeriveScope(ScopeFacts{
 		Head: " head ", Boundary: "boundary",
 		Issues: []IssueFacts{{ID: "task-01", Status: ops.StatusDone, Tip: " head "}},
 	}, ancestor)
-	require.EqualError(t, got.Err, "promotion-ready: task-01 has tip head in boundary.. head  but no recorded delivery base")
+	require.EqualError(t, err, "promotion-ready: task-01 has tip head in boundary.. head  but no recorded delivery base")
 
-	blankBase := applyPlanScope(t, ScopeFacts{
+	_, err = DeriveScope(ScopeFacts{
 		Head: "head", Boundary: "boundary",
 		Issues: []IssueFacts{{ID: "task-01", Status: ops.StatusDone, Base: "  ", Tip: "head"}},
 	}, ancestor)
-	require.EqualError(t, blankBase.Err, "promotion-ready: task-01 has tip head in boundary..head but no recorded delivery base")
+	require.EqualError(t, err, "promotion-ready: task-01 has tip head in boundary..head but no recorded delivery base")
 }
 
-func TestPlanScopeGroupsDeliveries_REQ_THINCMD(t *testing.T) {
+func TestDeriveScopeMissingBasePrecedesLaterAncestorError_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
+	var calls []string
+	_, err := DeriveScope(ScopeFacts{
+		Head: "head", Boundary: "boundary",
+		Issues: []IssueFacts{
+			{ID: "first", Status: ops.StatusDone, Tip: "first-tip"},
+			{ID: "later", Status: ops.StatusDone, Tip: "later-tip", Base: "base"},
+		},
+	}, func(ancestor, descendant string) (bool, error) {
+		calls = append(calls, ancestor+" "+descendant)
+		if ancestor == "later-tip" {
+			return false, errors.New("later git failure")
+		}
+		return descendant == "head", nil
+	})
+	require.EqualError(t, err, "promotion-ready: first has tip first-tip in boundary..head but no recorded delivery base")
+	require.Equal(t, []string{"first-tip head", "first-tip boundary"}, calls)
+}
+
+func TestDeriveScopeGroupsDeliveries_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	head, boundary := "stacked-head", "parent-tip"
 	parentTip := "parent-tip"
-	got := applyPlanScope(t, ScopeFacts{
+	got, err := DeriveScope(ScopeFacts{
 		Head: head, Boundary: boundary, BoundaryRef: "feat/parent", IntegrationRef: "main",
 		Issues: []IssueFacts{
 			{ID: "parent-leaf", Status: ops.StatusDone, Base: "main-base", Tip: parentTip},
@@ -144,7 +169,7 @@ func TestPlanScopeGroupsDeliveries_REQ_THINCMD(t *testing.T) {
 		}
 		return ok[ancestor+" "+descendant], nil
 	})
-	require.NoError(t, got.Err)
+	require.NoError(t, err)
 	require.True(t, got.Stacked)
 	require.Equal(t, scopeKindScoped, got.Kind)
 	require.Equal(t, []ScopeDelivery{
@@ -154,7 +179,7 @@ func TestPlanScopeGroupsDeliveries_REQ_THINCMD(t *testing.T) {
 	}, got.Deliveries)
 }
 
-func TestPlanScopeStacked_REQ_THINCMD(t *testing.T) {
+func TestDeriveScopeStacked_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	leaf := []IssueFacts{{ID: "leaf", Status: ops.StatusDone, Base: "base", Tip: "head"}}
 	ancestor := func(ancestor, descendant string) (bool, error) {
@@ -177,11 +202,11 @@ func TestPlanScopeStacked_REQ_THINCMD(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := applyPlanScope(t, ScopeFacts{
+			got, err := DeriveScope(ScopeFacts{
 				Head: "head", Boundary: "boundary", BoundaryRef: tc.boundaryRef, IntegrationRef: tc.integration,
 				Issues: leaf,
 			}, ancestor)
-			require.NoError(t, got.Err)
+			require.NoError(t, err)
 			require.Equal(t, tc.stacked, got.Stacked)
 			require.Equal(t, scopeKindScoped, got.Kind)
 		})
@@ -200,30 +225,4 @@ func (o *scopeOracle) ancestor(ancestor, descendant string) (bool, error) {
 		return false, errors.New("boundary asked")
 	}
 	return o.ok[ancestor+" "+descendant], nil
-}
-
-func applyPlanScope(t *testing.T, facts ScopeFacts, ancestor func(string, string) (bool, error)) ScopePlan {
-	t.Helper()
-	plan := PlanScope(facts)
-	if plan.Err != nil {
-		return plan
-	}
-	for n := 0; n < 32; n++ {
-		if plan.Place == nil {
-			return plan
-		}
-		inRange, err := ancestor(plan.Place.Ancestor, plan.Place.Descendant)
-		facts.Checks = append(facts.Checks, ScopeCheck{
-			IssueID: plan.Place.IssueID,
-			Against: plan.Place.Against,
-			InRange: inRange,
-			Err:     err,
-		})
-		plan = PlanScope(facts)
-		if plan.Err != nil {
-			return plan
-		}
-	}
-	t.Fatal("plan did not finish")
-	return ScopePlan{}
 }
