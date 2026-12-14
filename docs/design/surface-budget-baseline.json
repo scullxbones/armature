@@ -2448,7 +2448,7 @@
       ]
     },
     "internal/worktree": {
-      "count": 65,
+      "count": 70,
       "names": [
         "Ambiguous",
         "ApplyMitigations",
@@ -2460,6 +2460,9 @@
         "Bound",
         "CanonicalPath",
         "CanonicalRoot",
+        "GCAttempts",
+        "GCExit",
+        "GCReportLines",
         "HasPrunableRegistration",
         "IsUnderRoot",
         "IssueFacts",
@@ -2470,6 +2473,7 @@
         "IssueFacts.WorktreePath",
         "List",
         "ListEnv",
+        "ListLines",
         "ListManaged",
         "LocateBinding",
         "Meta",
@@ -2479,6 +2483,7 @@
         "NormalizePath",
         "NormalizePathAllowingMissing",
         "NotFound",
+        "PartitionGC",
         "PlanProvision",
         "PrepareProvisionInput",
         "ProvisionAction",
