@@ -926,7 +926,7 @@
       ]
     },
     "internal/materialize": {
-      "count": 137,
+      "count": 128,
       "names": [
         "ApplyOpsSorted",
         "CitationAcceptance",
@@ -1017,15 +1017,6 @@
         "Issue.Type",
         "Issue.Updated",
         "Issue.WorktreePath",
-        "ListPlan",
-        "ListPlan.Filtered",
-        "ListPlan.IDs",
-        "ListQuery",
-        "ListQuery.HostURL",
-        "ListQuery.Parent",
-        "ListQuery.Status",
-        "ListQuery.Terminal",
-        "ListQuery.Type",
         "LiveHostRefs",
         "LoadAllIssues",
         "LoadCheckpoint",

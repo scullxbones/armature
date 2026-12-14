@@ -7,35 +7,32 @@ import (
 	"github.com/scullxbones/armature/internal/ops"
 )
 
-// ListQuery is the arm list filter. HostURL is the canonical GitHub issue
+// listQuery is the arm list filter. hostURL is the canonical GitHub issue
 // URL the command already parsed. Zero values select every issue.
-type ListQuery struct {
-	Parent   string
-	Type     string
-	Status   string
-	HostURL  string
-	Terminal bool
+type listQuery struct {
+	parent   string
+	typ      string
+	status   string
+	hostURL  string
+	terminal bool
 }
 
-// ListPlan is the sorted issue ids arm list prints, plus whether a filter was set.
-type ListPlan struct {
-	IDs      []string
-	Filtered bool
-}
-
-// PlanList selects index entries that match q. Ids are sorted. A nil index selects nothing.
-func PlanList(index Index, q ListQuery) ListPlan {
-	ids := make([]string, 0, len(index))
+// PlanList selects index entries matching the filters. Ids are sorted.
+// filtered reports whether any filter was set. A nil index selects nothing.
+// hostURL is the canonical GitHub issue URL, already parsed by the command.
+func PlanList(index Index, parent, issueType, status, hostURL string, terminal bool) (ids []string, filtered bool) {
+	q := listQuery{parent: parent, typ: issueType, status: status, hostURL: hostURL, terminal: terminal}
+	ids = make([]string, 0, len(index))
 	for id, entry := range index {
 		if keepListEntry(entry, q) {
 			ids = append(ids, id)
 		}
 	}
 	sort.Strings(ids)
-	return ListPlan{IDs: ids, Filtered: listFiltered(q)}
+	return ids, listFiltered(q)
 }
 
-func keepListEntry(entry IndexEntry, q ListQuery) bool {
+func keepListEntry(entry IndexEntry, q listQuery) bool {
 	if !parentMatches(entry, q) {
 		return false
 	}
@@ -54,55 +51,55 @@ func keepListEntry(entry IndexEntry, q ListQuery) bool {
 	return true
 }
 
-func parentMatches(entry IndexEntry, q ListQuery) bool {
-	if q.Parent == "" {
+func parentMatches(entry IndexEntry, q listQuery) bool {
+	if q.parent == "" {
 		return true
 	}
-	return entry.Parent == q.Parent
+	return entry.Parent == q.parent
 }
 
-func typeMatches(entry IndexEntry, q ListQuery) bool {
-	if q.Type == "" {
+func typeMatches(entry IndexEntry, q listQuery) bool {
+	if q.typ == "" {
 		return true
 	}
-	return entry.Type == q.Type
+	return entry.Type == q.typ
 }
 
-func statusMatches(entry IndexEntry, q ListQuery) bool {
-	if q.Status == "" {
+func statusMatches(entry IndexEntry, q listQuery) bool {
+	if q.status == "" {
 		return true
 	}
-	return entry.Status == q.Status
+	return entry.Status == q.status
 }
 
-func terminalMatches(entry IndexEntry, q ListQuery) bool {
-	if !q.Terminal {
+func terminalMatches(entry IndexEntry, q listQuery) bool {
+	if !q.terminal {
 		return true
 	}
 	return ops.IsTerminalStatus(entry.Status)
 }
 
-func hostMatches(entry IndexEntry, q ListQuery) bool {
-	if q.HostURL == "" {
+func hostMatches(entry IndexEntry, q listQuery) bool {
+	if q.hostURL == "" {
 		return true
 	}
-	return slices.Contains(entry.LiveHostURLs, q.HostURL)
+	return slices.Contains(entry.LiveHostURLs, q.hostURL)
 }
 
-func listFiltered(q ListQuery) bool {
-	if q.Parent != "" {
+func listFiltered(q listQuery) bool {
+	if q.parent != "" {
 		return true
 	}
-	if q.Type != "" {
+	if q.typ != "" {
 		return true
 	}
-	if q.Status != "" {
+	if q.status != "" {
 		return true
 	}
-	if q.Terminal {
+	if q.terminal {
 		return true
 	}
-	if q.HostURL != "" {
+	if q.hostURL != "" {
 		return true
 	}
 	return false

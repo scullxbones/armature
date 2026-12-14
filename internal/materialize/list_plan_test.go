@@ -15,14 +15,16 @@ func TestPlanListSelectsSortedIDs_REQ_THINCMD(t *testing.T) {
 		"c": {Type: "bug", Status: ops.StatusClaimed, Parent: "story", Title: "gamma"},
 	}
 
-	got := PlanList(index, ListQuery{})
-	require.Equal(t, []string{"a", "b", "c"}, got.IDs)
-	require.False(t, got.Filtered)
+	ids, filtered := PlanList(index, "", "", "", "", false)
+	require.Equal(t, []string{"a", "b", "c"}, ids)
+	require.False(t, filtered)
 
-	require.Empty(t, PlanList(nil, ListQuery{}).IDs)
-	require.False(t, PlanList(nil, ListQuery{}).Filtered)
-	require.Empty(t, PlanList(Index{}, ListQuery{Parent: "story"}).IDs)
-	require.True(t, PlanList(Index{}, ListQuery{Parent: "story"}).Filtered)
+	none, filtered := PlanList(nil, "", "", "", "", false)
+	require.Empty(t, none)
+	require.False(t, filtered)
+	empty, filtered := PlanList(Index{}, "story", "", "", "", false)
+	require.Empty(t, empty)
+	require.True(t, filtered)
 }
 
 func TestPlanListFilters_REQ_THINCMD(t *testing.T) {
@@ -39,30 +41,39 @@ func TestPlanListFilters_REQ_THINCMD(t *testing.T) {
 		"bug":   {Type: "bug", Status: ops.StatusBlocked, Parent: "story"},
 	}
 
-	require.Equal(t, []string{"child", "other"}, PlanList(index, ListQuery{Type: "task"}).IDs)
-	require.Equal(t, []string{"story"}, PlanList(index, ListQuery{Type: "story"}).IDs)
-	require.Empty(t, PlanList(index, ListQuery{Type: "feature"}).IDs)
+	ids, _ := PlanList(index, "", "task", "", "", false)
+	require.Equal(t, []string{"child", "other"}, ids)
+	ids, _ = PlanList(index, "", "story", "", "", false)
+	require.Equal(t, []string{"story"}, ids)
+	ids, _ = PlanList(index, "", "feature", "", "", false)
+	require.Empty(t, ids)
 
-	require.Equal(t, []string{"bug", "child"}, PlanList(index, ListQuery{Parent: "story"}).IDs)
-	require.Empty(t, PlanList(index, ListQuery{Parent: "missing"}).IDs)
-	require.Empty(t, PlanList(index, ListQuery{Parent: "story-extra"}).IDs)
+	ids, _ = PlanList(index, "story", "", "", "", false)
+	require.Equal(t, []string{"bug", "child"}, ids)
+	ids, _ = PlanList(index, "missing", "", "", "", false)
+	require.Empty(t, ids)
+	ids, _ = PlanList(index, "story-extra", "", "", "", false)
+	require.Empty(t, ids)
 
-	require.Equal(t, []string{"child", "other", "story"}, PlanList(index, ListQuery{Status: ops.StatusOpen}).IDs)
-	require.Equal(t, []string{"bug"}, PlanList(index, ListQuery{Status: ops.StatusBlocked}).IDs)
-	require.Empty(t, PlanList(index, ListQuery{Status: ops.StatusDone}).IDs)
+	ids, _ = PlanList(index, "", "", ops.StatusOpen, "", false)
+	require.Equal(t, []string{"child", "other", "story"}, ids)
+	ids, _ = PlanList(index, "", "", ops.StatusBlocked, "", false)
+	require.Equal(t, []string{"bug"}, ids)
+	ids, _ = PlanList(index, "", "", ops.StatusDone, "", false)
+	require.Empty(t, ids)
 
-	require.Equal(t, []string{"child"}, PlanList(index, ListQuery{HostURL: hostA}).IDs)
-	require.Equal(t, []string{"child"}, PlanList(index, ListQuery{HostURL: hostB}).IDs)
-	require.Empty(t, PlanList(index, ListQuery{HostURL: "https://github.com/scullxbones/armature/issues/9"}).IDs)
+	ids, _ = PlanList(index, "", "", "", hostA, false)
+	require.Equal(t, []string{"child"}, ids)
+	ids, _ = PlanList(index, "", "", "", hostB, false)
+	require.Equal(t, []string{"child"}, ids)
+	ids, _ = PlanList(index, "", "", "", "https://github.com/scullxbones/armature/issues/9", false)
+	require.Empty(t, ids)
 
-	kept := PlanList(index, ListQuery{
-		Parent: "story", Type: "task", Status: ops.StatusOpen, HostURL: hostA,
-	})
-	require.Equal(t, []string{"child"}, kept.IDs)
-	require.True(t, kept.Filtered)
-	require.Empty(t, PlanList(index, ListQuery{
-		Parent: "story", Type: "task", Status: ops.StatusBlocked, HostURL: hostA,
-	}).IDs)
+	ids, filtered := PlanList(index, "story", "task", ops.StatusOpen, hostA, false)
+	require.Equal(t, []string{"child"}, ids)
+	require.True(t, filtered)
+	ids, _ = PlanList(index, "story", "task", ops.StatusBlocked, hostA, false)
+	require.Empty(t, ids)
 }
 
 func TestPlanListTerminalStatuses_REQ_THINCMD(t *testing.T) {
@@ -78,29 +89,34 @@ func TestPlanListTerminalStatuses_REQ_THINCMD(t *testing.T) {
 		"unspecified": {},
 	}
 
+	ids, _ := PlanList(index, "", "", "", "", false)
 	require.Equal(t, []string{
 		"blocked", "cancelled", "claimed", "done", "merged", "open", "progress", "unspecified",
-	}, PlanList(index, ListQuery{}).IDs)
+	}, ids)
 
-	got := PlanList(index, ListQuery{Terminal: true})
-	require.Equal(t, []string{"cancelled", "done", "merged"}, got.IDs)
-	require.True(t, got.Filtered)
+	ids, filtered := PlanList(index, "", "", "", "", true)
+	require.Equal(t, []string{"cancelled", "done", "merged"}, ids)
+	require.True(t, filtered)
 
-	require.Equal(t, []string{"done"}, PlanList(index, ListQuery{
-		Terminal: true, Status: ops.StatusDone,
-	}).IDs)
-	require.Empty(t, PlanList(index, ListQuery{
-		Terminal: true, Status: ops.StatusOpen,
-	}).IDs)
+	ids, _ = PlanList(index, "", "", ops.StatusDone, "", true)
+	require.Equal(t, []string{"done"}, ids)
+	ids, _ = PlanList(index, "", "", ops.StatusOpen, "", true)
+	require.Empty(t, ids)
 }
 
 func TestPlanListFilteredFlag_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	index := Index{"a": {Status: ops.StatusOpen, Type: "task"}}
-	require.False(t, PlanList(index, ListQuery{}).Filtered)
-	require.True(t, PlanList(index, ListQuery{Parent: "story"}).Filtered)
-	require.True(t, PlanList(index, ListQuery{Type: "task"}).Filtered)
-	require.True(t, PlanList(index, ListQuery{Status: ops.StatusOpen}).Filtered)
-	require.True(t, PlanList(index, ListQuery{Terminal: true}).Filtered)
-	require.True(t, PlanList(index, ListQuery{HostURL: "https://github.com/scullxbones/armature/issues/1"}).Filtered)
+	_, filtered := PlanList(index, "", "", "", "", false)
+	require.False(t, filtered)
+	_, filtered = PlanList(index, "story", "", "", "", false)
+	require.True(t, filtered)
+	_, filtered = PlanList(index, "", "task", "", "", false)
+	require.True(t, filtered)
+	_, filtered = PlanList(index, "", "", ops.StatusOpen, "", false)
+	require.True(t, filtered)
+	_, filtered = PlanList(index, "", "", "", "", true)
+	require.True(t, filtered)
+	_, filtered = PlanList(index, "", "", "", "https://github.com/scullxbones/armature/issues/1", false)
+	require.True(t, filtered)
 }

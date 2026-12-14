@@ -32,25 +32,19 @@ func newListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			plan := materialize.PlanList(snap.Index, materialize.ListQuery{
-				Parent:   filterParent,
-				Type:     filterType,
-				Status:   filterStatus,
-				HostURL:  hostURL,
-				Terminal: terminal,
-			})
+			ids, filtered := materialize.PlanList(snap.Index, filterParent, filterType, filterStatus, hostURL, terminal)
 
 			listFacts := outputListFacts(snap.Index)
 			out := cmd.OutOrStdout()
 			if structuredFormat(cmd) {
-				rows := output.ListRows(listFacts, plan.IDs)
+				rows := output.ListRows(listFacts, ids)
 				var groups []output.ListGroup
 				if group {
-					groups = output.ListGroupsByStatus(listFacts, plan.IDs)
+					groups = output.ListGroupsByStatus(listFacts, ids)
 				}
-				return output.WriteListEnvelope(out, rows, groups, group, plan.Filtered)
+				return output.WriteListEnvelope(out, rows, groups, group, filtered)
 			}
-			return output.RenderList(out, listHumanRows(snap.Index, snap.State.Issues, plan.IDs), group, filterParent != "")
+			return output.RenderList(out, listHumanRows(snap.Index, snap.State.Issues, ids), group, filterParent != "")
 		},
 	}
 
