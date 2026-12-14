@@ -1,18 +1,14 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/config"
@@ -66,152 +62,228 @@ cannot point the check at a clean export.`,
 	}
 }
 
-var validGateProfile = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
-
+// runGateProfile parses nothing beyond the profile argument. It loads checkout
+// facts, asks ops.PlanGateRun what to do, and performs that one effect.
 func runGateProfile(cmd *cobra.Command, profile string) error {
-	if !validGateProfile.MatchString(profile) {
-		return fmt.Errorf("invalid gate profile %q: must match %s", profile, validGateProfile.String())
+	session := &gateSession{
+		cmd: cmd,
+		facts: ops.GateRunFacts{
+			Profile:   profile,
+			GatesFile: config.GatesFileName,
+		},
 	}
-	appCtx := currentCtx(cmd)
-	checkout := invocationRepoPath(cmd)
-	git := gitIsolatedAt(cmd, checkout)
-	headSHA, err := git.ResolveRevision("HEAD")
+	defer session.closeLog()
+	for {
+		done, err := session.apply(ops.PlanGateRun(session.facts))
+		if done || err != nil {
+			return err
+		}
+	}
+}
+
+type gateSession struct {
+	cmd      *cobra.Command
+	ctx      *config.Context
+	checkout string
+	git      *adapters.Client
+	logFile  *os.File
+	workerID string
+	logPath  string
+	ready    bool
+	facts    ops.GateRunFacts
+}
+
+func (s *gateSession) apply(plan ops.GateRunPlan) (bool, error) {
+	switch {
+	case plan.ResolveHead:
+		return false, s.resolveHead()
+	case plan.LoadBlob:
+		s.loadBlob()
+		return false, nil
+	case plan.CheckDirty:
+		return false, s.markDirty(false)
+	case plan.ResolveWorker:
+		return false, s.resolveWorker()
+	case plan.CreateLog:
+		return false, s.createLog()
+	case plan.Run:
+		s.run(plan.Command)
+		return false, nil
+	case plan.RecheckDirty:
+		return false, s.markDirty(true)
+	case plan.RecheckHead:
+		return false, s.recheckHead()
+	case plan.ReadLog:
+		return false, s.readLog()
+	case plan.Record:
+		return false, s.record(plan.Evidence)
+	default:
+		return true, s.finish(plan)
+	}
+}
+
+func (s *gateSession) ensure() {
+	if s.ready {
+		return
+	}
+	s.ctx = currentCtx(s.cmd)
+	s.checkout = invocationRepoPath(s.cmd)
+	s.git = gitIsolatedAt(s.cmd, s.checkout)
+	env := envFrom(s.cmd)
+	s.facts.GitHubActions = envLookup(env, "GITHUB_ACTIONS")
+	s.facts.ActionsRunID = envLookup(env, "GITHUB_RUN_ID")
+	s.facts.ActionsRepository = envLookup(env, "GITHUB_REPOSITORY")
+	s.ready = true
+}
+
+func (s *gateSession) resolveHead() error {
+	s.ensure()
+	sha, err := s.git.ResolveRevision("HEAD")
 	if err != nil {
 		return fmt.Errorf("resolve HEAD: %w", err)
 	}
-	blob, err := git.ShowFileAtCommit(headSHA, config.GatesFileName)
-	if err != nil {
-		if isAbsentAtCommit(err) {
-			return fmt.Errorf("no gates configured: add a gates map to gates.json (arm gate run is opt-in)")
-		}
-		return fmt.Errorf("load %s at HEAD: %w", config.GatesFileName, err)
-	}
-	gates, err := config.ParseGates(blob)
-	if err != nil {
-		return fmt.Errorf("load %s at HEAD: %w", config.GatesFileName, err)
-	}
-	gate, ok := gates[profile]
-	if !ok {
-		if len(gates) == 0 {
-			return fmt.Errorf("no gates configured: add a gates map to gates.json (arm gate run is opt-in)")
-		}
-		return fmt.Errorf("gate profile %q is not configured", profile)
-	}
-	if len(gate.Command) == 0 {
-		return fmt.Errorf("gate profile %q has an empty command", profile)
-	}
-	uncommitted, err := gateTreeUncommitted(git)
-	if err != nil {
-		return fmt.Errorf("check working tree: %w", err)
-	}
-
-	workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
-	if err != nil {
-		return err
-	}
-
-	logFile, logFilePath, err := createGateLog(appCtx.IssuesDir, profile)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := logFile.Close(); closeErr != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "warning: close gate log: %v\n", closeErr)
-		}
-	}()
-
-	stdout := io.MultiWriter(cmd.OutOrStdout(), logFile)
-	stderr := io.MultiWriter(cmd.ErrOrStderr(), logFile)
-
-	start := time.Now().Unix()
-	_, runErr := adapters.RunProcess(cmd.Context(), checkout, gate.Command, stdout, stderr)
-	end := time.Now().Unix()
-
-	exit := 0
-	if runErr != nil {
-		var ee *exec.ExitError
-		if errors.As(runErr, &ee) {
-			exit = ee.ExitCode()
-		} else {
-			exit = 1
-		}
-	}
-
-	afterDirty, dirtyErr := gateTreeUncommitted(git)
-	if dirtyErr != nil {
-		return fmt.Errorf("recheck working tree: %w", dirtyErr)
-	}
-	uncommitted = uncommitted || afterDirty
-	afterHEAD, headErr := git.ResolveRevision("HEAD")
-	if headErr != nil {
-		return fmt.Errorf("recheck HEAD: %w", headErr)
-	}
-	if afterHEAD != headSHA {
-		uncommitted = true
-	}
-
-	if err := logFile.Sync(); err != nil {
-		return fmt.Errorf("flush gate log: %w", err)
-	}
-	logBytes, err := os.ReadFile(logFilePath) //nolint:gosec // logFilePath is created under issuesDir/gates
-	if err != nil {
-		return fmt.Errorf("read gate log: %w", err)
-	}
-	absLog, err := filepath.Abs(logFilePath)
-	if err != nil {
-		return fmt.Errorf("resolve gate log path: %w", err)
-	}
-	outputHead, outputTail := gateOutputExcerpt(logBytes)
-
-	ci, actionsRunID, actionsRepo := observeActionsCI(envFrom(cmd))
-	ev := ops.GateEvidence{
-		Profile:           profile,
-		Command:           append([]string(nil), gate.Command...),
-		HeadSHA:           headSHA,
-		Start:             start,
-		End:               end,
-		Exit:              exit,
-		Uncommitted:       uncommitted,
-		CI:                ci,
-		ActionsRunID:      actionsRunID,
-		ActionsRepository: actionsRepo,
-		OutputHash:        hex.EncodeToString(sha256Sum(logBytes)),
-		OutputHead:        outputHead,
-		OutputTail:        outputTail,
-		LogPath:           absLog,
-	}
-
-	var gc ops.GitCommitter
-	if appCtx.WorktreePath != "" {
-		gc = gitIsolatedAt(cmd, appCtx.WorktreePath)
-	}
-	if err := ops.AppendGateEvidenceAndCommit(armIO(), logPath, appCtx.WorktreePath, workerID, ev, gc); err != nil {
-		return fmt.Errorf("record gate evidence: %w", err)
-	}
-
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "gate %s exit=%d log=%s\n", profile, exit, logFilePath)
-	if uncommitted {
-		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "warning: dirty tree — gate evidence recorded as uncommitted (not citable)")
-	}
-	if runErr != nil {
-		return skipCommandFailure(fmt.Errorf("gate %s exited %d: %w", profile, exit, runErr))
-	}
+	s.facts.HeadSHA = sha
+	s.facts.HeadResolved = true
 	return nil
 }
 
-func observeActionsCI(env Env) (ci bool, runID, repo string) {
-	if envLookup(env, "GITHUB_ACTIONS") != "true" {
-		return false, "", ""
+func (s *gateSession) loadBlob() {
+	blob, err := s.git.ShowFileAtCommit(s.facts.HeadSHA, config.GatesFileName)
+	s.facts.LoadAttempted = true
+	if err != nil {
+		if isAbsentAtCommit(err) {
+			s.facts.Profiles = map[string][]string{}
+			return
+		}
+		s.facts.LoadErr = err
+		return
 	}
-	runID = strings.TrimSpace(envLookup(env, "GITHUB_RUN_ID"))
-	repo = strings.TrimSpace(envLookup(env, "GITHUB_REPOSITORY"))
-	if runID == "" || repo == "" {
-		return false, "", ""
+	gates, err := config.ParseGates(blob)
+	if err != nil {
+		s.facts.LoadErr = err
+		return
 	}
-	if strings.ContainsAny(runID, " \t\r\n") || strings.ContainsAny(repo, " \t\r\n") {
-		return false, "", ""
+	s.facts.Profiles = gateCommands(gates)
+}
+
+func gateCommands(gates map[string]config.GateConfig) map[string][]string {
+	out := make(map[string][]string, len(gates))
+	for name, gate := range gates {
+		out[name] = append([]string(nil), gate.Command...)
 	}
-	return true, runID, repo
+	return out
+}
+
+func (s *gateSession) markDirty(recheck bool) error {
+	dirty, err := gateTreeUncommitted(s.git)
+	if err != nil {
+		if recheck {
+			return fmt.Errorf("recheck working tree: %w", err)
+		}
+		return fmt.Errorf("check working tree: %w", err)
+	}
+	if recheck {
+		s.facts.AfterDirty = dirty
+		s.facts.DirtyRechecked = true
+		return nil
+	}
+	s.facts.BeforeDirty = dirty
+	s.facts.DirtyChecked = true
+	return nil
+}
+
+func (s *gateSession) resolveWorker() error {
+	workerID, logPath, err := resolveWorkerAndLogCmd(s.cmd)
+	if err != nil {
+		return err
+	}
+	s.workerID = workerID
+	s.logPath = logPath
+	s.facts.WorkerResolved = true
+	return nil
+}
+
+func (s *gateSession) createLog() error {
+	logFile, logFilePath, err := createGateLog(s.ctx.IssuesDir, s.facts.Profile)
+	if err != nil {
+		return err
+	}
+	s.logFile = logFile
+	s.facts.LogFilePath = logFilePath
+	s.facts.LogCreated = true
+	return nil
+}
+
+func (s *gateSession) run(command []string) {
+	stdout := io.MultiWriter(s.cmd.OutOrStdout(), s.logFile)
+	stderr := io.MultiWriter(s.cmd.ErrOrStderr(), s.logFile)
+	s.facts.Start = time.Now().Unix()
+	_, runErr := adapters.RunProcess(s.cmd.Context(), s.checkout, command, stdout, stderr)
+	s.facts.End = time.Now().Unix()
+	s.facts.Ran = true
+	s.facts.RunErr = runErr
+}
+
+func (s *gateSession) recheckHead() error {
+	sha, err := s.git.ResolveRevision("HEAD")
+	if err != nil {
+		return fmt.Errorf("recheck HEAD: %w", err)
+	}
+	s.facts.AfterHEAD = sha
+	s.facts.HeadRechecked = true
+	return nil
+}
+
+func (s *gateSession) readLog() error {
+	if err := s.logFile.Sync(); err != nil {
+		return fmt.Errorf("flush gate log: %w", err)
+	}
+	logBytes, err := os.ReadFile(s.facts.LogFilePath)
+	if err != nil {
+		return fmt.Errorf("read gate log: %w", err)
+	}
+	absLog, err := filepath.Abs(s.facts.LogFilePath)
+	if err != nil {
+		return fmt.Errorf("resolve gate log path: %w", err)
+	}
+	s.facts.LogBytes = logBytes
+	s.facts.AbsLog = absLog
+	s.facts.LogRead = true
+	return nil
+}
+
+func (s *gateSession) record(ev ops.GateEvidence) error {
+	var gc ops.GitCommitter
+	if s.ctx.WorktreePath != "" {
+		gc = gitIsolatedAt(s.cmd, s.ctx.WorktreePath)
+	}
+	if err := ops.AppendGateEvidenceAndCommit(armIO(), s.logPath, s.ctx.WorktreePath, s.workerID, ev, gc); err != nil {
+		return fmt.Errorf("record gate evidence: %w", err)
+	}
+	s.facts.Recorded = true
+	return nil
+}
+
+func (s *gateSession) finish(plan ops.GateRunPlan) error {
+	if plan.Stdout != "" {
+		_, _ = fmt.Fprint(s.cmd.OutOrStdout(), plan.Stdout)
+	}
+	if plan.Stderr != "" {
+		_, _ = fmt.Fprint(s.cmd.ErrOrStderr(), plan.Stderr)
+	}
+	if plan.SkipFailure {
+		return skipCommandFailure(plan.Err)
+	}
+	return plan.Err
+}
+
+func (s *gateSession) closeLog() {
+	if s.logFile == nil {
+		return
+	}
+	if closeErr := s.logFile.Close(); closeErr != nil {
+		fmt.Fprintf(s.cmd.ErrOrStderr(), "warning: close gate log: %v\n", closeErr)
+	}
 }
 
 func gateTreeUncommitted(git *adapters.Client) (bool, error) {
@@ -276,28 +348,6 @@ func isAbsentAtCommit(err error) bool {
 	}
 	msg := string(ee.Stderr)
 	return strings.Contains(msg, "does not exist") || strings.Contains(msg, "exists on disk, but not in")
-}
-
-const gateOutputChunkSize = 1024
-
-func sha256Sum(b []byte) []byte {
-	sum := sha256.Sum256(b)
-	return sum[:]
-}
-
-func gateOutputExcerpt(output []byte) (head, tail string) {
-	if len(output) <= gateOutputChunkSize*2 {
-		return string(output), ""
-	}
-	headEnd := gateOutputChunkSize
-	for headEnd > 0 && !utf8.RuneStart(output[headEnd]) {
-		headEnd--
-	}
-	tailStart := len(output) - gateOutputChunkSize
-	for tailStart < len(output) && !utf8.RuneStart(output[tailStart]) {
-		tailStart++
-	}
-	return string(output[:headEnd]), string(output[tailStart:])
 }
 
 func createGateLog(issuesDir, profile string) (*os.File, string, error) {
