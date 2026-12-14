@@ -26,5 +26,6 @@ func guardList(allows []allowEntry) []guard {
 		}},
 		{name: "git-network", run: checkGitNetwork},
 		{name: "err-swallow", run: checkErrSwallow},
+		{name: "rev-verify", run: checkRevVerify},
 	}
 }

@@ -1087,7 +1087,7 @@ drive_ops_backup() {
     '.count == 1 and .snapshots[0].status == "ok" and .snapshots[0].bundle == $bundle and .snapshots[0].tip == $tip and (.help | length) > 0'
   after_tip=$(git -C "$TARGET_REPO" rev-parse refs/heads/_armature)
   [ "$after_tip" = "$local_tip" ] || die "snapshot rewound refs/heads/_armature: $local_tip -> $after_tip"
-  if git -C "$TARGET_REPO" rev-parse --verify --quiet refs/remotes/origin/_armature >/dev/null; then
+  if git -C "$TARGET_REPO" rev-parse --verify --quiet "refs/remotes/origin/_armature^{commit}" >/dev/null; then
     die "snapshot wrote shared refs/remotes/origin/_armature"
   fi
   capture drive/05-verify arm ops-backup verify "$bundle"

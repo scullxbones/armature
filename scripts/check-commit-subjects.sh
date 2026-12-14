@@ -33,7 +33,7 @@ subject_has_issue_scope() {
     return 1
 }
 
-if ! git rev-parse --verify --quiet origin/main >/dev/null; then
+if ! git rev-parse --verify --quiet "origin/main^{commit}" >/dev/null; then
     echo "FAIL: origin/main is missing; fetch it before check-commit-subjects" >&2
     exit 1
 fi

@@ -568,7 +568,7 @@ func isBenignEmptyRepoRmError(output []byte) bool {
 // If the branch exists on origin but not locally, creates a local tracking branch from origin.
 // Otherwise, creates a new orphan branch with an empty commit.
 func (c *Client) CreateOrphanBranch(branch string) error {
-	check := c.cmd("rev-parse", "--verify", branch)
+	check := c.cmd("rev-parse", "--verify", branch+"^{commit}")
 	if err := check.Run(); err == nil {
 		return nil
 	}
@@ -582,7 +582,7 @@ func (c *Client) CreateOrphanBranch(branch string) error {
 	}
 
 	remoteBranch := "origin/" + branch
-	remoteCheck := c.cmd("rev-parse", "--verify", remoteBranch)
+	remoteCheck := c.cmd("rev-parse", "--verify", remoteBranch+"^{commit}")
 	if err := remoteCheck.Run(); err == nil {
 		createCmd := c.cmd("branch", branch, remoteBranch)
 		if out, err := createCmd.CombinedOutput(); err != nil {
@@ -1380,7 +1380,7 @@ func (c *Client) CommitIndexNoVerify(message string) error {
 }
 
 func (c *Client) ResolveRevision(rev string) (string, error) {
-	cmd := c.cmd("rev-parse", "--verify", rev)
+	cmd := c.cmd("rev-parse", "--verify", rev+"^{object}")
 	output, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve revision %s: %w", rev, err)

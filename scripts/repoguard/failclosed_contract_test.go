@@ -194,6 +194,14 @@ func bad(c *Client) { c.cmd("fetch", "origin", "main") }
 `,
 			})
 		}},
+		"rev-verify": {func(t *testing.T) string {
+			return writeTree(t, map[string]string{
+				"go.mod": "module fixture\n\ngo 1.22\n",
+				"p/bad.go": `package p
+func bad(c *Client) { c.cmd("rev-parse", "--verify", "--bogus", "HEAD^{commit}") }
+`,
+			})
+		}},
 		"err-swallow": {
 			// #536: an alias of error must not look like a non-error parameter.
 			func(t *testing.T) string {

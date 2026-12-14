@@ -397,7 +397,7 @@ func parseNameStatusZ(out []byte) []ports.DiffStatusEntry {
 }
 
 func (r *Repo) ResolveRevision(rev string) (string, error) {
-	output, err := r.output("rev-parse", "--verify", rev)
+	output, err := r.output("rev-parse", "--verify", rev+"^{object}")
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve revision %s: %w", rev, err)
 	}

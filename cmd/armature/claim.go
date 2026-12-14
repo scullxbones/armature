@@ -211,7 +211,7 @@ func addWorktreeDetached(repoPath, worktreePath, baseRef string, environ []strin
 }
 
 func checkoutBranchInWorktree(worktreePath, branchName string, environ []string) error {
-	verify := gitCommand(environ, "-C", worktreePath, "rev-parse", "--verify", "refs/heads/"+branchName)
+	verify := gitCommand(environ, "-C", worktreePath, "rev-parse", "--verify", "refs/heads/"+branchName+"^{commit}")
 	branchExists := verify.Run() == nil
 
 	args := []string{"-C", worktreePath, "checkout"}
@@ -228,7 +228,7 @@ func checkoutBranchInWorktree(worktreePath, branchName string, environ []string)
 }
 
 func branchTipIfExists(repoPath, branchName string, environ []string) (string, bool, error) {
-	cmd := gitCommand(environ, "-C", repoPath, "rev-parse", "--verify", "refs/heads/"+branchName)
+	cmd := gitCommand(environ, "-C", repoPath, "rev-parse", "--verify", "refs/heads/"+branchName+"^{commit}")
 	out, err := cmd.Output()
 	if err == nil {
 		return strings.TrimSpace(string(out)), true, nil
