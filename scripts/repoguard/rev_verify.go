@@ -453,33 +453,34 @@ func scriptExt(name string) bool {
 	}
 }
 
-func closeRead(f *os.File) {
-	_ = f.Close() //nolint:errcheck // read-only script scan; close cannot change the verdict
-}
-
 func readScript(path string) ([]byte, bool, error) {
+	if scriptExt(path) {
+		src, err := os.ReadFile(path)
+		return src, err == nil, err
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, false, err
 	}
-	defer closeRead(f)
 	prefix := make([]byte, 512)
-	n, err := f.Read(prefix)
+	n, readErr := f.Read(prefix)
+	if cerr := f.Close(); cerr != nil && readErr == nil {
+		readErr = cerr
+	}
 	if n == 0 {
-		if err == nil || err == io.EOF {
+		if readErr == nil || readErr == io.EOF {
 			return nil, false, nil
 		}
-		return nil, false, err
+		return nil, false, readErr
 	}
-	prefix = prefix[:n]
-	if !scriptExt(path) && !shebangScript(prefix) {
+	if readErr != nil && readErr != io.EOF {
+		return nil, false, readErr
+	}
+	if !shebangScript(prefix[:n]) {
 		return nil, false, nil
 	}
-	rest, err := io.ReadAll(f)
-	if err != nil {
-		return nil, false, err
-	}
-	return append(prefix, rest...), true, nil
+	src, err := os.ReadFile(path)
+	return src, err == nil, err
 }
 
 func shebangScript(prefix []byte) bool {
