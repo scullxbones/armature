@@ -8,6 +8,7 @@ import (
 )
 
 func TestPlanListSelectsSortedIDs_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
 	index := Index{
 		"b": {Type: "task", Status: ops.StatusOpen, Parent: "story", Title: "beta"},
 		"a": {Type: "story", Status: ops.StatusOpen, Title: "alpha"},
@@ -25,6 +26,7 @@ func TestPlanListSelectsSortedIDs_REQ_THINCMD(t *testing.T) {
 }
 
 func TestPlanListFilters_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
 	const hostA = "https://github.com/scullxbones/armature/issues/1"
 	const hostB = "https://github.com/scullxbones/armature/issues/2"
 	index := Index{
@@ -64,6 +66,7 @@ func TestPlanListFilters_REQ_THINCMD(t *testing.T) {
 }
 
 func TestPlanListTerminalStatuses_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
 	index := Index{
 		"open":        {Status: ops.StatusOpen},
 		"claimed":     {Status: ops.StatusClaimed},
@@ -92,6 +95,7 @@ func TestPlanListTerminalStatuses_REQ_THINCMD(t *testing.T) {
 }
 
 func TestPlanListFilteredFlag_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
 	index := Index{"a": {Status: ops.StatusOpen, Type: "task"}}
 	require.False(t, PlanList(index, ListQuery{}).Filtered)
 	require.True(t, PlanList(index, ListQuery{Parent: "story"}).Filtered)
