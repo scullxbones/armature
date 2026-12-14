@@ -1739,7 +1739,7 @@
       ]
     },
     "internal/promotion": {
-      "count": 147,
+      "count": 152,
       "names": [
         "ActiveStops",
         "Alternative",
@@ -1750,6 +1750,7 @@
         "AssessmentFact.BaseSHA",
         "AssessmentFact.HeadSHA",
         "CheckReady",
+        "DeriveScope",
         "Error",
         "Error.Base",
         "Error.Error",
@@ -1882,6 +1883,10 @@
         "Result.Recovery",
         "Result.TargetSHA",
         "RunnableArgv",
+        "ScopeDelivery",
+        "ScopeDelivery.Assessed",
+        "ScopeDelivery.Base",
+        "ScopeDelivery.IssueIDs",
         "StepCommand",
         "StepRequiredInput",
         "StopCovering",

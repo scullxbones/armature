@@ -2,17 +2,12 @@ package main
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
-	"github.com/scullxbones/armature/internal/ops"
 	"github.com/scullxbones/armature/internal/promotion"
 )
 
-const (
-	scopeKindScoped = "scoped"
-	scopeKindNone   = "no-scope"
-)
+const scopeKindNone = "no-scope"
 
 // scopeAncestorFunc reports whether ancestor is an ancestor of descendant
 // (a commit is an ancestor of itself). A missing object is the caller's
@@ -52,95 +47,38 @@ type scopeResult struct {
 	Deliveries []scopeDelivery
 }
 
+// deriveScope asks DeriveScope for the grouping and copies it into the shell result.
 func deriveScope(in scopeInput) (scopeResult, error) {
-	if strings.TrimSpace(in.Head) == "" {
-		return scopeResult{}, fmt.Errorf("promotion-ready: head SHA is required")
+	kind, stacked, deliveries, err := promotion.DeriveScope(
+		in.Head, in.Boundary, in.BoundaryRef, in.IntegrationRef, scopeIssues(in), in.Ancestor,
+	)
+	if err != nil {
+		return scopeResult{}, err
 	}
-	if strings.TrimSpace(in.Boundary) == "" {
-		return scopeResult{}, fmt.Errorf("promotion-ready: boundary SHA is required")
-	}
-	if in.Ancestor == nil {
-		return scopeResult{}, fmt.Errorf("promotion-ready: ancestor check is required")
-	}
-	integration := strings.TrimSpace(in.IntegrationRef)
-	if integration == "" {
-		integration = "main"
-	}
-	res := scopeResult{
-		Kind:    scopeKindNone,
-		Stacked: in.BoundaryRef != "" && in.BoundaryRef != integration,
-	}
-
-	groups := map[string][]string{}
-	assessed := map[string]bool{}
-	seen := map[string]bool{}
-	for _, iss := range in.Issues {
-		if iss.ID == "" || seen[iss.ID] {
-			continue
-		}
-		seen[iss.ID] = true
-		if iss.Status != ops.StatusDone || len(iss.Children) > 0 {
-			continue
-		}
-		tip := strings.TrimSpace(iss.Tip)
-		if tip == "" {
-			continue
-		}
-		inHead, err := in.Ancestor(tip, in.Head)
-		if err != nil {
-			return scopeResult{}, fmt.Errorf("promotion-ready: place tip of %s: %w", iss.ID, err)
-		}
-		if !inHead {
-			continue
-		}
-		onBoundary, err := in.Ancestor(tip, in.Boundary)
-		if err != nil {
-			return scopeResult{}, fmt.Errorf("promotion-ready: place tip of %s: %w", iss.ID, err)
-		}
-		if onBoundary {
-			continue
-		}
-		base := strings.TrimSpace(iss.Base)
-		if base == "" {
-			return scopeResult{}, fmt.Errorf(
-				"promotion-ready: %s has tip %s in %s..%s but no recorded delivery base",
-				iss.ID, tip, in.Boundary, in.Head,
-			)
-		}
-		groups[base] = append(groups[base], iss.ID)
-		if !assessed[base] && scopeHasAssessment(iss.Assessments, base, in.Head) {
-			assessed[base] = true
-		}
-	}
-	if len(groups) == 0 {
-		return res, nil
-	}
-	bases := make([]string, 0, len(groups))
-	for base := range groups {
-		bases = append(bases, base)
-	}
-	sort.Strings(bases)
-	res.Kind = scopeKindScoped
-	res.Deliveries = make([]scopeDelivery, 0, len(bases))
-	for _, base := range bases {
-		ids := append([]string(nil), groups[base]...)
-		sort.Strings(ids)
+	res := scopeResult{Kind: kind, Stacked: stacked}
+	for _, delivery := range deliveries {
 		res.Deliveries = append(res.Deliveries, scopeDelivery{
-			Base:     base,
-			IssueIDs: ids,
-			Assessed: assessed[base],
+			Base:     delivery.Base,
+			IssueIDs: append([]string(nil), delivery.IssueIDs...),
+			Assessed: delivery.Assessed,
 		})
 	}
 	return res, nil
 }
 
-func scopeHasAssessment(atts []promotion.AssessmentFact, base, head string) bool {
-	for _, att := range atts {
-		if att.BaseSHA == base && att.HeadSHA == head {
-			return true
+func scopeIssues(in scopeInput) []promotion.IssueFacts {
+	issues := make([]promotion.IssueFacts, len(in.Issues))
+	for i, iss := range in.Issues {
+		issues[i] = promotion.IssueFacts{
+			ID:                     iss.ID,
+			Status:                 iss.Status,
+			Children:               iss.Children,
+			Base:                   iss.Base,
+			Tip:                    iss.Tip,
+			AssessmentAttestations: iss.Assessments,
 		}
 	}
-	return false
+	return issues
 }
 
 func formatScope(in scopeInput, res scopeResult) string {
