@@ -49,12 +49,11 @@ func newShowCmd() *cobra.Command {
 			}
 
 			if fieldFlag != "" {
+				var err error
 				for _, id := range ids {
-					if err := output.RenderIssue(cmd.OutOrStdout(), outputIssueFacts(snap.Issues[id]), fieldFlag); err != nil {
-						return err
-					}
+					err = output.RenderIssue(cmd.OutOrStdout(), outputIssueFacts(snap.Issues[id]), fieldFlag)
 				}
-				return nil
+				return err
 			}
 
 			if structured {
