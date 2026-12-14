@@ -1408,7 +1408,7 @@
       ]
     },
     "internal/output": {
-      "count": 167,
+      "count": 168,
       "names": [
         "ArtifactCitationKey",
         "ArtifactMode",
@@ -1449,6 +1449,7 @@
         "ExpiredClaim.LastHeartbeat",
         "ExpiredClaim.Status",
         "ExpiredClaim.Title",
+        "ExtractIssueFields",
         "HostRefFact",
         "HostRefFact.Current",
         "HostRefFact.Role",

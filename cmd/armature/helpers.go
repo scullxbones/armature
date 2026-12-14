@@ -852,76 +852,11 @@ func extractFieldsFromIssue(issue *materialize.Issue, fieldList string) []string
 	if issue == nil {
 		return []string{}
 	}
-
-	fields := strings.Split(fieldList, ",")
-	var result []string
-
-	for _, field := range fields {
-		field = strings.TrimSpace(field)
-		var value string
-		switch field {
-		case "id":
-			value = issue.ID
-		case "title":
-			value = issue.Title
-		case "type":
-			value = issue.Type
-		case "status":
-			value = issue.Status
-		case "parent":
-			value = issue.Parent
-		case "outcome":
-			value = issue.Outcome
-		case "scope":
-			value = strings.Join(issue.Scope, ",")
-		case "priority":
-			value = issue.Priority
-		case "assigned_worker":
-			value = issue.AssignedWorker
-		case "claimed_by":
-			value = issue.ClaimedBy
-		case "blocked_by":
-			value = renderStringSlice(issue.BlockedBy)
-		case "blocks":
-			value = renderStringSlice(issue.Blocks)
-		case "branch":
-			value = issue.Branch
-		case "base":
-			value = issue.Base
-		case "tip":
-			value = issue.Tip
-		case "pr":
-			value = issue.PR
-		case "integration_branch":
-			value = issue.IntegrationBranch
-		case "target_sha":
-			value = issue.TargetSHA
-		case "combined_patch_id":
-			value = issue.CombinedPatchID
-		case "matched_commit":
-			value = issue.MatchedCommit
-		case "derived":
-			if issue.RollupStatusBefore != "" {
-				value = "true"
-			}
-		default:
-			value = ""
-		}
-		result = append(result, value)
-	}
-
-	return result
+	return output.ExtractIssueFields(outputIssueFacts(issue), fieldList)
 }
 
 func renderStringSlice(values []string) string {
-	if len(values) == 0 {
-		return "[]"
-	}
-	rendered, err := json.Marshal(values)
-	if err != nil {
-		return "[]"
-	}
-	return string(rendered)
+	return output.ExtractIssueFields(output.IssueFacts{BlockedBy: values}, "blocked_by")[0]
 }
 
 func readAllOpsFromDir(opsDir string) ([]ops.Op, error) {
