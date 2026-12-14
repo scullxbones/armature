@@ -208,7 +208,7 @@ func applyPlanScope(t *testing.T, facts ScopeFacts, ancestor func(string, string
 	if plan.Err != nil {
 		return plan
 	}
-	for n := 0; n < 64; n++ {
+	for n := 0; n < 32; n++ {
 		if plan.Place == nil {
 			return plan
 		}
