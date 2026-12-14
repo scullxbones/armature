@@ -926,7 +926,7 @@
       ]
     },
     "internal/materialize": {
-      "count": 127,
+      "count": 128,
       "names": [
         "ApplyOpsSorted",
         "CitationAcceptance",
@@ -1035,6 +1035,7 @@
         "Options.OpsWorktree",
         "Options.Ports",
         "Options.WriteStateFiles",
+        "PlanList",
         "Provenance",
         "Provenance.Confidence",
         "Provenance.DAGConfirmed",
