@@ -44,6 +44,8 @@ All commits must follow the conventional commit format with an issue-ID scope:
 merge: <ISSUE-ID> <description>
 ```
 
+GitHub's Update branch control may also record `Merge branch 'main' into <branch>` on the pull request branch. That subject passes only when the commit has two parents, `<branch>` is the pull request branch, and the second parent is on `origin/main` (main merged into the pull request). Any other merge subject still fails.
+
 **Examples:**
 - `feat(TOPTIER-S2-T2): Embed CLI-generated examples into skills at build time`
 - `fix(NXTTN-S2): validate link --rel before writing the op, not only at replay`

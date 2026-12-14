@@ -819,7 +819,7 @@ else
     fail "${ORIGIN_MAIN_RESULT:-origin/main fetch mapping failed}"
 fi
 
-echo "Test 10b: own edited workflow rechecks quotes; CI never skips required jobs on edit..."
+echo "Test 10b: check-core writes coverage to the job summary and does not read the PR body..."
 
 QUOTE_EDIT_RESULT=$(python3 - "$REPO_ROOT" <<'PY'
 import re
@@ -828,107 +828,77 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 ci = (root / ".github/workflows/ci.yml").read_text()
-edit_wf = root / ".github/workflows/pr-coverage-quotes-on-edit.yml"
-if not edit_wf.is_file():
-    print("FAIL: missing .github/workflows/pr-coverage-quotes-on-edit.yml")
+# Split so the removed helper's name is not a literal in this file.
+gone = "pr-" + "coverage-quote"
+edit_wf = root / ".github" / "workflows" / (gone + "s-on-edit.yml")
+if edit_wf.exists():
+    print("FAIL: edit workflow must be removed")
     sys.exit(1)
-edit = edit_wf.read_text()
 
-# CI must NOT subscribe to edited (would emit required jobs as skipped).
 if re.search(r"(?m)^  pull_request:\n(?:.*\n)*?    types:\s*\[[^\]]*edited", ci):
-    print("FAIL: ci.yml pull_request must not list edited (own workflow owns that)")
-    sys.exit(1)
-if "pr-coverage-quotes-on-edit:" in ci:
-    print("FAIL: pr-coverage-quotes-on-edit must not live in ci.yml")
+    print("FAIL: ci.yml pull_request must not list edited")
     sys.exit(1)
 if "github.event.action != 'edited'" in ci or 'github.event.action != "edited"' in ci:
-    print("FAIL: ci.yml must not skip jobs on edited (never emit required names as skipped)")
+    print("FAIL: ci.yml must not skip jobs on edited")
     sys.exit(1)
 
-# check-core: live body via gh api; upload before compare; always() upload.
-if 'gh api "repos/${REPO}/pulls/${PR_NUMBER}"' not in ci and \
-   "gh api \"repos/${REPO}/pulls/${PR_NUMBER}\"" not in ci:
-    print("FAIL: check-core must fetch CURRENT body via gh api pulls/$N")
-    sys.exit(1)
-if "GITHUB_EVENT_PATH" in ci and "pull_request.body" in ci:
-    print("FAIL: check-core must not read coverage body from GITHUB_EVENT_PATH")
-    sys.exit(1)
-# Upload step must use always() and precede the compare step.
-upload_idx = ci.find("Upload coverage-check.log for late PR body paste")
-compare_idx = ci.find("PR body coverage quotes match this job's coverage.out")
-write_idx = ci.find("Write coverage-check.log")
-if min(write_idx, upload_idx, compare_idx) < 0:
-    print("FAIL: check-core missing write/upload/compare coverage-check steps")
-    sys.exit(1)
-if not (write_idx < upload_idx < compare_idx):
-    print("FAIL: check-core must write log, upload (always), then compare")
-    sys.exit(1)
-upload_block = ci[upload_idx:compare_idx]
-if "always()" not in upload_block:
-    print("FAIL: coverage-check.log upload must use always() so failed compare still leaves artifact")
-    sys.exit(1)
-if "coverage-check-${{ github.event.pull_request.head.sha }}" not in ci and \
-   "coverage-check-${{github.event.pull_request.head.sha}}" not in ci:
-    print("FAIL: check-core must upload coverage-check-<head.sha> artifact")
-    sys.exit(1)
-
-# Own edited workflow contract.
-if "types: [edited]" not in edit and 'types: ["edited"]' not in edit:
-    print("FAIL: edit workflow must be on: pull_request types: [edited]")
-    sys.exit(1)
-if "pr-coverage-quotes-on-edit:" not in edit:
-    print("FAIL: edit workflow missing pr-coverage-quotes-on-edit job")
-    sys.exit(1)
-if "assert-git-min.sh" not in edit:
-    print("FAIL: edit workflow must run assert-git-min.sh")
-    sys.exit(1)
-if "ci-path-shadow-engines.sh" not in edit:
-    print("FAIL: edit workflow must PATH-shadow container engines")
-    sys.exit(1)
-if "pr-coverage-quote-check.sh" not in edit:
-    print("FAIL: edit workflow must invoke pr-coverage-quote-check.sh")
-    sys.exit(1)
-if "wait-coverage-check-artifact.sh" not in edit:
-    print("FAIL: edit workflow must call wait-coverage-check-artifact.sh (poll loop not inline YAML)")
-    sys.exit(1)
-if "|| true" in edit and "select-coverage-check-artifact-id" in edit:
-    print("FAIL: edit workflow must not || true the artifact selector")
-    sys.exit(1)
-if re.search(r"gh api[^\n]*--jq[^\n]*(--arg|--argjson)", edit):
-    print("FAIL: gh api --jq does not accept --arg/--argjson (CI class failure on #432)")
-    sys.exit(1)
-if "ci-path-shadow-selfcheck.sh" not in edit:
-    print("FAIL: edit workflow must run PATH-shadow self-check")
-    sys.exit(1)
-if 'gh api "repos/${REPO}/pulls/${PR_NUMBER}"' not in edit:
-    print("FAIL: edit workflow must fetch CURRENT body via gh api")
-    sys.exit(1)
-# SHA-pinned checkout only (no @vN floating tags).
-for m in re.finditer(r"uses:\s*(\S+)", edit):
-    uses = m.group(1)
-    if uses.startswith("./"):
-        continue
-    if "@" not in uses or not re.search(r"@[0-9a-f]{40}\b", uses):
-        print(f"FAIL: edit workflow action not SHA-pinned: {uses}")
+body_field = "pull_request" + ".body"
+dead = (
+    gone + "-check.sh",
+    "wait-" + "coverage-check-artifact.sh",
+    "select-" + "coverage-check-artifact-id.sh",
+    "apply-" + "quote-verdict-to-check-core.sh",
+    "check-core-" + "quote-rerun-skip.sh",
+    gone + "s-on-edit",
+    "GITHUB_EVENT_PATH",
+    body_field,
+)
+for needle in dead:
+    if needle in ci:
+        print(f"FAIL: ci.yml still references {needle}")
         sys.exit(1)
-if "apply-quote-verdict-to-check-core.sh plan" not in edit or "apply-quote-verdict-to-check-core.sh commit" not in edit:
-    print("FAIL: edit workflow must plan and commit a check-core rerun for the quote verdict")
+
+summary = "cmd coverage: %s%%. " + "internal coverage: %s%%.\\n"
+summary_script = (root / "scripts/coverage-job-summary.sh").read_text()
+if summary not in summary_script:
+    print("FAIL: coverage-job-summary.sh must write the coverage line")
     sys.exit(1)
-if "check-core-quote-rerun-skip.sh" not in ci:
-    print("FAIL: check-core must skip the suite on a quote-only rerun")
+if "GITHUB_STEP_SUMMARY" not in summary_script:
+    print("FAIL: coverage-job-summary.sh must write $GITHUB_STEP_SUMMARY")
     sys.exit(1)
-if "make check-job" in edit or "coverage-check.sh" in edit:
-    print("FAIL: edit workflow must not recompute coverage")
+if "scripts/coverage-job-summary.sh" not in ci:
+    print("FAIL: check-core must run coverage-job-summary.sh")
     sys.exit(1)
+if "!cancelled()" not in ci:
+    print("FAIL: coverage summary step must run after a failed floor")
+    sys.exit(1)
+if "coverage-check.sh" not in summary_script:
+    print("FAIL: coverage-job-summary.sh must reuse coverage-check.sh")
+    sys.exit(1)
+
+for rel in (
+    "scripts/" + gone + "-check.sh",
+    "scripts/test_pr_coverage_quote_check.sh",
+    "scripts/wait-" + "coverage-check-artifact.sh",
+    "scripts/test_wait_coverage_check_artifact.sh",
+    "scripts/select-" + "coverage-check-artifact-id.sh",
+    "scripts/test_select_coverage_check_artifact_id.sh",
+    "scripts/apply-" + "quote-verdict-to-check-core.sh",
+    "scripts/check-core-" + "quote-rerun-skip.sh",
+    "scripts/test_quote_verdict_gates_check_core.sh",
+):
+    if (root / rel).exists():
+        print(f"FAIL: dead helper still present: {rel}")
+        sys.exit(1)
 
 print("PASS")
 PY
 ) && QUOTE_EDIT_STATUS=0 || QUOTE_EDIT_STATUS=$?
 
 if [[ $QUOTE_EDIT_STATUS -eq 0 ]]; then
-    pass "own edited workflow rechecks quotes; CI never skips required jobs on edit"
+    pass "check-core reports coverage in the job summary and does not read the PR body"
 else
-    fail "${QUOTE_EDIT_RESULT:-PR edited quote-check workflow assertion failed}"
+    fail "${QUOTE_EDIT_RESULT:-coverage summary workflow assertion failed}"
 fi
 
 echo "Test 11: check-commit-subjects fails loud on empty and merge-only ranges..."
@@ -988,6 +958,141 @@ if [[ $CCS_STATUS -eq 0 ]]; then
     pass "check-commit-subjects fails on empty and merge-only ranges"
 else
     fail "check-commit-subjects empty/merge-only demo failed"
+fi
+
+echo "Test 11c: GitHub update-branch merge of main into the PR branch..."
+
+UPDATE_DEMO=$(mktemp -d)
+cleanup_update() { rm -rf "$UPDATE_DEMO"; }
+(
+    set -e
+    subj_script="$REPO_ROOT/scripts/check-commit-subjects.sh"
+    main_into='Merge branch '"'"'main'"'"' into feature-x'
+    other_into='Merge branch '"'"'other'"'"' into feature-x'
+
+    init_fx() {
+        local dir="$1"
+        git init -q -b main "$dir"
+        git -C "$dir" config user.email "subj@example.com"
+        git -C "$dir" config user.name "subj"
+        git -C "$dir" commit -q --allow-empty -m "feat(SUBJ-1): base"
+        git -C "$dir" update-ref refs/remotes/origin/main HEAD
+        git -C "$dir" checkout -q -b feature-x
+        git -C "$dir" commit -q --allow-empty -m "feat(SUBJ-1): feature work"
+    }
+
+    run_subjects() {
+        local dir="$1"
+        shift
+        (
+            cd "$dir"
+            set +e
+            out=$(env "$@" bash "$subj_script" origin/main..HEAD 2>&1)
+            st=$?
+            set -e
+            printf '%s\n' "$st"
+            printf '%s\n' "$out"
+        )
+    }
+
+    expect_exit() {
+        local want="$1"
+        local label="$2"
+        local payload="$3"
+        local st body
+        st=${payload%%$'\n'*}
+        body=${payload#*$'\n'}
+        if [[ "$st" != "$want" ]]; then
+            echo "FAIL: $label exit $st want $want"
+            printf '%s\n' "$body"
+            exit 1
+        fi
+        if [[ "$want" != "0" ]] && ! printf '%s\n' "$body" | rg -q 'unscoped commit subject'; then
+            echo "FAIL: $label missing unscoped message"
+            printf '%s\n' "$body"
+            exit 1
+        fi
+    }
+
+    printf '%-8s %-8s %-44s %-6s %s\n' "case" "parents" "subject" "exit" "result"
+
+    # (a) real two-parent merge of main into feature-x.
+    a="$UPDATE_DEMO/a"
+    init_fx "$a"
+    git -C "$a" checkout -q main
+    git -C "$a" commit -q --allow-empty -m "feat(SUBJ-1): main moves"
+    git -C "$a" checkout -q feature-x
+    git -C "$a" merge -q --no-ff -m "$main_into" main
+    git -C "$a" update-ref refs/remotes/origin/main main
+    git -C "$a" merge-base --is-ancestor HEAD^2 origin/main
+    payload=$(run_subjects "$a" -u GITHUB_HEAD_REF)
+    expect_exit 0 "a on branch" "$payload"
+    git -C "$a" checkout -q --detach
+    payload=$(run_subjects "$a" GITHUB_HEAD_REF=feature-x)
+    expect_exit 0 "a detached PR branch" "$payload"
+    payload=$(run_subjects "$a" GITHUB_HEAD_REF=other-branch)
+    expect_exit 1 "a wrong PR branch" "$payload"
+    git -C "$a" update-ref refs/remotes/origin/main HEAD^1
+    # HEAD^1 is the previous PR tip, not main. Second parent must no longer count as main.
+    if git -C "$a" merge-base --is-ancestor HEAD^2 origin/main; then
+        echo "FAIL: fixture second parent still on origin/main"
+        exit 1
+    fi
+    payload=$(run_subjects "$a" GITHUB_HEAD_REF=feature-x)
+    expect_exit 1 "a second parent not on main" "$payload"
+    printf '%-8s %-8s %-44s %-6s %s\n' "a" "2" "$main_into" "0" "pass"
+
+    # (b) same subject, one parent.
+    b="$UPDATE_DEMO/b"
+    init_fx "$b"
+    git -C "$b" commit -q --allow-empty -m "$main_into"
+    parents=$(git -C "$b" rev-parse 'HEAD^@' | wc -l | tr -d ' ')
+    if [[ "$parents" != "1" ]]; then
+        echo "FAIL: case b parent count $parents"
+        exit 1
+    fi
+    payload=$(run_subjects "$b" -u GITHUB_HEAD_REF)
+    expect_exit 1 "b single parent" "$payload"
+    printf '%-8s %-8s %-44s %-6s %s\n' "b" "1" "$main_into" "1" "fail"
+
+    # (c) two-parent merge of some other branch.
+    c="$UPDATE_DEMO/c"
+    init_fx "$c"
+    git -C "$c" checkout -q main
+    git -C "$c" checkout -q -b other
+    git -C "$c" commit -q --allow-empty -m "feat(SUBJ-1): other tip"
+    git -C "$c" checkout -q feature-x
+    git -C "$c" merge -q --no-ff -m "$other_into" other
+    parents=$(git -C "$c" rev-parse 'HEAD^@' | wc -l | tr -d ' ')
+    if [[ "$parents" != "2" ]]; then
+        echo "FAIL: case c parent count $parents"
+        exit 1
+    fi
+    payload=$(run_subjects "$c" -u GITHUB_HEAD_REF)
+    expect_exit 1 "c other branch" "$payload"
+    printf '%-8s %-8s %-44s %-6s %s\n' "c" "2" "$other_into" "1" "fail"
+
+    # (d) ordinary unscoped subject.
+    d="$UPDATE_DEMO/d"
+    init_fx "$d"
+    git -C "$d" commit -q --allow-empty -m "fix: no scope"
+    payload=$(run_subjects "$d" -u GITHUB_HEAD_REF)
+    expect_exit 1 "d unscoped" "$payload"
+    printf '%-8s %-8s %-44s %-6s %s\n' "d" "1" "fix: no scope" "1" "fail"
+
+    # (e) normal scoped subject.
+    e="$UPDATE_DEMO/e"
+    init_fx "$e"
+    payload=$(run_subjects "$e" -u GITHUB_HEAD_REF)
+    expect_exit 0 "e scoped" "$payload"
+    printf '%-8s %-8s %-44s %-6s %s\n' "e" "1" "feat(SUBJ-1): feature work" "0" "pass"
+) && UPDATE_STATUS=0 || UPDATE_STATUS=$?
+cleanup_update
+
+if [[ $UPDATE_STATUS -eq 0 ]]; then
+    pass "GitHub update-branch merge of main is the only extra subject accepted"
+else
+    fail "GitHub update-branch subject cases failed"
 fi
 
 echo "Test 12: shallow --depth=50 origin/main widens range past branch point (>50 behind)..."

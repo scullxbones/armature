@@ -186,6 +186,84 @@ else
     echo "  PASS"
 fi
 
+SUMMARY_SCRIPT="$REPO_ROOT/scripts/coverage-job-summary.sh"
+
+run_summary() {
+    local profile="$1"
+    local summary_file="$2"
+    set +e
+    OUTPUT=$(GITHUB_STEP_SUMMARY="$summary_file" "$SUMMARY_SCRIPT" "$REPO_ROOT" "$profile" 2>&1)
+    STATUS=$?
+    set -e
+}
+
+echo "Test 7: job summary records a passing profile and exits 0..."
+PASS_SUMMARY="$WORKDIR/pass-summary.txt"
+: > "$PASS_SUMMARY"
+run_summary "$PASS_PROFILE" "$PASS_SUMMARY"
+if [[ $STATUS -ne 0 ]]; then
+    echo "  FAIL: expected exit 0, got $STATUS"
+    echo "$OUTPUT"
+    FAILURES=$((FAILURES + 1))
+elif ! grep -qx 'cmd coverage: 90.91%. internal coverage: 95.24%.' "$PASS_SUMMARY"; then
+    echo "  FAIL: expected the one-line summary"
+    echo "summary=$(cat "$PASS_SUMMARY")"
+    FAILURES=$((FAILURES + 1))
+else
+    echo "  PASS"
+fi
+
+echo "Test 8: job summary keeps the line when internal coverage is below 86%..."
+INT_SUMMARY="$WORKDIR/int-summary.txt"
+: > "$INT_SUMMARY"
+run_summary "$INT_FAIL_PROFILE" "$INT_SUMMARY"
+if [[ $STATUS -eq 0 ]]; then
+    echo "  FAIL: expected non-zero exit"
+    echo "$OUTPUT"
+    FAILURES=$((FAILURES + 1))
+elif ! grep -qx 'cmd coverage: 100.00%. internal coverage: 80.00%.' "$INT_SUMMARY"; then
+    echo "  FAIL: below-floor run did not write the summary line"
+    echo "summary=$(cat "$INT_SUMMARY")"
+    FAILURES=$((FAILURES + 1))
+elif ! grep -q "FAIL: internal coverage 80.00% is below 86% threshold" <<< "$OUTPUT"; then
+    echo "  FAIL: expected internal shortfall message"
+    echo "$OUTPUT"
+    FAILURES=$((FAILURES + 1))
+else
+    echo "  PASS"
+fi
+
+echo "Test 9: job summary keeps the line when cmd coverage is below 83%..."
+CMD_SUMMARY="$WORKDIR/cmd-summary.txt"
+: > "$CMD_SUMMARY"
+run_summary "$CMD_FAIL_PROFILE" "$CMD_SUMMARY"
+if [[ $STATUS -eq 0 ]]; then
+    echo "  FAIL: expected non-zero exit"
+    echo "$OUTPUT"
+    FAILURES=$((FAILURES + 1))
+elif ! grep -qx 'cmd coverage: 80.00%. internal coverage: 100.00%.' "$CMD_SUMMARY"; then
+    echo "  FAIL: below-floor run did not write the summary line"
+    echo "summary=$(cat "$CMD_SUMMARY")"
+    FAILURES=$((FAILURES + 1))
+else
+    echo "  PASS"
+fi
+
+echo "Test 10: missing profile leaves the summary empty and exits 0..."
+MISS_SUMMARY="$WORKDIR/miss-summary.txt"
+: > "$MISS_SUMMARY"
+run_summary "$WORKDIR/does_not_exist.out" "$MISS_SUMMARY"
+if [[ $STATUS -ne 0 ]]; then
+    echo "  FAIL: expected exit 0, got $STATUS"
+    echo "$OUTPUT"
+    FAILURES=$((FAILURES + 1))
+elif [[ -s "$MISS_SUMMARY" ]]; then
+    echo "  FAIL: missing profile wrote a summary: $(cat "$MISS_SUMMARY")"
+    FAILURES=$((FAILURES + 1))
+else
+    echo "  PASS"
+fi
+
 echo ""
 if [[ $FAILURES -eq 0 ]]; then
     echo "All coverage-check tests passed"

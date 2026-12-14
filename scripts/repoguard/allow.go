@@ -45,13 +45,6 @@ func allowlist() []allowEntry {
 			Reason:  "GitHub Actions uses: pin SHAs are always 40-hex by GitHub's API, not repo object-format OIDs",
 		},
 		{
-			RelPath: "scripts/test_check_jobs.sh",
-			Check:   allowObjectID,
-			Line:    911,
-			Needle:  `@[0-9a-f]{40}\b`,
-			Reason:  "GitHub Actions uses: pin SHAs are always 40-hex by GitHub's API, not repo object-format OIDs",
-		},
-		{
 			RelPath: "scripts/workflowimagepins/main.go",
 			Check:   allowObjectID,
 			Line:    40,

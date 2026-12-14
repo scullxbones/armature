@@ -98,7 +98,6 @@ job_timeout_minutes:
   .github/workflows/ci.yml govulncheck: 15
   .github/workflows/release.yml release: 15
   .github/workflows/arm-land.yml land: 15
-  .github/workflows/pr-coverage-quotes-on-edit.yml pr-coverage-quotes-on-edit: 15
 -->
 
 The block above is the only place that states the scored roots (strict and advisory), the cmd cap, the kill grace, the internal budget, the gremlins thresholds, and each job's `timeout-minutes`. Other docs point here. Size those timeouts from observed runtimes with headroom: mutate on small PRs was 18–26s and the mutate job must also outlast the internal budget plus the cmd cap; check-git-2-34 was about 15 minutes; check-static about 11 minutes; test-os on macos about 8.5 minutes; every other previously untimed job was under 4 minutes. The internal budget is strictly less than the mutate job timeout. `.gremlins.yaml` repeats the two thresholds so the tool loads them; `scripts/mutate-changed.sh` repeats the cap, grace, and budget as defaults and the roots in its diff pathspec and advisory case; the workflow files repeat `timeout-minutes`. `scripts/check_mutation_docs.py` fails if any of those disagree with this block.
