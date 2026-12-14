@@ -13,6 +13,7 @@ import (
 	armerrors "github.com/scullxbones/armature/internal/errors"
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/output"
 	"github.com/scullxbones/armature/internal/worktree"
 	"github.com/spf13/cobra"
 )
@@ -309,11 +310,8 @@ func writeTransitionFields(cmd *cobra.Command, issueID, to, fieldFlag string) bo
 	if fieldFlag == "" {
 		return false
 	}
-	fields := extractFieldsFromIssue(&materialize.Issue{ID: issueID, Status: to}, fieldFlag)
-	for _, field := range fields {
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), field)
-	}
-	return true
+	err := output.RenderIssue(cmd.OutOrStdout(), outputIssueFacts(&materialize.Issue{ID: issueID, Status: to}), fieldFlag)
+	return err == nil
 }
 
 func replayIssueOps(issuesDir, issueID string) (*materialize.Issue, []ops.Op, error) {

@@ -50,10 +50,8 @@ func newShowCmd() *cobra.Command {
 
 			if fieldFlag != "" {
 				for _, id := range ids {
-					issue := *snap.Issues[id]
-					fields := extractFieldsFromIssue(&issue, fieldFlag)
-					for _, field := range fields {
-						_, _ = fmt.Fprintln(cmd.OutOrStdout(), field)
+					if err := output.RenderIssue(cmd.OutOrStdout(), outputIssueFacts(snap.Issues[id]), fieldFlag); err != nil {
+						return err
 					}
 				}
 				return nil
