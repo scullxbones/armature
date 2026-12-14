@@ -1,12 +1,17 @@
 package review
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/scullxbones/armature/internal/attestation"
+	"github.com/scullxbones/armature/internal/gitoid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -189,6 +194,7 @@ func TestPlanRecordOutcome_REQ_THINCMD(t *testing.T) {
 		require.Empty(t, got.Plain)
 
 		facts.Appended = true
+		facts.Recorded = got.Attestation
 		printed := PlanRecord(facts)
 		require.NoError(t, printed.Err)
 		require.False(t, printed.Append)
@@ -198,8 +204,11 @@ func TestPlanRecordOutcome_REQ_THINCMD(t *testing.T) {
 	t.Run("structured recorded line", func(t *testing.T) {
 		t.Parallel()
 		facts := readyRecordFacts(t)
+		decided := PlanRecord(facts)
+		require.True(t, decided.Append)
 		facts.Structured = true
 		facts.Appended = true
+		facts.Recorded = decided.Attestation
 		got := PlanRecord(facts)
 		require.Equal(t, "recorded", got.Status)
 		require.Equal(t, "bundle-123", got.BundleID)
@@ -249,6 +258,99 @@ func TestPlanRecordOutcome_REQ_THINCMD(t *testing.T) {
 		require.Contains(t, got.Err.Error(), "bundle integrity check failed")
 		require.False(t, got.Append)
 	})
+}
+
+func TestPlanRecordRetainsOutcomeWhenEvidenceChanges_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
+
+	t.Run("removed", func(t *testing.T) {
+		t.Parallel()
+		facts, logPath := recordedGateFacts(t)
+		before := PlanRecord(facts)
+		require.NoError(t, before.Err)
+		require.True(t, before.Append)
+		require.NoError(t, os.Remove(logPath))
+		after := planAfterAppend(facts, before)
+		require.NoError(t, after.Err)
+		require.False(t, after.Append)
+		require.Contains(t, after.Plain, "recorded with rating green")
+	})
+
+	t.Run("tampered", func(t *testing.T) {
+		t.Parallel()
+		facts, logPath := recordedGateFacts(t)
+		before := PlanRecord(facts)
+		require.NoError(t, before.Err)
+		require.True(t, before.Append)
+		require.NoError(t, os.WriteFile(logPath, []byte("tampered\n"), 0o600))
+		after := planAfterAppend(facts, before)
+		require.NoError(t, after.Err)
+		require.False(t, after.Append)
+		require.Contains(t, after.Plain, "recorded with rating green")
+	})
+
+	t.Run("missing before append", func(t *testing.T) {
+		t.Parallel()
+		facts, logPath := recordedGateFacts(t)
+		require.NoError(t, os.Remove(logPath))
+		got := PlanRecord(facts)
+		require.Error(t, got.Err)
+		require.Contains(t, got.Err.Error(), "gate evidence")
+		require.False(t, got.Append)
+	})
+}
+
+func planAfterAppend(facts RecordFacts, before RecordPlan) RecordPlan {
+	facts.Appended = true
+	facts.Recorded = before.Attestation
+	return PlanRecord(facts)
+}
+
+func recordedGateFacts(t *testing.T) (RecordFacts, string) {
+	t.Helper()
+	logPath := filepath.Join(t.TempDir(), "full.log")
+	content := []byte("gate output\n")
+	require.NoError(t, os.WriteFile(logPath, content, 0o600))
+	sum := sha256.Sum256(content)
+	bundle, assessment := gateEvidenceRecordFixture(t, gateEvidence{
+		Profile:    "full",
+		Command:    []string{"true"},
+		HeadSHA:    gitoid.PadSHA1("b"),
+		Start:      1,
+		End:        2,
+		Exit:       0,
+		OutputHash: hex.EncodeToString(sum[:]),
+		LogPath:    logPath,
+	})
+	bundle.Delivery.ChangedFiles = []string{"f.go"}
+	fp := fingerprintContract(bundle.Contract)
+	bundle.Fingerprints.Contract = fp
+	assessment.ContractFingerprint = fp
+	var err error
+	bundle.BundleID, err = ComputeBundleID(*bundle)
+	require.NoError(t, err)
+	assessment.BundleID = bundle.BundleID
+	acceptance, err := json.Marshal([]string{"Works"})
+	require.NoError(t, err)
+	assessmentBytes, err := json.Marshal(assessment)
+	require.NoError(t, err)
+	bundleBytes, err := json.Marshal(bundle)
+	require.NoError(t, err)
+	return RecordFacts{
+		IssueID:         "task-01",
+		AssessmentPath:  "a.json",
+		BundleArg:       "bundle.json",
+		AssessmentRead:  true,
+		AssessmentBytes: assessmentBytes,
+		BundleRead:      true,
+		BundleBytes:     bundleBytes,
+		SnapshotLoaded:  true,
+		IssueFound:      true,
+		Issue: IssueData{
+			DefinitionOfDone: "Done",
+			Acceptance:       string(acceptance),
+		},
+	}, logPath
 }
 
 func decodedAssessmentFacts(t *testing.T) RecordFacts {

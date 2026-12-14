@@ -1966,7 +1966,7 @@
       ]
     },
     "internal/review": {
-      "count": 108,
+      "count": 109,
       "names": [
         "AnnotateValidateError",
         "AttachGateEvidence",
@@ -2043,6 +2043,7 @@
         "RecordFacts.Issue",
         "RecordFacts.IssueFound",
         "RecordFacts.IssueID",
+        "RecordFacts.Recorded",
         "RecordFacts.SnapshotLoaded",
         "RecordFacts.Structured",
         "RecordInput",

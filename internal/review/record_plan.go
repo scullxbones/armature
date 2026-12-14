@@ -41,7 +41,10 @@ type RecordFacts struct {
 	Attestations   []attestation.AssessmentAttestation
 
 	// Appended is set after the assessment-attested op is on the log.
+	// Recorded is the attestation from that decision. The next plan prints it
+	// and does not read gate or activity logs again.
 	Appended bool
+	Recorded *attestation.AssessmentAttestation
 }
 
 // RecordPlan is the next effect for arm review record. At most one action
@@ -64,6 +67,9 @@ type RecordPlan struct {
 // PlanRecord decides the next arm review record effect from facts the shell
 // has loaded. It does not read the clock, git, or the filesystem.
 func PlanRecord(f RecordFacts) RecordPlan {
+	if f.Appended {
+		return recordOutcome(false, f.Recorded, f.Structured)
+	}
 	if plan, stop := planRecordFlags(f); stop {
 		return plan
 	}
@@ -163,10 +169,7 @@ func planRecordDecision(f RecordFacts) RecordPlan {
 	if result.IsDuplicate {
 		return recordOutcome(true, result.Attestation, f.Structured)
 	}
-	if !f.Appended {
-		return RecordPlan{Append: true, Attestation: result.Attestation}
-	}
-	return recordOutcome(false, result.Attestation, f.Structured)
+	return RecordPlan{Append: true, Attestation: result.Attestation}
 }
 
 func decodedAssessment(f RecordFacts) (ConformanceAssessment, error) {

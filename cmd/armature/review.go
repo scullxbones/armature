@@ -433,6 +433,7 @@ func (s *reviewRecordSession) appendAttestation(plan review.RecordPlan) error {
 		return err
 	}
 	s.facts.Appended = true
+	s.facts.Recorded = plan.Attestation
 	return nil
 }
 
