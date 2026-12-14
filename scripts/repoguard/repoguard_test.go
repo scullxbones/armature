@@ -1913,6 +1913,17 @@ func legacyIgnoreSubstring(src string) bool {
 	return false
 }
 
+func trackFiles(t *testing.T, root string, rels ...string) {
+	t.Helper()
+	if err := gittest.GitInitMain(root); err != nil {
+		t.Fatalf("GitInitMain: %v", err)
+	}
+	if len(rels) == 0 {
+		return
+	}
+	gittest.Git(t, root, append([]string{"add", "--"}, rels...)...)
+}
+
 func TestRevVerify_BareRevisionFails(t *testing.T) {
 	t.Parallel()
 	root := writeTree(t, map[string]string{
@@ -1929,6 +1940,7 @@ func bad(c *Client, rev string) {
 		"scripts/bad.sh": "#!/bin/sh\ngit rev-parse --verify --quiet origin/main\n",
 		"scripts/bad.py": "subprocess.check_call([\"git\", \"rev-parse\", \"--verify\", \"HEAD\"])\n",
 	})
+	trackFiles(t, root, "scripts/bad.sh", "scripts/bad.py")
 	_, errOut, code := runCheck(t, "rev-verify", root)
 	if code == 0 {
 		t.Fatalf("expected fail, stderr=%s", errOut)
@@ -1979,6 +1991,7 @@ git rev-parse HEAD
 # git rev-parse --verify HEAD
 `,
 	})
+	trackFiles(t, root, "scripts/good.sh", "scripts/good.py")
 	out, errOut, code := runCheck(t, "rev-verify", root)
 	if code != 0 {
 		t.Fatalf("expected pass, stdout=%s stderr=%s", out, errOut)
@@ -2001,6 +2014,7 @@ subprocess.run([
 ])
 `,
 	})
+	trackFiles(t, bare, "probe.py")
 	_, errOut, code := runCheck(t, "rev-verify", bare)
 	if code == 0 || !strings.Contains(errOut, "probe.py") || !strings.Contains(errOut, "HEAD") {
 		t.Fatalf("multiline bare python must fail, code=%d stderr=%s", code, errOut)
@@ -2016,6 +2030,7 @@ subprocess.run([
 ])
 `,
 	})
+	trackFiles(t, peeled, "probe.py")
 	out, errOut, code := runCheck(t, "rev-verify", peeled)
 	if code != 0 {
 		t.Fatalf("multiline peeled python must pass, stdout=%s stderr=%s", out, errOut)
@@ -2075,6 +2090,11 @@ func TestRevVerify_IgnoredAndUntrackedScripts(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("untracked and ignored scripts must not fail, stdout=%s stderr=%s", out, errOut)
 	}
+	gittest.Git(t, repo, "add", "--", "scripts/untracked.sh")
+	_, errOut, code = runCheck(t, "rev-verify", repo)
+	if code == 0 || !strings.Contains(errOut, "scripts/untracked.sh") {
+		t.Fatalf("tracking the bare script must fail, code=%d stderr=%s", code, errOut)
+	}
 }
 
 func TestRevVerify_HeredocAndPythonTextPass(t *testing.T) {
@@ -2092,6 +2112,7 @@ grep -q x <<< "$var"
 print(message)
 `,
 	})
+	trackFiles(t, root, "probe.sh", "probe.py")
 	out, errOut, code := runCheck(t, "rev-verify", root)
 	if code != 0 {
 		t.Fatalf("help text must pass, stdout=%s stderr=%s", out, errOut)
@@ -2105,6 +2126,7 @@ git rev-parse --verify HEAD
 EOF
 `,
 	})
+	trackFiles(t, executed, "probe.sh")
 	_, errOut, code = runCheck(t, "rev-verify", executed)
 	if code == 0 || !strings.Contains(errOut, "lacks an object peel") {
 		t.Fatalf("interpreter heredoc must still be scanned, code=%d stderr=%s", code, errOut)
