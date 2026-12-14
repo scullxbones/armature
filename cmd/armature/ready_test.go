@@ -8,9 +8,7 @@ import (
 	"time"
 
 	"github.com/scullxbones/armature/internal/gittest"
-	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
-	"github.com/scullxbones/armature/internal/ready"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -36,40 +34,6 @@ func decodeReadyEnvelope(t *testing.T, stdout string) map[string]json.RawMessage
 	require.Contains(t, decoded, "help")
 	require.NotContains(t, decoded, "payload")
 	return decoded
-}
-
-func TestFilterExpiredClaimsByIssueAssignedWorker_UsesAssignedWorkerNotClaimedBy(t *testing.T) {
-	t.Parallel()
-
-	expiredClaims := []ready.ExpiredClaimEntry{
-		{Issue: "task-01", ClaimedBy: "worker-b"},
-		{Issue: "task-02", ClaimedBy: "worker-a"},
-	}
-	issues := map[string]*materialize.Issue{
-		"task-01": {AssignedWorker: "worker-a", ClaimedBy: "worker-b"},
-		"task-02": {AssignedWorker: "worker-c", ClaimedBy: "worker-a"},
-	}
-
-	got := filterExpiredClaimsByIssueAssignedWorker(expiredClaims, issues, "worker-a")
-
-	if len(got) != 1 || got[0].Issue != "task-01" {
-		t.Fatalf("expected only task-01 (assigned to worker-a, regardless of claimant), got %+v", got)
-	}
-}
-
-func TestFilterExpiredClaimsByIssueAssignedWorker_MissingIssueExcluded(t *testing.T) {
-	t.Parallel()
-
-	expiredClaims := []ready.ExpiredClaimEntry{
-		{Issue: "task-missing", ClaimedBy: "worker-a"},
-	}
-	issues := map[string]*materialize.Issue{}
-
-	got := filterExpiredClaimsByIssueAssignedWorker(expiredClaims, issues, "worker-a")
-
-	if len(got) != 0 {
-		t.Fatalf("expected no entries for an issue with no materialized state, got %+v", got)
-	}
 }
 
 func TestReadyEmitsEnvelopeOnStdout_REQ_AOC_S2_T1(t *testing.T) {

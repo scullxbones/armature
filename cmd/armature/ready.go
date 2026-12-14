@@ -136,125 +136,24 @@ to a specific worker or a subtree of issues. Use --format json for automation.`,
   $ arm ready --explain`,
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() { err = mapReadyError(err) }()
-			ctx := currentCtx(cmd)
-
-			store := newSnapshotStore(ctx)
-			snap, err := store.Load(cmd.Context())
+			index, issues, err := loadReadySnapshot(cmd)
 			if err != nil {
-				return fmt.Errorf("load snapshot: %w", err)
+				return err
 			}
-			emitSnapWarnings(cmd.ErrOrStderr(), snap.Warnings)
-			index := snap.Index
-			issues := snap.Issues
-
-			if explain {
-				notReady := ready.ExplainNotReady(readyQueueFacts(index, issues, nowEpoch()))
-				format, _ := cmd.Root().PersistentFlags().GetString("format")
-				if isStructuredFormat(format) || uiFrom(cmd).IsNonInteractive() {
-					return writeReadyExplainEnvelope(cmd.OutOrStdout(), index, notReady)
-				}
-				ids := make([]string, 0, len(notReady))
-				for id := range notReady {
-					ids = append(ids, id)
-				}
-				sort.Strings(ids)
-				for _, id := range ids {
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", id, notReady[id])
-				}
-				return nil
-			}
-
-			queue := readyQueueFacts(index, issues, nowEpoch())
-			entries := ready.ComputeReady(queue, workerID)
-			expiredClaims := ready.ExpiredClaims(readyClaimFacts(issues, time.Now().Unix()))
-
-			entries = ready.FilterByAssignedTo(entries, assignedTo)
-			if assignedTo != "" {
-				expiredClaims = filterExpiredClaimsByIssueAssignedWorker(expiredClaims, issues, assignedTo)
-			}
-
-			if filterParent != "" {
-				descendants := ready.CollectDescendants(filterParent, queue)
-				filtered := entries[:0]
-				for _, e := range entries {
-					if descendants[e.Issue] {
-						filtered = append(filtered, e)
-					}
-				}
-				entries = filtered
-
-				filteredExpired := expiredClaims[:0]
-				for _, e := range expiredClaims {
-					if descendants[e.Issue] {
-						filteredExpired = append(filteredExpired, e)
-					}
-				}
-				expiredClaims = filteredExpired
-			}
-
-			format, _ := cmd.Root().PersistentFlags().GetString("format")
-			switch {
-			case isStructuredFormat(format) || uiFrom(cmd).IsNonInteractive():
-				var wavesData [][]output.ReadyIssue
-				if waves {
-					for _, wave := range ready.PartitionWaves(entries, queue) {
-						wavesData = append(wavesData, readyOutputIssues(wave))
-					}
-				}
-				err := output.WriteReadyEnvelope(
-					cmd.OutOrStdout(),
-					readyOutputIssues(entries),
-					wavesData,
-					waves,
-					readyOutputExpired(expiredClaims),
-					filterParent,
-					assignedTo,
-				)
-				if err != nil {
-					return err
-				}
-			case uiFrom(cmd).IsInteractive():
-				selected, err := runReadyTUI(entries)
-				if err != nil {
-					return err
-				}
-				if selected != "" {
-					state := mustState(cmd)
-					ctx := state.ctx
-					workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
-					if err != nil {
-						return err
-					}
-					ttl := 60
-					if ctx.Config.DefaultTTL > 0 {
-						ttl = int(ctx.Config.DefaultTTL)
-					}
-					token, err := newClaimToken()
-					if err != nil {
-						return err
-					}
-					op, err := claimPkg.NewClaimOp(selected, workerID, nowEpoch(), ttl, "", token)
-					if err != nil {
-						return err
-					}
-					if err := appendHighStakesOp(state, logPath, op, skipAfterIntegrate()); err != nil {
-						return err
-					}
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Claimed: %s\n", selected)
-				}
-				return nil
-			default:
-				if len(entries) == 0 {
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No tasks ready.")
-				} else if err := output.RenderReady(cmd.OutOrStdout(), readyOutputIssues(entries)); err != nil {
-					return err
-				}
-				if err := output.RenderExpiredClaims(cmd.OutOrStdout(), readyOutputExpired(expiredClaims)); err != nil {
-					return err
-				}
-				return nil
-			}
-			return nil
+			plan := ready.PlanQueue(
+				readyQueueFacts(index, issues, nowEpoch()),
+				readyClaimFacts(issues, time.Now().Unix()),
+				ready.QueueRequest{
+					WorkerID:    workerID,
+					Parent:      filterParent,
+					AssignedTo:  assignedTo,
+					Explain:     explain,
+					Waves:       waves,
+					Structured:  readyStructured(cmd),
+					Interactive: uiFrom(cmd).IsInteractive(),
+				},
+			)
+			return applyReadyPlan(cmd, index, plan, filterParent, assignedTo)
 		},
 	}
 
@@ -264,6 +163,107 @@ to a specific worker or a subtree of issues. Use --format json for automation.`,
 	cmd.Flags().BoolVar(&explain, "explain", false, "diagnose why open tasks are not in the ready queue")
 	cmd.Flags().BoolVar(&waves, "waves", false, "partition ready entries into scope-disjoint waves (JSON/agent output only)")
 	return cmd
+}
+
+func loadReadySnapshot(cmd *cobra.Command) (materialize.Index, map[string]*materialize.Issue, error) {
+	snap, err := newSnapshotStore(currentCtx(cmd)).Load(cmd.Context())
+	if err != nil {
+		return nil, nil, fmt.Errorf("load snapshot: %w", err)
+	}
+	emitSnapWarnings(cmd.ErrOrStderr(), snap.Warnings)
+	return snap.Index, snap.Issues, nil
+}
+
+func readyStructured(cmd *cobra.Command) bool {
+	format, _ := cmd.Root().PersistentFlags().GetString("format")
+	return isStructuredFormat(format) || uiFrom(cmd).IsNonInteractive()
+}
+
+func applyReadyPlan(cmd *cobra.Command, index materialize.Index, plan ready.QueuePlan, parent, assignedTo string) error {
+	switch plan.Screen {
+	case ready.QueueExplainStructured:
+		return writeReadyExplainEnvelope(cmd.OutOrStdout(), index, plan.NotReady)
+	case ready.QueueExplainText:
+		return writeReadyExplainText(cmd.OutOrStdout(), plan.NotReady)
+	case ready.QueueStructured:
+		return output.WriteReadyEnvelope(
+			cmd.OutOrStdout(),
+			readyOutputIssues(plan.Entries),
+			readyOutputWaves(plan.Waves),
+			plan.Waves != nil,
+			readyOutputExpired(plan.Expired),
+			parent,
+			assignedTo,
+		)
+	case ready.QueueInteractive:
+		return claimReadySelection(cmd, plan.Entries)
+	default:
+		return writeReadyPlain(cmd.OutOrStdout(), plan.Entries, plan.Expired)
+	}
+}
+
+func writeReadyExplainText(w io.Writer, notReady map[string]string) error {
+	ids := make([]string, 0, len(notReady))
+	for id := range notReady {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		_, _ = fmt.Fprintf(w, "%s: %s\n", id, notReady[id])
+	}
+	return nil
+}
+
+func writeReadyPlain(w io.Writer, entries []ready.ReadyEntry, expired []ready.ExpiredClaimEntry) error {
+	if len(entries) == 0 {
+		_, _ = fmt.Fprintln(w, "No tasks ready.")
+	} else if err := output.RenderReady(w, readyOutputIssues(entries)); err != nil {
+		return err
+	}
+	return output.RenderExpiredClaims(w, readyOutputExpired(expired))
+}
+
+func readyOutputWaves(waves [][]ready.ReadyEntry) [][]output.ReadyIssue {
+	if waves == nil {
+		return nil
+	}
+	out := make([][]output.ReadyIssue, 0, len(waves))
+	for _, wave := range waves {
+		out = append(out, readyOutputIssues(wave))
+	}
+	return out
+}
+
+func claimReadySelection(cmd *cobra.Command, entries []ready.ReadyEntry) error {
+	selected, err := runReadyTUI(entries)
+	if err != nil {
+		return err
+	}
+	if selected == "" {
+		return nil
+	}
+	state := mustState(cmd)
+	workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
+	if err != nil {
+		return err
+	}
+	ttl := 60
+	if state.ctx.Config.DefaultTTL > 0 {
+		ttl = int(state.ctx.Config.DefaultTTL)
+	}
+	token, err := newClaimToken()
+	if err != nil {
+		return err
+	}
+	op, err := claimPkg.NewClaimOp(selected, workerID, nowEpoch(), ttl, "", token)
+	if err != nil {
+		return err
+	}
+	if err := appendHighStakesOp(state, logPath, op, skipAfterIntegrate()); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Claimed: %s\n", selected)
+	return nil
 }
 
 func readyQueueFacts(index materialize.Index, issues map[string]*materialize.Issue, now int64) map[string]ready.Facts {
@@ -305,6 +305,7 @@ func readyClaimFacts(issues map[string]*materialize.Issue, now int64) map[string
 		out[id] = ready.Facts{
 			Status:                     issue.Status,
 			Title:                      issue.Title,
+			AssignedWorker:             issue.AssignedWorker,
 			ClaimedBy:                  issue.ClaimedBy,
 			ClaimedAt:                  issue.ClaimedAt,
 			LastHeartbeat:              issue.LastHeartbeat,
@@ -350,21 +351,6 @@ func readyOutputExpired(claims []ready.ExpiredClaimEntry) []output.ExpiredClaim 
 		})
 	}
 	return rows
-}
-
-func filterExpiredClaimsByIssueAssignedWorker(
-	expiredClaims []ready.ExpiredClaimEntry,
-	issues map[string]*materialize.Issue,
-	assignedWorker string,
-) []ready.ExpiredClaimEntry {
-	filtered := expiredClaims[:0]
-	for _, e := range expiredClaims {
-		issue := issues[e.Issue]
-		if issue != nil && issue.AssignedWorker == assignedWorker {
-			filtered = append(filtered, e)
-		}
-	}
-	return filtered
 }
 
 const codeReady1 = "READY-1"
