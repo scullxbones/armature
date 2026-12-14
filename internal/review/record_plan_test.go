@@ -178,7 +178,7 @@ func recordPlanAttestation(t *testing.T, input RecordInput) attestation.Assessme
 
 func tamperedRecordBundle(t *testing.T) *ReviewBundle {
 	t.Helper()
-	sha := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	sha := gitoid.PadSHA1("a")
 	bundle := ReviewBundle{
 		SchemaVersion: SchemaVersion,
 		BundleID:      "tampered-bundle-id",
