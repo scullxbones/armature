@@ -13,8 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/scullxbones/armature/internal/gittest"
 	"gopkg.in/yaml.v3"
 )
+
+func TestMain(m *testing.M) {
+	os.Exit(gittest.Main(m))
+}
 
 func TestSourceManifest_omitemptyRawMessageBypass_REQ_REPOGUARD(t *testing.T) {
 	t.Parallel()
@@ -1980,5 +1985,128 @@ git rev-parse HEAD
 	}
 	if !strings.Contains(out, "OK: rev-parse --verify revisions force the object to exist") {
 		t.Fatalf("missing OK line: %s", out)
+	}
+}
+
+func TestRevVerify_PythonBracketContinuationFails(t *testing.T) {
+	t.Parallel()
+	bare := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"probe.py": `import subprocess
+subprocess.run([
+    "git",
+    "rev-parse",
+    "--verify",
+    "HEAD",
+])
+`,
+	})
+	_, errOut, code := runCheck(t, "rev-verify", bare)
+	if code == 0 || !strings.Contains(errOut, "probe.py") || !strings.Contains(errOut, "HEAD") {
+		t.Fatalf("multiline bare python must fail, code=%d stderr=%s", code, errOut)
+	}
+	peeled := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"probe.py": `import subprocess
+subprocess.run([
+    "git",
+    "rev-parse",
+    "--verify",
+    "HEAD^{commit}",
+])
+`,
+	})
+	out, errOut, code := runCheck(t, "rev-verify", peeled)
+	if code != 0 {
+		t.Fatalf("multiline peeled python must pass, stdout=%s stderr=%s", out, errOut)
+	}
+}
+
+func TestRevVerify_SliceKeepsCopiedRevision(t *testing.T) {
+	t.Parallel()
+	root := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"p/probe.go": `package p
+import "os/exec"
+func main() {
+	rev := "HEAD"
+	args := []string{"rev-parse", "--verify", rev}
+	rev = "HEAD^{commit}"
+	exec.Command("git", args...)
+}
+`,
+	})
+	_, errOut, code := runCheck(t, "rev-verify", root)
+	if code == 0 || !strings.Contains(errOut, "lacks an object peel") {
+		t.Fatalf("slice must keep the copied bare revision, code=%d stderr=%s", code, errOut)
+	}
+}
+
+func TestRevVerify_IgnoredAndUntrackedScripts(t *testing.T) {
+	t.Parallel()
+	ignored := writeTree(t, map[string]string{
+		"go.mod":                          "module fixture\n\ngo 1.22\n",
+		".gitignore":                      ".worktrees/\n",
+		".worktrees/old/scripts/probe.sh": "#!/bin/sh\ngit rev-parse --verify HEAD\n",
+	})
+	out, errOut, code := runCheck(t, "rev-verify", ignored)
+	if code != 0 {
+		t.Fatalf("gitignored worktree script must not fail the outer tree, stdout=%s stderr=%s", out, errOut)
+	}
+
+	repo := gittest.InitRepo(t)
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(repo, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module fixture\n\ngo 1.22\n")
+	write(".gitignore", ".worktrees/\n")
+	write("scripts/ok.sh", "#!/bin/sh\ngit rev-parse --verify --quiet \"origin/main^{commit}\"\n")
+	write("scripts/untracked.sh", "#!/bin/sh\ngit rev-parse --verify HEAD\n")
+	write(".worktrees/old/scripts/probe.sh", "#!/bin/sh\ngit rev-parse --verify HEAD\n")
+	gittest.Git(t, repo, "add", "--", "go.mod", ".gitignore", "scripts/ok.sh")
+	out, errOut, code = runCheck(t, "rev-verify", repo)
+	if code != 0 {
+		t.Fatalf("untracked and ignored scripts must not fail, stdout=%s stderr=%s", out, errOut)
+	}
+}
+
+func TestRevVerify_HeredocAndPythonTextPass(t *testing.T) {
+	t.Parallel()
+	root := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"probe.sh": `#!/bin/sh
+cat <<'HELP'
+git rev-parse --verify HEAD
+HELP
+echo git rev-parse --verify HEAD
+grep -q x <<< "$var"
+`,
+		"probe.py": `message = ["git", "rev-parse", "--verify", "HEAD"]
+print(message)
+`,
+	})
+	out, errOut, code := runCheck(t, "rev-verify", root)
+	if code != 0 {
+		t.Fatalf("help text must pass, stdout=%s stderr=%s", out, errOut)
+	}
+
+	executed := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"probe.sh": `#!/bin/sh
+bash <<'EOF'
+git rev-parse --verify HEAD
+EOF
+`,
+	})
+	_, errOut, code = runCheck(t, "rev-verify", executed)
+	if code == 0 || !strings.Contains(errOut, "lacks an object peel") {
+		t.Fatalf("interpreter heredoc must still be scanned, code=%d stderr=%s", code, errOut)
 	}
 }

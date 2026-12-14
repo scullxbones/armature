@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"go/ast"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -77,9 +79,10 @@ func constSuffix(expr ast.Expr, strs map[string]string) (string, bool) {
 }
 
 type rvArg struct {
-	expr  ast.Expr
-	known bool
-	val   string
+	expr   ast.Expr
+	known  bool
+	val    string
+	forces bool // peel was visible when this slice element was copied
 }
 
 func rvArgFromExpr(e ast.Expr, env *factEnv) rvArg {
@@ -90,6 +93,9 @@ func rvArgFromExpr(e ast.Expr, env *factEnv) rvArg {
 }
 
 func forcesFromArg(a rvArg, strs map[string]string) bool {
+	if a.forces {
+		return true
+	}
 	if a.known && objectForcingRevision(a.val) {
 		return true
 	}
@@ -100,47 +106,59 @@ func forcesFromArg(a rvArg, strs map[string]string) bool {
 	return ok && objectForcingRevision(s)
 }
 
-func literalSliceExprs(expr ast.Expr, env *factEnv) ([]ast.Expr, bool) {
+// snapshotArg freezes a slice element at the composite or append that copies it.
+// A later assignment to the source identifier does not change the copy.
+func snapshotArg(e ast.Expr, env *factEnv) rvArg {
+	if s, ok := foldString(e, env.strs); ok {
+		return rvArg{known: true, val: s, forces: objectForcingRevision(s)}
+	}
+	if s, ok := constSuffix(e, env.strs); ok && objectForcingRevision(s) {
+		return rvArg{forces: true}
+	}
+	return rvArg{}
+}
+
+func snapshotSlice(expr ast.Expr, env *factEnv) ([]rvArg, bool) {
 	switch e := expr.(type) {
 	case *ast.ParenExpr:
-		return literalSliceExprs(e.X, env)
+		return snapshotSlice(e.X, env)
 	case *ast.Ident:
 		if e.Name == "nil" {
-			return []ast.Expr{}, true
+			return []rvArg{}, true
 		}
-		exprs, ok := env.sliceExpr[e.Name]
+		snap, ok := env.sliceSnap[e.Name]
 		if !ok {
 			return nil, false
 		}
-		return append([]ast.Expr(nil), exprs...), true
+		return append([]rvArg(nil), snap...), true
 	case *ast.CompositeLit:
-		out := make([]ast.Expr, 0, len(e.Elts))
+		out := make([]rvArg, 0, len(e.Elts))
 		for _, elt := range e.Elts {
 			if kv, ok := elt.(*ast.KeyValueExpr); ok {
 				elt = kv.Value
 			}
-			out = append(out, elt)
+			out = append(out, snapshotArg(elt, env))
 		}
 		return out, true
 	case *ast.CallExpr:
 		if !isAppend(e.Fun) || len(e.Args) == 0 {
 			return nil, false
 		}
-		base, ok := literalSliceExprs(e.Args[0], env)
+		base, ok := snapshotSlice(e.Args[0], env)
 		if !ok {
 			return nil, false
 		}
 		for i, a := range e.Args[1:] {
 			spread := e.Ellipsis.IsValid() && i == len(e.Args[1:])-1
 			if spread {
-				more, mok := literalSliceExprs(a, env)
+				more, mok := snapshotSlice(a, env)
 				if !mok {
 					return nil, false
 				}
 				base = append(base, more...)
 				continue
 			}
-			base = append(base, a)
+			base = append(base, snapshotArg(a, env))
 		}
 		return base, true
 	default:
@@ -153,17 +171,13 @@ func expandArgv(exprs []ast.Expr, ellipsis bool, env *factEnv) []rvArg {
 		return nil
 	}
 	if ellipsis && len(exprs) == 1 {
-		if stored, ok := literalSliceExprs(exprs[0], env); ok {
-			out := make([]rvArg, len(stored))
-			for i, e := range stored {
-				out[i] = rvArgFromExpr(e, env)
-			}
-			return out
+		if snap, ok := snapshotSlice(exprs[0], env); ok {
+			return snap
 		}
 		if sv, ok := evalSlice(exprs[0], env); ok {
 			out := make([]rvArg, len(sv))
 			for i, el := range sv {
-				out[i] = rvArg{known: el.known, val: el.val}
+				out[i] = rvArg{known: el.known, val: el.val, forces: el.known && objectForcingRevision(el.val)}
 			}
 			return out
 		}
@@ -401,38 +415,116 @@ func allDigits(s string) bool {
 }
 
 func revVerifyScripts(root string) ([]string, error) {
+	rels, tracked, err := trackedRels(root)
+	if err != nil {
+		return nil, err
+	}
+	if tracked {
+		var hits []string
+		for _, rel := range rels {
+			hits = append(hits, scanScriptRel(root, rel)...)
+		}
+		return hits, nil
+	}
+	rules := loadIgnore(root)
 	var hits []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
 		name := d.Name()
-		if d.IsDir() {
-			if path != root && skipScriptDir(name) {
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
+		rel = filepath.ToSlash(rel)
+		if path != root && (skipScriptDir(name) || ignoreMatch(rules, rel)) {
+			if d.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		src, isScript, err := readScript(path)
-		if err != nil {
-			return err
-		}
-		if !isScript {
+		if d.IsDir() {
 			return nil
 		}
-		if !utf8.Valid(src) || bytes.Contains(src, []byte{0}) {
-			hits = append(hits, rel+": unscannable script (non-utf8 or NUL)")
-			return nil
-		}
-		hits = append(hits, scriptRevVerifyHits(rel, string(src))...)
+		hits = append(hits, scanScriptRel(root, rel)...)
 		return nil
 	})
 	return hits, err
+}
+
+func trackedRels(root string) ([]string, bool, error) {
+	out, err := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--is-inside-work-tree").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "true" {
+		return nil, false, nil
+	}
+	ls, err := exec.CommandContext(context.Background(), "git", "-C", root, "ls-files", "-z").Output()
+	if err != nil {
+		return nil, true, fmt.Errorf("git ls-files: %w", err)
+	}
+	var rels []string
+	for _, p := range bytes.Split(ls, []byte{0}) {
+		if len(p) == 0 {
+			continue
+		}
+		rels = append(rels, string(p))
+	}
+	return rels, true, nil
+}
+
+func loadIgnore(root string) []string {
+	data, err := os.ReadFile(filepath.Join(root, ".gitignore"))
+	if err != nil {
+		return nil
+	}
+	var rules []string
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") {
+			continue
+		}
+		line = strings.TrimSuffix(line, "/")
+		if line == "" || strings.ContainsAny(line, "*?[") {
+			continue
+		}
+		rules = append(rules, line)
+	}
+	return rules
+}
+
+func ignoreMatch(rules []string, rel string) bool {
+	rel = strings.Trim(filepath.ToSlash(rel), "/")
+	parts := strings.Split(rel, "/")
+	for _, rule := range rules {
+		rule = filepath.ToSlash(rule)
+		if strings.Contains(rule, "/") {
+			if rel == rule || strings.HasPrefix(rel, rule+"/") {
+				return true
+			}
+			continue
+		}
+		for _, part := range parts {
+			if part == rule {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func scanScriptRel(root, rel string) []string {
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	src, isScript, err := readScript(path)
+	if err != nil {
+		return []string{rel + ": " + err.Error()}
+	}
+	if !isScript {
+		return nil
+	}
+	if !utf8.Valid(src) || bytes.Contains(src, []byte{0}) {
+		return []string{rel + ": unscannable script (non-utf8 or NUL)"}
+	}
+	return scriptRevVerifyHits(rel, string(src))
 }
 
 func skipScriptDir(name string) bool {
@@ -508,21 +600,441 @@ func shebangScript(prefix []byte) bool {
 }
 
 func scriptRevVerifyHits(rel, src string) []string {
+	if pythonFile(rel, src) {
+		return pythonRevVerifyHits(rel, src)
+	}
+	return shellRevVerifyHits(rel, src)
+}
+
+func pythonFile(rel, src string) bool {
+	switch strings.ToLower(filepath.Ext(rel)) {
+	case ".py", ".pyw":
+		return true
+	case ".sh", ".bash":
+		return false
+	default:
+		line := src
+		if i := strings.IndexByte(src, '\n'); i >= 0 {
+			line = src[:i]
+		}
+		return shebangScript([]byte(line)) && strings.Contains(line, "python")
+	}
+}
+
+func shellRevVerifyHits(rel, src string) []string {
 	var hits []string
-	for _, line := range scriptLogicalLines(src) {
-		text := stripScriptComment(line.text)
-		if strings.TrimSpace(text) == "" {
+	lines := strings.Split(src, "\n")
+	for i := 0; i < len(lines); {
+		if term, stripTabs, kind, ok := heredocOpen(lines[i]); ok {
+			bodyStart := i + 1
+			bodyEnd := bodyStart
+			var body strings.Builder
+			for bodyEnd < len(lines) {
+				check := lines[bodyEnd]
+				if stripTabs {
+					check = strings.TrimLeft(check, "\t")
+				}
+				if check == term {
+					break
+				}
+				body.WriteString(lines[bodyEnd])
+				body.WriteByte('\n')
+				bodyEnd++
+			}
+			hits = append(hits, shellCommandLine(rel, i+1, lines[i])...)
+			switch kind {
+			case "sh":
+				hits = append(hits, shellRevVerifyHits(rel, body.String())...)
+			case "py":
+				hits = append(hits, pythonRevVerifyHits(rel, body.String())...)
+			}
+			if bodyEnd < len(lines) {
+				i = bodyEnd + 1
+			} else {
+				i = bodyEnd
+			}
 			continue
 		}
-		for _, seg := range scriptSegments(scriptTokens(text)) {
-			problem := scriptSegmentProblem(seg)
-			if problem == "" {
-				continue
+		start := i + 1
+		var b strings.Builder
+		for {
+			piece, more := trimLineContinue(lines[i])
+			if b.Len() > 0 {
+				b.WriteByte(' ')
 			}
-			hits = append(hits, fmt.Sprintf("%s:%d: %s", rel, line.n, problem))
+			b.WriteString(piece)
+			i++
+			if !more || i >= len(lines) {
+				break
+			}
 		}
+		hits = append(hits, shellCommandLine(rel, start, b.String())...)
 	}
 	return hits
+}
+
+func shellCommandLine(rel string, n int, text string) []string {
+	text = stripScriptComment(text)
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	var hits []string
+	for _, seg := range scriptSegments(scriptTokens(text)) {
+		problem := scriptSegmentProblem(seg)
+		if problem == "" {
+			continue
+		}
+		hits = append(hits, fmt.Sprintf("%s:%d: %s", rel, n, problem))
+	}
+	return hits
+}
+
+func heredocOpen(line string) (term string, stripTabs bool, kind string, ok bool) {
+	inSingle, inDouble := false, false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if c == '\\' && !inSingle && i+1 < len(line) {
+			i++
+			continue
+		}
+		if c == '\'' && !inDouble {
+			inSingle = !inSingle
+			continue
+		}
+		if c == '"' && !inSingle {
+			inDouble = !inDouble
+			continue
+		}
+		if inSingle || inDouble || c != '<' || i+1 >= len(line) || line[i+1] != '<' {
+			continue
+		}
+		if i > 0 && line[i-1] == '<' {
+			continue
+		}
+		rest := line[i+2:]
+		if strings.HasPrefix(rest, "<") {
+			// <<< is a here-string, not a heredoc.
+			i += 2
+			continue
+		}
+		stripTabs = strings.HasPrefix(rest, "-")
+		if stripTabs {
+			rest = rest[1:]
+		}
+		rest = strings.TrimSpace(rest)
+		term, ok = heredocWord(rest)
+		if !ok {
+			return "", false, "", false
+		}
+		kind = heredocKind(line[:i])
+		return term, stripTabs, kind, true
+	}
+	return "", false, "", false
+}
+
+func heredocWord(rest string) (string, bool) {
+	if rest == "" {
+		return "", false
+	}
+	switch rest[0] {
+	case '\'':
+		end := strings.IndexByte(rest[1:], '\'')
+		if end < 0 {
+			return "", false
+		}
+		return rest[1 : 1+end], true
+	case '"':
+		end := strings.IndexByte(rest[1:], '"')
+		if end < 0 {
+			return "", false
+		}
+		return rest[1 : 1+end], true
+	case '\\':
+		rest = rest[1:]
+	}
+	end := 0
+	for end < len(rest) && isHeredocNameByte(rest[end]) {
+		end++
+	}
+	if end == 0 {
+		return "", false
+	}
+	return rest[:end], true
+}
+
+func isHeredocNameByte(c byte) bool {
+	return c == '_' || c == '-' ||
+		(c >= 'a' && c <= 'z') ||
+		(c >= 'A' && c <= 'Z') ||
+		(c >= '0' && c <= '9')
+}
+
+func heredocKind(before string) string {
+	tokens := scriptTokens(stripScriptComment(before))
+	start, ok := commandStart(tokens)
+	if !ok {
+		return ""
+	}
+	word := argvWord(tokens[start])
+	if i := strings.LastIndex(word, "/"); i >= 0 {
+		word = word[i+1:]
+	}
+	switch word {
+	case "sh", "bash", "dash", "ksh", "zsh":
+		return "sh"
+	case "python", "python2", "python3":
+		return "py"
+	default:
+		return ""
+	}
+}
+
+func pythonRevVerifyHits(rel, src string) []string {
+	var hits []string
+	for _, stmt := range pythonStatements(src) {
+		problem := pythonStmtProblem(stmt.text)
+		if problem == "" {
+			continue
+		}
+		hits = append(hits, fmt.Sprintf("%s:%d: %s", rel, stmt.n, problem))
+	}
+	return hits
+}
+
+var pyGitCall = regexp.MustCompile(
+	`(?:subprocess\.(?:run|call|check_call|check_output|Popen)|` +
+		`os\.(?:system|popen|execvpe|execvp|execlp|execve|execv|execl|execle))\s*\(`,
+)
+
+func pythonStmtProblem(stmt string) string {
+	rest := stmt
+	for {
+		loc := pyGitCall.FindStringIndex(rest)
+		if loc == nil {
+			return ""
+		}
+		open := loc[1] - 1
+		problem := pythonCallProblem(rest, open)
+		if problem != "" {
+			return problem
+		}
+		rest = rest[loc[1]:]
+	}
+}
+
+func pythonCallProblem(stmt string, open int) string {
+	if open < 0 || open >= len(stmt) || stmt[open] != '(' {
+		return "unclassifiable rev-parse --verify invocation"
+	}
+	inner, ok := takeDelim(stmt, open, '(', ')')
+	if !ok {
+		if strings.Contains(stmt[open:], "rev-parse") && strings.Contains(stmt[open:], "--verify") {
+			return "unclassifiable rev-parse --verify invocation"
+		}
+		return ""
+	}
+	arg := strings.TrimSpace(inner)
+	if arg == "" {
+		return ""
+	}
+	if strings.HasPrefix(arg, "f") || strings.HasPrefix(arg, "F") {
+		if len(arg) > 1 && (arg[1] == '"' || arg[1] == '\'') {
+			arg = arg[1:]
+		}
+	}
+	switch arg[0] {
+	case '[':
+		body, bok := takeDelim(arg, 0, '[', ']')
+		if !bok {
+			return "unclassifiable rev-parse --verify invocation"
+		}
+		return scriptSegmentProblem(scriptTokens(body))
+	case '"', '\'':
+		body, bok := takeString(arg, 0)
+		if !bok {
+			return "unclassifiable rev-parse --verify invocation"
+		}
+		return scriptSegmentProblem(scriptTokens(body))
+	default:
+		if strings.Contains(inner, "rev-parse") && strings.Contains(inner, "--verify") {
+			return "unclassifiable rev-parse --verify invocation"
+		}
+		return ""
+	}
+}
+
+func pythonStatements(src string) []scriptLine {
+	var out []scriptLine
+	var b strings.Builder
+	start := 1
+	line := 1
+	inSingle, inDouble := false, false
+	inTripleS, inTripleD := false, false
+	depth := 0
+	flush := func() {
+		text := stripScriptComment(b.String())
+		if strings.TrimSpace(text) != "" {
+			out = append(out, scriptLine{n: start, text: text})
+		}
+		b.Reset()
+	}
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		if c == '\n' {
+			line++
+			if depth == 0 && !inSingle && !inDouble && !inTripleS && !inTripleD {
+				flush()
+				start = line
+				continue
+			}
+			b.WriteByte(' ')
+			continue
+		}
+		if inTripleS {
+			b.WriteByte(c)
+			if strings.HasPrefix(src[i:], "'''") {
+				b.WriteString("''")
+				i += 2
+				inTripleS = false
+			}
+			continue
+		}
+		if inTripleD {
+			b.WriteByte(c)
+			if strings.HasPrefix(src[i:], `"""`) {
+				b.WriteString(`""`)
+				i += 2
+				inTripleD = false
+			}
+			continue
+		}
+		if inSingle {
+			b.WriteByte(c)
+			if c == '\\' && i+1 < len(src) {
+				i++
+				b.WriteByte(src[i])
+				continue
+			}
+			if c == '\'' {
+				inSingle = false
+			}
+			continue
+		}
+		if inDouble {
+			b.WriteByte(c)
+			if c == '\\' && i+1 < len(src) {
+				i++
+				b.WriteByte(src[i])
+				continue
+			}
+			if c == '"' {
+				inDouble = false
+			}
+			continue
+		}
+		if c == '#' {
+			for i+1 < len(src) && src[i+1] != '\n' {
+				i++
+			}
+			continue
+		}
+		if strings.HasPrefix(src[i:], "'''") {
+			inTripleS = true
+			b.WriteString("'''")
+			i += 2
+			continue
+		}
+		if strings.HasPrefix(src[i:], `"""`) {
+			inTripleD = true
+			b.WriteString(`"""`)
+			i += 2
+			continue
+		}
+		switch c {
+		case '\'':
+			inSingle = true
+		case '"':
+			inDouble = true
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		}
+		b.WriteByte(c)
+	}
+	flush()
+	return out
+}
+
+func takeDelim(s string, open int, left, right byte) (string, bool) {
+	if open >= len(s) || s[open] != left {
+		return "", false
+	}
+	depth := 0
+	inSingle, inDouble := false, false
+	for i := open; i < len(s); i++ {
+		c := s[i]
+		if inSingle {
+			if c == '\\' && i+1 < len(s) {
+				i++
+				continue
+			}
+			if c == '\'' {
+				inSingle = false
+			}
+			continue
+		}
+		if inDouble {
+			if c == '\\' && i+1 < len(s) {
+				i++
+				continue
+			}
+			if c == '"' {
+				inDouble = false
+			}
+			continue
+		}
+		switch c {
+		case '\'':
+			inSingle = true
+		case '"':
+			inDouble = true
+		case left:
+			depth++
+		case right:
+			depth--
+			if depth == 0 {
+				return s[open+1 : i], true
+			}
+		}
+	}
+	return "", false
+}
+
+func takeString(s string, open int) (string, bool) {
+	if open >= len(s) {
+		return "", false
+	}
+	q := s[open]
+	if q != '"' && q != '\'' {
+		return "", false
+	}
+	var b strings.Builder
+	for i := open + 1; i < len(s); i++ {
+		c := s[i]
+		if c == '\\' && i+1 < len(s) {
+			i++
+			b.WriteByte(s[i])
+			continue
+		}
+		if c == q {
+			return b.String(), true
+		}
+		b.WriteByte(c)
+	}
+	return "", false
 }
 
 type scriptLine struct {
@@ -652,13 +1164,15 @@ func scriptTokens(line string) []string {
 
 func scriptOp(s string) (string, int) {
 	switch {
+	case strings.HasPrefix(s, "$("):
+		return "$(", 2
 	case strings.HasPrefix(s, "&&"), strings.HasPrefix(s, "||"), strings.HasPrefix(s, ">>"),
 		strings.HasPrefix(s, "2>"), strings.HasPrefix(s, "1>"), strings.HasPrefix(s, "&>"):
 		return s[:2], 2
 	case strings.HasPrefix(s, ";"), strings.HasPrefix(s, "|"), strings.HasPrefix(s, "&"),
 		strings.HasPrefix(s, "("), strings.HasPrefix(s, ")"), strings.HasPrefix(s, "["),
 		strings.HasPrefix(s, "]"), strings.HasPrefix(s, ","), strings.HasPrefix(s, ">"),
-		strings.HasPrefix(s, "<"):
+		strings.HasPrefix(s, "<"), strings.HasPrefix(s, "`"):
 		return s[:1], 1
 	default:
 		return "", 0
@@ -688,24 +1202,61 @@ func scriptSegments(tokens []string) [][]string {
 
 func scriptSep(tok string) bool {
 	switch tok {
-	case "&&", "||", ";", "|", "&":
+	case "&&", "||", ";", "|", "&", "$(", "`":
 		return true
 	default:
 		return false
 	}
 }
 
+func commandStart(tokens []string) (int, bool) {
+	for i := 0; i < len(tokens); {
+		tok := tokens[i]
+		if scriptPunct(tok) {
+			i++
+			continue
+		}
+		word := argvWord(tok)
+		switch word {
+		case "if", "then", "while", "until", "elif", "else", "do", "!", "{", "fi", "done",
+			"time", "sudo", "command", "exec", "nohup", "builtin":
+			i++
+			continue
+		case "env":
+			i++
+			for i < len(tokens) && isAssign(argvWord(tokens[i])) {
+				i++
+			}
+			continue
+		}
+		if isAssign(word) {
+			i++
+			continue
+		}
+		if word == "" {
+			i++
+			continue
+		}
+		return i, true
+	}
+	return 0, false
+}
+
+func isAssign(word string) bool {
+	if word == "" || strings.HasPrefix(word, "=") || strings.HasPrefix(word, "-") {
+		return false
+	}
+	return strings.Contains(word, "=")
+}
+
 func scriptSegmentProblem(tokens []string) string {
 	tokens = joinPlus(tokens)
-	gitAt := -1
-	for i, tok := range tokens {
-		word := argvWord(tok)
-		if word == "git" || strings.HasSuffix(word, "/git") {
-			gitAt = i
-			break
-		}
+	gitAt, ok := commandStart(tokens)
+	if !ok {
+		return ""
 	}
-	if gitAt < 0 {
+	word := argvWord(tokens[gitAt])
+	if word != "git" && !strings.HasSuffix(word, "/git") {
 		return ""
 	}
 	var argv []string

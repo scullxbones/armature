@@ -26,14 +26,14 @@ func allowlist() []allowEntry {
 		{
 			RelPath: "scripts/repoguard/repoguard_test.go",
 			Check:   allowGitHermeticInit,
-			Line:    451,
+			Line:    456,
 			Needle:  "init",
 			Reason:  "fixture assertions quote raw git init; production packages still fail",
 		},
 		{
 			RelPath: "scripts/repoguard/repoguard_test.go",
 			Check:   allowGitHermeticInit,
-			Line:    514,
+			Line:    519,
 			Needle:  "init",
 			Reason:  "OK-line assertion quotes raw git init; production packages still fail",
 		},

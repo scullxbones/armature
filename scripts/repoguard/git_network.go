@@ -118,7 +118,7 @@ type elem struct {
 type factEnv struct {
 	strs      map[string]string
 	slices    map[string][]elem
-	sliceExpr map[string][]ast.Expr
+	sliceSnap map[string][]rvArg
 	aliases   map[string]builderRef
 }
 
@@ -126,7 +126,7 @@ func newFactEnv(strs map[string]string, slices map[string][]elem) *factEnv {
 	e := &factEnv{
 		strs:      map[string]string{},
 		slices:    map[string][]elem{},
-		sliceExpr: map[string][]ast.Expr{},
+		sliceSnap: map[string][]rvArg{},
 		aliases:   map[string]builderRef{},
 	}
 	for k, v := range strs {
@@ -143,8 +143,8 @@ func (e *factEnv) clone() *factEnv {
 	for k, v := range e.aliases {
 		out.aliases[k] = v
 	}
-	for k, v := range e.sliceExpr {
-		out.sliceExpr[k] = append([]ast.Expr(nil), v...)
+	for k, v := range e.sliceSnap {
+		out.sliceSnap[k] = append([]rvArg(nil), v...)
 	}
 	return out
 }
@@ -574,10 +574,10 @@ func bindOne(name string, expr ast.Expr, env *factEnv, imports map[string]string
 	} else {
 		delete(env.slices, name)
 	}
-	if exprs, ok := literalSliceExprs(expr, env); ok {
-		env.sliceExpr[name] = exprs
+	if snap, ok := snapshotSlice(expr, env); ok {
+		env.sliceSnap[name] = snap
 	} else {
-		delete(env.sliceExpr, name)
+		delete(env.sliceSnap, name)
 	}
 	if _, ok := foldString(expr, env.strs); !ok {
 		delete(env.strs, name)
