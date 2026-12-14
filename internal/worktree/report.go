@@ -28,9 +28,42 @@ func appendSection(lines []string, heading string, ids []string) []string {
 	return lines
 }
 
-// GCAttempts keeps removals whose binding is present in the loaded issue set.
+// DecideGC chooses the gc report and which worktrees to remove.
+// remove is called once per selected worktree when dryRun is false. It reports
+// whether that removal deleted the worktree and whether it returned an error.
+// An error outranks a successful delete. A binding absent from present is omitted,
+// not recorded as a skip. dryRun does not call remove.
+// On a dry run, removed is the preview set and skipped and failed are nil.
+// Otherwise those three slices are non-nil so a JSON report encodes [].
+func DecideGC(
+	result ReconcileResult,
+	present map[string]bool,
+	dryRun bool,
+	remove func(Meta) (removed, failed bool),
+) (stdout, stderr, removed, skipped, failed, ambiguous []string, err error) {
+	ambiguous = result.GCAmbiguous
+	if dryRun {
+		stdout, stderr = gcReportLines(true, result.GCRemovalSet, nil, nil, ambiguous)
+		return stdout, stderr, result.GCRemovalSet, nil, nil, ambiguous, gcExit(nil, ambiguous)
+	}
+	attempts := gcAttempts(result.GCRemovals, present)
+	bindings := make([]string, len(attempts))
+	removeFailed := make([]bool, len(attempts))
+	removedFlags := make([]bool, len(attempts))
+	for i, meta := range attempts {
+		okRemoved, didFail := remove(meta)
+		bindings[i] = meta.Binding
+		removeFailed[i] = didFail
+		removedFlags[i] = okRemoved
+	}
+	removed, skipped, failed = partitionGC(bindings, removeFailed, removedFlags)
+	stdout, stderr = gcReportLines(false, removed, skipped, failed, ambiguous)
+	return stdout, stderr, removed, skipped, failed, ambiguous, gcExit(failed, ambiguous)
+}
+
+// gcAttempts keeps removals whose binding is present in the loaded issue set.
 // A missing binding is omitted. The shell does not record that omission as a skip.
-func GCAttempts(removals []Meta, present map[string]bool) []Meta {
+func gcAttempts(removals []Meta, present map[string]bool) []Meta {
 	attempts := make([]Meta, 0, len(removals))
 	for _, meta := range removals {
 		if present[meta.Binding] {
@@ -40,10 +73,10 @@ func GCAttempts(removals []Meta, present map[string]bool) []Meta {
 	return attempts
 }
 
-// PartitionGC classifies each removal the shell attempted.
+// partitionGC classifies each removal the shell attempted.
 // A removal error outranks a successful remove. Anything else was skipped.
 // The three slices are always non-nil so a JSON report encodes [].
-func PartitionGC(bindings []string, removeFailed, removed []bool) (removedIDs, skippedIDs, failedIDs []string) {
+func partitionGC(bindings []string, removeFailed, removed []bool) (removedIDs, skippedIDs, failedIDs []string) {
 	removedIDs = []string{}
 	skippedIDs = []string{}
 	failedIDs = []string{}
@@ -60,9 +93,9 @@ func PartitionGC(bindings []string, removeFailed, removed []bool) (removedIDs, s
 	return removedIDs, skippedIDs, failedIDs
 }
 
-// GCExit is the gc process status. Failures outrank ambiguous candidates.
+// gcExit is the gc process status. Failures outrank ambiguous candidates.
 // A clean pass returns nil.
-func GCExit(failed, ambiguous []string) error {
+func gcExit(failed, ambiguous []string) error {
 	if len(failed) > 0 {
 		return fmt.Errorf("failed to remove %d worktree(s)", len(failed))
 	}
@@ -72,10 +105,10 @@ func GCExit(failed, ambiguous []string) error {
 	return nil
 }
 
-// GCReportLines is the human gc report.
+// gcReportLines is the human gc report.
 // When dryRun is set, removed is the preview set and skipped and failed are ignored.
 // Stdout is the removal section. Stderr is skips, failures, then ambiguous candidates.
-func GCReportLines(dryRun bool, removed, skipped, failed, ambiguous []string) (stdout, stderr []string) {
+func gcReportLines(dryRun bool, removed, skipped, failed, ambiguous []string) (stdout, stderr []string) {
 	if dryRun {
 		return dryRunStdout(removed), ambiguousLines(ambiguous, "AMBIGUOUS GC CANDIDATES (nothing would be removed):")
 	}

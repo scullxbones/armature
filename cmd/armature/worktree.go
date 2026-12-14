@@ -64,42 +64,29 @@ func runWorktreeGC(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	format, _ := cmd.Root().PersistentFlags().GetString("format")
-	structured := isStructuredFormat(format)
-	if dryRun {
-		// finishWorktreeGC writes the report, then a nonzero dry-run exits on
-		// the report protocol (ADR 0020 §6): handleRootError must not append a
-		// Command Failure that would make --format=json stdout invalid JSON.
-		return finishWorktreeGC(cmd, structured, true, result.GCRemovalSet, nil, nil, result.GCAmbiguous)
-	}
-	removed, skipped, failed := removeGCAttempts(cmd, issues, worktree.GCAttempts(result.GCRemovals, issuePresence(issues)))
-	return finishWorktreeGC(cmd, structured, false, removed, skipped, failed, result.GCAmbiguous)
-}
-
-func finishWorktreeGC(cmd *cobra.Command, structured, dryRun bool, removed, skipped, failed, ambiguous []string) error {
-	if structured {
+	stdout, stderr, removed, skipped, failed, ambiguous, exitErr := worktree.DecideGC(
+		result, issuePresence(issues), dryRun, gcRemove(cmd, issues))
+	if isStructuredFormat(format) {
 		if err := writeWorktreeGCEnvelope(cmd, removed, skipped, failed, ambiguous, dryRun); err != nil {
 			return err
 		}
 	} else {
-		stdout, stderr := worktree.GCReportLines(dryRun, removed, skipped, failed, ambiguous)
 		printLines(cmd.OutOrStdout(), stdout)
 		printLines(cmd.ErrOrStderr(), stderr)
 	}
-	return skipCommandFailure(gcExitError(failed, ambiguous))
+	// The report is already written, so a nonzero gc exits on the report
+	// protocol (ADR 0020 §6): handleRootError must not append a Command
+	// Failure that would make --format=json stdout invalid JSON.
+	return skipCommandFailure(exitErr)
 }
 
-func removeGCAttempts(cmd *cobra.Command, issues map[string]*materialize.Issue, attempts []worktree.Meta) (removed, skipped, failed []string) {
+func gcRemove(cmd *cobra.Command, issues map[string]*materialize.Issue) func(worktree.Meta) (bool, bool) {
 	repoPath := currentCtx(cmd).RepoPath
-	bindings := make([]string, len(attempts))
-	removeFailed := make([]bool, len(attempts))
-	removedFlags := make([]bool, len(attempts))
-	for i, selected := range attempts {
-		outcome, err := removeWorktreeAtPathTracked(repoPath, *issues[selected.Binding], selected.Path, cmd.ErrOrStderr())
-		bindings[i] = selected.Binding
-		removeFailed[i] = err != nil
-		removedFlags[i] = outcome == worktreeRemoved
+	errWriter := cmd.ErrOrStderr()
+	return func(selected worktree.Meta) (bool, bool) {
+		outcome, err := removeWorktreeAtPathTracked(repoPath, *issues[selected.Binding], selected.Path, errWriter)
+		return outcome == worktreeRemoved, err != nil
 	}
-	return worktree.PartitionGC(bindings, removeFailed, removedFlags)
 }
 
 func loadWorktreeReconcile(cmd *cobra.Command, retry string) (worktree.ReconcileResult, map[string]*materialize.Issue, error) {
@@ -179,7 +166,17 @@ func worktreeFacts(issues map[string]*materialize.Issue, now time.Time) map[stri
 }
 
 func gcExitError(failed, ambiguous []string) error {
-	return worktree.GCExit(failed, ambiguous)
+	present := make(map[string]bool, len(failed))
+	removals := make([]worktree.Meta, len(failed))
+	for i, id := range failed {
+		present[id] = true
+		removals[i] = worktree.Meta{Binding: id}
+	}
+	_, _, _, _, _, _, err := worktree.DecideGC(worktree.ReconcileResult{
+		GCRemovals:  removals,
+		GCAmbiguous: ambiguous,
+	}, present, false, func(worktree.Meta) (bool, bool) { return false, true })
+	return err
 }
 
 func worktreeLifecycleError(operation, state, next string, cause error) error {
