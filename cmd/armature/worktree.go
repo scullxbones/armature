@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"path/filepath"
 	"time"
 
@@ -26,222 +27,105 @@ func newWorktreeCmd() *cobra.Command {
 }
 
 func newWorktreeListCmd() *cobra.Command {
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:   "list",
 		Short: "List managed worktrees with status (bound/orphan/ghost)",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := currentCtx(cmd)
-
-			worktrees, err := worktree.ListManaged(armIO(), ctx.RepoPath)
-			if err != nil {
-				return worktreeLifecycleError(
-					"read managed worktrees", "git inventory unavailable",
-					"verify --repo points at a git checkout, run `git worktree list --porcelain`, then retry `arm worktree list`", err)
-			}
-			registeredPaths, err := worktree.RegisteredPaths(armIO(), ctx.RepoPath)
-			if err != nil {
-				return worktreeLifecycleError(
-					"read registered worktree paths", "git inventory evidence is unavailable",
-					"run `git worktree list --porcelain` and retry `arm worktree list`", err)
-			}
-
-			issues, err := loadIssuesForReconcile(ctx)
-			if err != nil {
-				return worktreeLifecycleError(
-					"load claim state", "worktree inventory read succeeded but materialized claim state is unavailable",
-					"run `arm materialize` (or repair the ops worktree) and retry `arm worktree list`", err)
-			}
-
-			result := worktree.ReconcileWithLocalEvidence(worktrees, worktreeFacts(issues, time.Now()), managedWorktreeRoots(ctx.RepoPath), registeredPaths)
-
-			format, _ := cmd.Root().PersistentFlags().GetString("format")
-
-			if isStructuredFormat(format) {
-				if err := writeWorktreeListEnvelope(cmd, result); err != nil {
-					return err
-				}
-			} else {
-				if len(result.BoundWorktrees) > 0 {
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "BOUND WORKTREES:")
-					for _, id := range result.BoundWorktrees {
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", id)
-					}
-				}
-
-				if len(result.Orphans) > 0 {
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "ORPHANS (no live claim):")
-					for _, id := range result.Orphans {
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", id)
-					}
-				}
-
-				if len(result.Ghosts) > 0 {
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "GHOSTS (recorded but missing on disk):")
-					for _, id := range result.Ghosts {
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", id)
-					}
-				}
-
-				if len(result.GCRemovalSet) > 0 {
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "GC-READY (merged/cancelled with worktree):")
-					for _, id := range result.GCRemovalSet {
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", id)
-					}
-				}
-
-				if len(result.Unrecognized) > 0 {
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "UNRECOGNIZED (worktree maps to no known issue):")
-					for _, path := range result.Unrecognized {
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", path)
-					}
-				}
-				if len(result.GCAmbiguous) > 0 {
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "AMBIGUOUS GC CANDIDATES (nothing removed):")
-					for _, id := range result.GCAmbiguous {
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", id)
-					}
-				}
-
-				if len(result.BoundWorktrees) == 0 && len(result.Orphans) == 0 &&
-					len(result.Ghosts) == 0 && len(result.GCRemovalSet) == 0 &&
-					len(result.Unrecognized) == 0 && len(result.GCAmbiguous) == 0 {
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No worktrees found or all are in order.")
-				}
-			}
-
-			return nil
-		},
+		RunE:  runWorktreeList,
 	}
+}
 
-	return cmd
+func runWorktreeList(cmd *cobra.Command, _ []string) error {
+	result, _, err := loadWorktreeReconcile(cmd, "arm worktree list")
+	if err != nil {
+		return err
+	}
+	format, _ := cmd.Root().PersistentFlags().GetString("format")
+	if isStructuredFormat(format) {
+		return writeWorktreeListEnvelope(cmd, result)
+	}
+	printLines(cmd.OutOrStdout(), worktree.ListLines(result))
+	return nil
 }
 
 func newWorktreeGCCmd() *cobra.Command {
-	var dryRun bool
-
 	cmd := &cobra.Command{
 		Use:   "gc",
 		Short: "Remove worktrees for merged/cancelled issues",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := currentCtx(cmd)
-
-			worktrees, err := worktree.ListManaged(armIO(), ctx.RepoPath)
-			if err != nil {
-				return worktreeLifecycleError(
-					"read managed worktrees", "git inventory unavailable",
-					"verify --repo points at a git checkout, run `git worktree list --porcelain`, then retry `arm worktree gc`", err)
-			}
-			registeredPaths, err := worktree.RegisteredPaths(armIO(), ctx.RepoPath)
-			if err != nil {
-				return worktreeLifecycleError(
-					"read registered worktree paths", "git inventory evidence is unavailable",
-					"run `git worktree list --porcelain` and retry `arm worktree gc`", err)
-			}
-
-			issues, err := loadIssuesForReconcile(ctx)
-			if err != nil {
-				return worktreeLifecycleError(
-					"load claim state", "worktree inventory read succeeded but materialized claim state is unavailable",
-					"run `arm materialize` (or repair the ops worktree) and retry `arm worktree gc`", err)
-			}
-
-			result := worktree.ReconcileWithLocalEvidence(worktrees, worktreeFacts(issues, time.Now()), managedWorktreeRoots(ctx.RepoPath), registeredPaths)
-
-			format, _ := cmd.Root().PersistentFlags().GetString("format")
-
-			if dryRun {
-				if isStructuredFormat(format) {
-					if err := writeWorktreeGCEnvelope(cmd, result.GCRemovalSet, nil, nil, result.GCAmbiguous, true); err != nil {
-						return err
-					}
-				} else {
-					if len(result.GCRemovalSet) > 0 {
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "dry-run: would remove %d worktree(s):\n", len(result.GCRemovalSet))
-						for _, id := range result.GCRemovalSet {
-							_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", id)
-						}
-					} else {
-						_, _ = fmt.Fprintln(cmd.OutOrStdout(), "dry-run: no worktrees to remove")
-					}
-					if len(result.GCAmbiguous) > 0 {
-						_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "AMBIGUOUS GC CANDIDATES (nothing would be removed):")
-						for _, id := range result.GCAmbiguous {
-							_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  %s\n", id)
-						}
-					}
-				}
-				// gc already wrote its report (the JSON result, or the human
-				// sections), so a nonzero dry-run exits on the report protocol
-				// (ADR 0020 §6): handleRootError must not append a Command
-				// Failure that would make --format=json stdout invalid JSON.
-				return skipCommandFailure(gcExitError(nil, result.GCAmbiguous))
-			}
-
-			removed := []string{}
-			failed := []string{}
-			skipped := []string{}
-
-			for _, selected := range result.GCRemovals {
-				issue, ok := issues[selected.Binding]
-				if !ok {
-					continue
-				}
-
-				outcome, err := removeWorktreeAtPathTracked(ctx.RepoPath, *issue, selected.Path, cmd.ErrOrStderr())
-				switch {
-				case err != nil:
-					failed = append(failed, selected.Binding)
-				case outcome == worktreeRemoved:
-					removed = append(removed, selected.Binding)
-				default:
-					skipped = append(skipped, selected.Binding)
-				}
-			}
-
-			if isStructuredFormat(format) {
-				if err := writeWorktreeGCEnvelope(cmd, removed, skipped, failed, result.GCAmbiguous, false); err != nil {
-					return err
-				}
-				if exitErr := gcExitError(failed, result.GCAmbiguous); exitErr != nil {
-					return skipCommandFailure(exitErr)
-				}
-			} else {
-				if len(removed) > 0 {
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Removed %d worktree(s):\n", len(removed))
-					for _, id := range removed {
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", id)
-					}
-				}
-				if len(skipped) > 0 {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Skipped %d worktree(s) (not found or binding mismatch):\n", len(skipped))
-					for _, id := range skipped {
-						_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  %s\n", id)
-					}
-				}
-				if len(failed) > 0 {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Failed to remove %d worktree(s):\n", len(failed))
-					for _, id := range failed {
-						_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  %s\n", id)
-					}
-				}
-				if len(result.GCAmbiguous) > 0 {
-					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "AMBIGUOUS GC CANDIDATES (nothing removed):")
-					for _, id := range result.GCAmbiguous {
-						_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  %s\n", id)
-					}
-				}
-				if exitErr := gcExitError(failed, result.GCAmbiguous); exitErr != nil {
-					return skipCommandFailure(exitErr)
-				}
-			}
-
-			return nil
-		},
+		RunE:  runWorktreeGC,
 	}
-
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "preview what would be removed without actually removing")
-
+	cmd.Flags().Bool("dry-run", false, "preview what would be removed without actually removing")
 	return cmd
+}
+
+func runWorktreeGC(cmd *cobra.Command, _ []string) error {
+	dryRun, _ := cmd.Flags().GetBool("dry-run")
+	result, issues, err := loadWorktreeReconcile(cmd, "arm worktree gc")
+	if err != nil {
+		return err
+	}
+	format, _ := cmd.Root().PersistentFlags().GetString("format")
+	stdout, stderr, removed, skipped, failed, ambiguous, exitErr := worktree.DecideGC(
+		result, issuePresence(issues), dryRun, gcRemove(cmd, issues))
+	if isStructuredFormat(format) {
+		if err := writeWorktreeGCEnvelope(cmd, removed, skipped, failed, ambiguous, dryRun); err != nil {
+			return err
+		}
+	} else {
+		printLines(cmd.OutOrStdout(), stdout)
+		printLines(cmd.ErrOrStderr(), stderr)
+	}
+	// The report is already written, so a nonzero gc exits on the report
+	// protocol (ADR 0020 §6): handleRootError must not append a Command
+	// Failure that would make --format=json stdout invalid JSON.
+	return skipCommandFailure(exitErr)
+}
+
+func gcRemove(cmd *cobra.Command, issues map[string]*materialize.Issue) func(worktree.Meta) (bool, bool) {
+	repoPath := currentCtx(cmd).RepoPath
+	errWriter := cmd.ErrOrStderr()
+	return func(selected worktree.Meta) (bool, bool) {
+		outcome, err := removeWorktreeAtPathTracked(repoPath, *issues[selected.Binding], selected.Path, errWriter)
+		return outcome == worktreeRemoved, err != nil
+	}
+}
+
+func loadWorktreeReconcile(cmd *cobra.Command, retry string) (worktree.ReconcileResult, map[string]*materialize.Issue, error) {
+	ctx := currentCtx(cmd)
+	worktrees, err := worktree.ListManaged(armIO(), ctx.RepoPath)
+	if err != nil {
+		return worktree.ReconcileResult{}, nil, worktreeLifecycleError(
+			"read managed worktrees", "git inventory unavailable",
+			"verify --repo points at a git checkout, run `git worktree list --porcelain`, then retry `"+retry+"`", err)
+	}
+	registeredPaths, err := worktree.RegisteredPaths(armIO(), ctx.RepoPath)
+	if err != nil {
+		return worktree.ReconcileResult{}, nil, worktreeLifecycleError(
+			"read registered worktree paths", "git inventory evidence is unavailable",
+			"run `git worktree list --porcelain` and retry `"+retry+"`", err)
+	}
+	issues, err := loadIssuesForReconcile(ctx)
+	if err != nil {
+		return worktree.ReconcileResult{}, nil, worktreeLifecycleError(
+			"load claim state", "worktree inventory read succeeded but materialized claim state is unavailable",
+			"run `arm materialize` (or repair the ops worktree) and retry `"+retry+"`", err)
+	}
+	now := time.Now()
+	result := worktree.ReconcileWithLocalEvidence(worktrees, worktreeFacts(issues, now), managedWorktreeRoots(ctx.RepoPath), registeredPaths)
+	return result, issues, nil
+}
+
+func issuePresence(issues map[string]*materialize.Issue) map[string]bool {
+	present := make(map[string]bool, len(issues))
+	for id := range issues {
+		present[id] = true
+	}
+	return present
+}
+
+func printLines(w io.Writer, lines []string) {
+	for _, line := range lines {
+		_, _ = fmt.Fprintln(w, line)
+	}
 }
 
 func managedWorktreeRoots(repoPath string) []string {
@@ -282,13 +166,17 @@ func worktreeFacts(issues map[string]*materialize.Issue, now time.Time) map[stri
 }
 
 func gcExitError(failed, ambiguous []string) error {
-	if len(failed) > 0 {
-		return fmt.Errorf("failed to remove %d worktree(s)", len(failed))
+	present := make(map[string]bool, len(failed))
+	removals := make([]worktree.Meta, len(failed))
+	for i, id := range failed {
+		present[id] = true
+		removals[i] = worktree.Meta{Binding: id}
 	}
-	if len(ambiguous) > 0 {
-		return fmt.Errorf("%d ambiguous GC candidate(s) not removed; resolve manually", len(ambiguous))
-	}
-	return nil
+	_, _, _, _, _, _, err := worktree.DecideGC(worktree.ReconcileResult{
+		GCRemovals:  removals,
+		GCAmbiguous: ambiguous,
+	}, present, false, func(worktree.Meta) (bool, bool) { return false, true })
+	return err
 }
 
 func worktreeLifecycleError(operation, state, next string, cause error) error {
