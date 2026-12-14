@@ -47,16 +47,26 @@ type scopeResult struct {
 	Deliveries []scopeDelivery
 }
 
-// deriveScope loads plain facts and returns the grouping DeriveScope computed.
+// deriveScope asks DeriveScope for the grouping and copies it into the shell result.
 func deriveScope(in scopeInput) (scopeResult, error) {
-	plan, err := promotion.DeriveScope(scopeFacts(in), in.Ancestor)
+	kind, stacked, deliveries, err := promotion.DeriveScope(
+		in.Head, in.Boundary, in.BoundaryRef, in.IntegrationRef, scopeIssues(in), in.Ancestor,
+	)
 	if err != nil {
 		return scopeResult{}, err
 	}
-	return scopeResultFrom(plan), nil
+	res := scopeResult{Kind: kind, Stacked: stacked}
+	for _, delivery := range deliveries {
+		res.Deliveries = append(res.Deliveries, scopeDelivery{
+			Base:     delivery.Base,
+			IssueIDs: append([]string(nil), delivery.IssueIDs...),
+			Assessed: delivery.Assessed,
+		})
+	}
+	return res, nil
 }
 
-func scopeFacts(in scopeInput) promotion.ScopeFacts {
+func scopeIssues(in scopeInput) []promotion.IssueFacts {
 	issues := make([]promotion.IssueFacts, len(in.Issues))
 	for i, iss := range in.Issues {
 		issues[i] = promotion.IssueFacts{
@@ -68,25 +78,7 @@ func scopeFacts(in scopeInput) promotion.ScopeFacts {
 			AssessmentAttestations: iss.Assessments,
 		}
 	}
-	return promotion.ScopeFacts{
-		Head:           in.Head,
-		Boundary:       in.Boundary,
-		BoundaryRef:    in.BoundaryRef,
-		IntegrationRef: in.IntegrationRef,
-		Issues:         issues,
-	}
-}
-
-func scopeResultFrom(plan promotion.ScopePlan) scopeResult {
-	res := scopeResult{Kind: plan.Kind, Stacked: plan.Stacked}
-	for _, delivery := range plan.Deliveries {
-		res.Deliveries = append(res.Deliveries, scopeDelivery{
-			Base:     delivery.Base,
-			IssueIDs: append([]string(nil), delivery.IssueIDs...),
-			Assessed: delivery.Assessed,
-		})
-	}
-	return res
+	return issues
 }
 
 func formatScope(in scopeInput, res scopeResult) string {

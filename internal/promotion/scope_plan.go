@@ -14,16 +14,6 @@ const (
 	scopeIntegrationMain = "main"
 )
 
-// ScopeFacts is the promotion-ready scope decision. Ancestor checks are
-// applied by the function passed to DeriveScope; this value stays plain data.
-type ScopeFacts struct {
-	Head           string
-	Boundary       string
-	BoundaryRef    string
-	IntegrationRef string
-	Issues         []IssueFacts
-}
-
 // ScopeDelivery is one promotion-ready invocation: done leaves that share a
 // recorded delivery base. Assessed is true when any of those leaves has an
 // attestation keyed by (Base, Head) — the pull-request head, not an older tip.
@@ -33,34 +23,48 @@ type ScopeDelivery struct {
 	Assessed bool
 }
 
-// ScopePlan is the finished grouping of done leaves in Head..Boundary.
-type ScopePlan struct {
-	Kind       string
-	Stacked    bool
-	Deliveries []ScopeDelivery
+type scopeRequest struct {
+	head        string
+	boundary    string
+	boundaryRef string
+	integration string
+	issues      []IssueFacts
 }
 
-// DeriveScope groups done leaves whose tip is in Head and not on Boundary.
+// DeriveScope groups done leaves whose tip is in head and not on boundary.
 // ancestor reports whether the first SHA is an ancestor of the second, including
-// equality. The walk asks for each candidate once: a tip outside Head is not
-// placed on Boundary, and a missing delivery base is returned before the next leaf.
+// equality. The walk asks for each candidate once: a tip outside head is not
+// placed on boundary, and a missing delivery base is returned before the next leaf.
 // It does not read git, the clock, or the filesystem.
-func DeriveScope(f ScopeFacts, ancestor func(ancestor, descendant string) (bool, error)) (ScopePlan, error) {
-	if err := scopeRequired(f); err != nil {
-		return ScopePlan{}, err
+// The result is the kind ("scoped" or "no-scope"), whether the base ref is stacked,
+// and one ScopeDelivery per recorded base.
+func DeriveScope(
+	head, boundary, boundaryRef, integration string,
+	issues []IssueFacts,
+	ancestor func(ancestor, descendant string) (bool, error),
+) (string, bool, []ScopeDelivery, error) {
+	in := scopeRequest{
+		head:        head,
+		boundary:    boundary,
+		boundaryRef: boundaryRef,
+		integration: integration,
+		issues:      issues,
+	}
+	if err := scopeRequired(in); err != nil {
+		return "", false, nil, err
 	}
 	if ancestor == nil {
-		return ScopePlan{}, fmt.Errorf("promotion-ready: ancestor check is required")
+		return "", false, nil, fmt.Errorf("promotion-ready: ancestor check is required")
 	}
 	groups := map[string][]string{}
 	assessed := map[string]bool{}
 	seen := map[string]bool{}
-	for _, iss := range f.Issues {
+	for _, iss := range in.issues {
 		if !scopeCandidate(iss, seen) {
 			continue
 		}
-		if err := scopeLeaf(f, iss, ancestor, groups, assessed); err != nil {
-			return ScopePlan{}, err
+		if err := scopeLeaf(in, iss, ancestor, groups, assessed); err != nil {
+			return "", false, nil, err
 		}
 	}
 	deliveries := scopeDeliveries(groups, assessed)
@@ -68,14 +72,14 @@ func DeriveScope(f ScopeFacts, ancestor func(ancestor, descendant string) (bool,
 	if len(deliveries) > 0 {
 		kind = scopeKindScoped
 	}
-	return ScopePlan{Kind: kind, Stacked: scopeStacked(f), Deliveries: deliveries}, nil
+	return kind, scopeStacked(in), deliveries, nil
 }
 
-func scopeRequired(f ScopeFacts) error {
-	if strings.TrimSpace(f.Head) == "" {
+func scopeRequired(in scopeRequest) error {
+	if strings.TrimSpace(in.head) == "" {
 		return fmt.Errorf("promotion-ready: head SHA is required")
 	}
-	if strings.TrimSpace(f.Boundary) == "" {
+	if strings.TrimSpace(in.boundary) == "" {
 		return fmt.Errorf("promotion-ready: boundary SHA is required")
 	}
 	return nil
@@ -92,16 +96,22 @@ func scopeCandidate(iss IssueFacts, seen map[string]bool) bool {
 	return strings.TrimSpace(iss.Tip) != ""
 }
 
-func scopeLeaf(f ScopeFacts, iss IssueFacts, ancestor func(string, string) (bool, error), groups map[string][]string, assessed map[string]bool) error {
+func scopeLeaf(
+	in scopeRequest,
+	iss IssueFacts,
+	ancestor func(string, string) (bool, error),
+	groups map[string][]string,
+	assessed map[string]bool,
+) error {
 	tip := strings.TrimSpace(iss.Tip)
-	inHead, err := ancestor(tip, f.Head)
+	inHead, err := ancestor(tip, in.head)
 	if err != nil {
 		return placeErr(iss.ID, err)
 	}
 	if !inHead {
 		return nil
 	}
-	onBoundary, err := ancestor(tip, f.Boundary)
+	onBoundary, err := ancestor(tip, in.boundary)
 	if err != nil {
 		return placeErr(iss.ID, err)
 	}
@@ -112,11 +122,11 @@ func scopeLeaf(f ScopeFacts, iss IssueFacts, ancestor func(string, string) (bool
 	if base == "" {
 		return fmt.Errorf(
 			"promotion-ready: %s has tip %s in %s..%s but no recorded delivery base",
-			iss.ID, tip, f.Boundary, f.Head,
+			iss.ID, tip, in.boundary, in.head,
 		)
 	}
 	groups[base] = append(groups[base], iss.ID)
-	if hasScopeAssessment(iss.AssessmentAttestations, base, f.Head) {
+	if hasScopeAssessment(iss.AssessmentAttestations, base, in.head) {
 		assessed[base] = true
 	}
 	return nil
@@ -153,11 +163,11 @@ func scopeDeliveries(groups map[string][]string, assessed map[string]bool) []Sco
 	return out
 }
 
-func scopeStacked(f ScopeFacts) bool {
-	if f.BoundaryRef == "" {
+func scopeStacked(in scopeRequest) bool {
+	if in.boundaryRef == "" {
 		return false
 	}
-	return f.BoundaryRef != scopeIntegration(f.IntegrationRef)
+	return in.boundaryRef != scopeIntegration(in.integration)
 }
 
 func scopeIntegration(ref string) string {

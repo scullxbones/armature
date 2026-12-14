@@ -1739,7 +1739,7 @@
       ]
     },
     "internal/promotion": {
-      "count": 162,
+      "count": 152,
       "names": [
         "ActiveStops",
         "Alternative",
@@ -1887,16 +1887,6 @@
         "ScopeDelivery.Assessed",
         "ScopeDelivery.Base",
         "ScopeDelivery.IssueIDs",
-        "ScopeFacts",
-        "ScopeFacts.Boundary",
-        "ScopeFacts.BoundaryRef",
-        "ScopeFacts.Head",
-        "ScopeFacts.IntegrationRef",
-        "ScopeFacts.Issues",
-        "ScopePlan",
-        "ScopePlan.Deliveries",
-        "ScopePlan.Kind",
-        "ScopePlan.Stacked",
         "StepCommand",
         "StepRequiredInput",
         "StopCovering",
