@@ -3,8 +3,10 @@ package ops
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -14,158 +16,189 @@ const gateProfilePattern = `^[A-Za-z0-9_.-]+$`
 
 const gateOutputChunkSize = 1024
 
-// GateRunFacts is the state the arm gate run shell has already loaded.
-// Zero observation fields mean that load has not happened yet. The shell
-// records each observation, calls PlanGateRun, and performs the one effect
-// the plan names. The plan does not read the clock, git, or the filesystem.
-type GateRunFacts struct {
-	Profile   string
-	GatesFile string
-
-	HeadResolved bool
-	HeadSHA      string
-
-	LoadAttempted bool
-	LoadErr       error
-	Profiles      map[string][]string
-
-	DirtyChecked bool
-	BeforeDirty  bool
-
-	WorkerResolved bool
-	LogCreated     bool
-
-	Ran    bool
-	Start  int64
-	End    int64
-	RunErr error
-
-	DirtyRechecked bool
-	AfterDirty     bool
-
-	HeadRechecked bool
-	AfterHEAD     string
-
-	LogRead     bool
-	LogBytes    []byte
-	AbsLog      string
-	LogFilePath string
-
-	// Actions values are the raw environment strings. The plan trims them.
-	GitHubActions     string
-	ActionsRunID      string
-	ActionsRepository string
-
-	Recorded bool
+// RunGate runs one gate profile. The function arguments are the effects, and
+// RunGate calls them in order. now is the clock sample the shell supplies;
+// this package does not read the clock, git, the filesystem, or the process
+// table. stdout and stderr are the lines the shell prints. skip is set when
+// the configured command itself failed and the shell must not wrap a second
+// command-failure envelope.
+func RunGate(
+	profile, gatesFile, actions, runID, repo string,
+	now func() int64,
+	head func() (string, error),
+	show func(sha string) (blob []byte, absent bool, err error),
+	dirty func() (bool, error),
+	worker func() (id, logPath string, err error),
+	openLog func(profile string) (path string, w io.WriteCloser, err error),
+	run func(command []string) error,
+	readLog func(path string) (body []byte, abs string, err error),
+	record func(workerID, logPath string, ev GateEvidence) error,
+) (stdout, stderr string, err error, skip bool) {
+	if err = rejectProfile(profile); err != nil {
+		return "", "", err, false
+	}
+	loaded, err := loadGate(profile, gatesFile, head, show, dirty, worker)
+	if err != nil {
+		return "", "", err, false
+	}
+	return runLoaded(loaded, actions, runID, repo, now, openLog, run, readLog, record)
 }
 
-// GateRunPlan is the next effect for arm gate run. At most one effect flag
-// is set. When none are set, the shell prints Stdout and Stderr and returns
-// Err, using SkipFailure when the configured command itself failed.
-type GateRunPlan struct {
-	ResolveHead   bool
-	LoadBlob      bool
-	CheckDirty    bool
-	ResolveWorker bool
-	CreateLog     bool
-	Run           bool
-	Command       []string
-	RecheckDirty  bool
-	RecheckHead   bool
-	ReadLog       bool
-	Record        bool
-	Evidence      GateEvidence
-	Stdout        string
-	Stderr        string
-	Err           error
-	SkipFailure   bool
+type loadedGate struct {
+	profile  string
+	command  []string
+	head     string
+	before   bool
+	workerID string
+	logPath  string
+	dirty    func() (bool, error)
+	headFn   func() (string, error)
 }
 
-// PlanGateRun decides the next arm gate run effect from facts the shell has loaded.
-func PlanGateRun(f GateRunFacts) GateRunPlan {
-	if plan, stop := planGateReady(f); stop {
-		return plan
+func rejectProfile(profile string) error {
+	if profileValid(profile) {
+		return nil
 	}
-	if plan, stop := planGateObserve(f); stop {
-		return plan
-	}
-	return planGateFinish(f)
+	return invalidProfile(profile)
 }
 
-func planGateReady(f GateRunFacts) (GateRunPlan, bool) {
-	if !profileValid(f.Profile) {
-		return GateRunPlan{Err: invalidProfile(f.Profile)}, true
+func loadGate(
+	profile, gatesFile string,
+	head func() (string, error),
+	show func(string) ([]byte, bool, error),
+	dirty func() (bool, error),
+	worker func() (string, string, error),
+) (loadedGate, error) {
+	sha, err := head()
+	if err != nil {
+		return loadedGate{}, fmt.Errorf("resolve HEAD: %w", err)
 	}
-	if !f.HeadResolved {
-		return GateRunPlan{ResolveHead: true}, true
+	blob, absent, err := show(sha)
+	if err != nil {
+		return loadedGate{}, fmt.Errorf("load %s at HEAD: %w", gatesFile, err)
 	}
-	if !f.LoadAttempted {
-		return GateRunPlan{LoadBlob: true}, true
+	profiles, err := profilesFrom(blob, absent, gatesFile)
+	if err != nil {
+		return loadedGate{}, err
 	}
-	if plan, stop := planProfile(f); stop {
-		return plan, true
+	command, err := commandFor(profile, profiles)
+	if err != nil {
+		return loadedGate{}, err
 	}
-	if !f.DirtyChecked {
-		return GateRunPlan{CheckDirty: true}, true
+	before, err := dirty()
+	if err != nil {
+		return loadedGate{}, fmt.Errorf("check working tree: %w", err)
 	}
-	if !f.WorkerResolved {
-		return GateRunPlan{ResolveWorker: true}, true
+	id, logPath, err := worker()
+	if err != nil {
+		return loadedGate{}, err
 	}
-	if !f.LogCreated {
-		return GateRunPlan{CreateLog: true}, true
-	}
-	if !f.Ran {
-		return GateRunPlan{Run: true, Command: append([]string(nil), f.Profiles[f.Profile]...)}, true
-	}
-	return GateRunPlan{}, false
+	return loadedGate{
+		profile:  profile,
+		command:  command,
+		head:     sha,
+		before:   before,
+		workerID: id,
+		logPath:  logPath,
+		dirty:    dirty,
+		headFn:   head,
+	}, nil
 }
 
-func planProfile(f GateRunFacts) (GateRunPlan, bool) {
-	if f.LoadErr != nil {
-		return GateRunPlan{Err: fmt.Errorf("load %s at HEAD: %w", f.GatesFile, f.LoadErr)}, true
+func profilesFrom(blob []byte, absent bool, gatesFile string) (map[string][]string, error) {
+	if absent {
+		return map[string][]string{}, nil
 	}
-	command, ok := f.Profiles[f.Profile]
+	commands, err := parseGateCommands(blob, gatesFile)
+	if err != nil {
+		return nil, fmt.Errorf("load %s at HEAD: %w", gatesFile, err)
+	}
+	return commands, nil
+}
+
+func parseGateCommands(data []byte, gatesFile string) (map[string][]string, error) {
+	var gates map[string]struct {
+		Command []string `json:"command"`
+	}
+	if err := json.Unmarshal(data, &gates); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", gatesFile, err)
+	}
+	out := make(map[string][]string, len(gates))
+	for name, gate := range gates {
+		out[name] = append([]string(nil), gate.Command...)
+	}
+	return out, nil
+}
+
+func commandFor(profile string, profiles map[string][]string) ([]string, error) {
+	command, ok := profiles[profile]
 	if !ok {
-		if len(f.Profiles) == 0 {
-			return GateRunPlan{Err: noGates()}, true
+		if len(profiles) == 0 {
+			return nil, noGates()
 		}
-		return GateRunPlan{Err: fmt.Errorf("gate profile %q is not configured", f.Profile)}, true
+		return nil, fmt.Errorf("gate profile %q is not configured", profile)
 	}
 	if len(command) == 0 {
-		return GateRunPlan{Err: fmt.Errorf("gate profile %q has an empty command", f.Profile)}, true
+		return nil, fmt.Errorf("gate profile %q has an empty command", profile)
 	}
-	return GateRunPlan{}, false
+	return append([]string(nil), command...), nil
 }
 
-func planGateObserve(f GateRunFacts) (GateRunPlan, bool) {
-	if !f.DirtyRechecked {
-		return GateRunPlan{RecheckDirty: true}, true
+func runLoaded(
+	st loadedGate,
+	actions, runID, repo string,
+	now func() int64,
+	openLog func(string) (string, io.WriteCloser, error),
+	run func([]string) error,
+	readLog func(string) ([]byte, string, error),
+	record func(string, string, GateEvidence) error,
+) (stdout, stderr string, err error, skip bool) {
+	path, w, err := openLog(st.profile)
+	if err != nil {
+		return "", "", err, false
 	}
-	if !f.HeadRechecked {
-		return GateRunPlan{RecheckHead: true}, true
+	defer closeGateLog(w, &stderr)
+	start := now()
+	runErr := run(st.command)
+	end := now()
+	afterDirty, err := st.dirty()
+	if err != nil {
+		return "", "", fmt.Errorf("recheck working tree: %w", err), false
 	}
-	if !f.LogRead {
-		return GateRunPlan{ReadLog: true}, true
+	afterHEAD, err := st.headFn()
+	if err != nil {
+		return "", "", fmt.Errorf("recheck HEAD: %w", err), false
 	}
-	if !f.Recorded {
-		return GateRunPlan{Record: true, Evidence: gateEvidence(f)}, true
+	body, abs, err := readLog(path)
+	if err != nil {
+		return "", "", err, false
 	}
-	return GateRunPlan{}, false
+	ev := gateEvidence(st, actions, runID, repo, start, end, runErr, afterDirty, afterHEAD, body, abs)
+	if err = record(st.workerID, st.logPath, ev); err != nil {
+		return "", "", fmt.Errorf("record gate evidence: %w", err), false
+	}
+	return finishGate(st.profile, gateExitCode(runErr), path, gateUncommitted(st.before, afterDirty, st.head, afterHEAD), runErr)
 }
 
-func planGateFinish(f GateRunFacts) GateRunPlan {
-	exit := gateExitCode(f.RunErr)
-	plan := GateRunPlan{
-		Stdout: fmt.Sprintf("gate %s exit=%d log=%s\n", f.Profile, exit, f.LogFilePath),
+func closeGateLog(w io.WriteCloser, stderr *string) {
+	if w == nil {
+		return
 	}
-	if gateUncommitted(f) {
-		plan.Stderr = "warning: dirty tree — gate evidence recorded as uncommitted (not citable)\n"
+	if err := w.Close(); err != nil {
+		*stderr += fmt.Sprintf("warning: close gate log: %v\n", err)
 	}
-	if f.RunErr != nil {
-		plan.Err = fmt.Errorf("gate %s exited %d: %w", f.Profile, exit, f.RunErr)
-		plan.SkipFailure = true
+}
+
+func finishGate(profile string, exit int, path string, uncommitted bool, runErr error) (stdout, stderr string, err error, skip bool) {
+	stdout = fmt.Sprintf("gate %s exit=%d log=%s\n", profile, exit, path)
+	if uncommitted {
+		stderr = "warning: dirty tree — gate evidence recorded as uncommitted (not citable)\n"
 	}
-	return plan
+	if runErr != nil {
+		err = fmt.Errorf("gate %s exited %d: %w", profile, exit, runErr)
+		skip = true
+	}
+	return stdout, stderr, err, skip
 }
 
 func profileValid(profile string) bool {
@@ -180,12 +213,10 @@ func noGates() error {
 	return errors.New("no gates configured: add a gates map to gates.json (arm gate run is opt-in)")
 }
 
-func gateUncommitted(f GateRunFacts) bool {
-	return f.BeforeDirty || f.AfterDirty || f.AfterHEAD != f.HeadSHA
+func gateUncommitted(before, after bool, head, afterHEAD string) bool {
+	return before || after || head != afterHEAD
 }
 
-// gateExitCode reads an exit status from the error the shell observed.
-// exec.ExitError implements this method. Any other failure is exit 1.
 func gateExitCode(runErr error) int {
 	if runErr == nil {
 		return 0
@@ -197,25 +228,34 @@ func gateExitCode(runErr error) int {
 	return 1
 }
 
-func gateEvidence(f GateRunFacts) GateEvidence {
-	head, tail := gateOutputExcerpt(f.LogBytes)
-	sum := sha256.Sum256(f.LogBytes)
-	ci, runID, repo := actionsCI(f.GitHubActions, f.ActionsRunID, f.ActionsRepository)
+func gateEvidence(
+	st loadedGate,
+	actions, runID, repo string,
+	start, end int64,
+	runErr error,
+	afterDirty bool,
+	afterHEAD string,
+	body []byte,
+	abs string,
+) GateEvidence {
+	head, tail := gateOutputExcerpt(body)
+	sum := sha256.Sum256(body)
+	ci, gotID, gotRepo := actionsCI(actions, runID, repo)
 	return GateEvidence{
-		Profile:           f.Profile,
-		Command:           append([]string(nil), f.Profiles[f.Profile]...),
-		HeadSHA:           f.HeadSHA,
-		Start:             f.Start,
-		End:               f.End,
-		Exit:              gateExitCode(f.RunErr),
-		Uncommitted:       gateUncommitted(f),
+		Profile:           st.profile,
+		Command:           append([]string(nil), st.command...),
+		HeadSHA:           st.head,
+		Start:             start,
+		End:               end,
+		Exit:              gateExitCode(runErr),
+		Uncommitted:       gateUncommitted(st.before, afterDirty, st.head, afterHEAD),
 		CI:                ci,
-		ActionsRunID:      runID,
-		ActionsRepository: repo,
+		ActionsRunID:      gotID,
+		ActionsRepository: gotRepo,
 		OutputHash:        hex.EncodeToString(sum[:]),
 		OutputHead:        head,
 		OutputTail:        tail,
-		LogPath:           f.AbsLog,
+		LogPath:           abs,
 	}
 }
 

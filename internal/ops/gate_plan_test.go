@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"os/exec"
 	"strings"
 	"testing"
@@ -13,231 +14,407 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPlanGateRunRejectsProfileBeforeLoad_REQ_THINCMD(t *testing.T) {
+type gateScript struct {
+	calls    []string
+	heads    []string
+	headErr  error
+	blob     []byte
+	absent   bool
+	showErr  error
+	showSHA  string
+	dirties  []bool
+	dirtyErr error
+	workerID string
+	logPath  string
+	workErr  error
+	openErr  error
+	opened   string
+	runErr   error
+	ran      []string
+	body     []byte
+	abs      string
+	readErr  error
+	readPath string
+	recErr   error
+	recID    string
+	recLog   string
+	evidence GateEvidence
+	recorded bool
+	nows     []int64
+	closed   bool
+	closeErr error
+}
+
+func (s *gateScript) run(profile, actions, runID, repo string) (string, string, error, bool) {
+	if s.workerID == "" {
+		s.workerID = "worker"
+	}
+	if s.logPath == "" {
+		s.logPath = "worker.log"
+	}
+	if s.abs == "" {
+		s.abs = "/abs/gate.log"
+	}
+	return RunGate(
+		profile, "gates.json", actions, runID, repo,
+		s.now, s.head, s.show, s.dirty, s.worker, s.openLog, s.runCmd, s.readLog, s.record,
+	)
+}
+
+func (s *gateScript) now() int64 {
+	s.calls = append(s.calls, "now")
+	if len(s.nows) == 0 {
+		return 10
+	}
+	n := s.nows[0]
+	s.nows = s.nows[1:]
+	return n
+}
+
+func (s *gateScript) head() (string, error) {
+	s.calls = append(s.calls, "head")
+	if s.headErr != nil {
+		return "", s.headErr
+	}
+	if len(s.heads) == 0 {
+		return "abc", nil
+	}
+	sha := s.heads[0]
+	s.heads = s.heads[1:]
+	return sha, nil
+}
+
+func (s *gateScript) show(sha string) ([]byte, bool, error) {
+	s.calls = append(s.calls, "show")
+	s.showSHA = sha
+	if s.showErr != nil {
+		return nil, false, s.showErr
+	}
+	return s.blob, s.absent, nil
+}
+
+func (s *gateScript) dirty() (bool, error) {
+	s.calls = append(s.calls, "dirty")
+	if s.dirtyErr != nil {
+		err := s.dirtyErr
+		s.dirtyErr = nil
+		return false, err
+	}
+	if len(s.dirties) == 0 {
+		return false, nil
+	}
+	bit := s.dirties[0]
+	s.dirties = s.dirties[1:]
+	return bit, nil
+}
+
+func (s *gateScript) worker() (string, string, error) {
+	s.calls = append(s.calls, "worker")
+	if s.workErr != nil {
+		return "", "", s.workErr
+	}
+	return s.workerID, s.logPath, nil
+}
+
+func (s *gateScript) openLog(profile string) (string, io.WriteCloser, error) {
+	s.calls = append(s.calls, "open")
+	s.opened = profile
+	if s.openErr != nil {
+		return "", nil, s.openErr
+	}
+	return "rel.log", &gateCloser{script: s}, nil
+}
+
+func (s *gateScript) runCmd(command []string) error {
+	s.calls = append(s.calls, "run")
+	s.ran = append([]string(nil), command...)
+	return s.runErr
+}
+
+func (s *gateScript) readLog(path string) ([]byte, string, error) {
+	s.calls = append(s.calls, "read")
+	s.readPath = path
+	if s.readErr != nil {
+		return nil, "", s.readErr
+	}
+	return s.body, s.abs, nil
+}
+
+func (s *gateScript) record(id, logPath string, ev GateEvidence) error {
+	s.calls = append(s.calls, "record")
+	s.recID = id
+	s.recLog = logPath
+	s.evidence = ev
+	s.recorded = true
+	return s.recErr
+}
+
+type gateCloser struct {
+	script *gateScript
+}
+
+func (c *gateCloser) Write(p []byte) (int, error) { return len(p), nil }
+
+func (c *gateCloser) Close() error {
+	c.script.closed = true
+	return c.script.closeErr
+}
+
+func gatesJSON(body string) []byte { return []byte(body) }
+
+func TestRunGateRejectsProfileBeforeEffects_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	for _, profile := range []string{"", " ", "foo/bar", "../evil", "foo bar"} {
 		t.Run(profile, func(t *testing.T) {
 			t.Parallel()
-			facts := GateRunFacts{Profile: profile, GatesFile: "gates.json", HeadResolved: true, HeadSHA: "abc"}
-			plan := PlanGateRun(facts)
-			require.EqualError(t, plan.Err, "invalid gate profile "+quote(profile)+": must match "+gateProfilePattern)
-			require.False(t, plan.SkipFailure)
-			require.Zero(t, effectCount(plan))
-			require.Empty(t, plan.Stdout)
+			s := &gateScript{}
+			stdout, stderr, err, skip := s.run(profile, "", "", "")
+			require.EqualError(t, err, "invalid gate profile "+quote(profile)+": must match "+gateProfilePattern)
+			require.False(t, skip)
+			require.Empty(t, stdout)
+			require.Empty(t, stderr)
+			require.Empty(t, s.calls)
+			require.False(t, s.closed)
 		})
 	}
 	for _, profile := range []string{"full", "a.b", "a_b", "a-b", "A1"} {
-		t.Run(profile, func(t *testing.T) {
+		t.Run("valid "+profile, func(t *testing.T) {
 			t.Parallel()
-			plan := PlanGateRun(GateRunFacts{Profile: profile})
-			require.True(t, plan.ResolveHead)
-			require.NoError(t, plan.Err)
-			require.Equal(t, 1, effectCount(plan))
+			s := &gateScript{headErr: errors.New("no head")}
+			_, _, err, skip := s.run(profile, "", "", "")
+			require.EqualError(t, err, "resolve HEAD: no head")
+			require.False(t, skip)
+			require.Equal(t, []string{"head"}, s.calls)
 		})
 	}
 }
 
-func TestPlanGateRunStepsInOrder_REQ_THINCMD(t *testing.T) {
+func TestRunGateLoadMessages_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
-	facts := GateRunFacts{Profile: "full", GatesFile: "gates.json", Profiles: map[string][]string{"full": {"echo", "hi"}}}
-	plan := PlanGateRun(facts)
-	require.True(t, plan.ResolveHead)
-	require.Equal(t, 1, effectCount(plan))
+	showErr := errors.New("boom")
+	s := &gateScript{showErr: showErr, blob: gatesJSON(`{"full":{"command":["true"]}}`)}
+	_, _, err, skip := s.run("full", "", "", "")
+	require.EqualError(t, err, "load gates.json at HEAD: boom")
+	require.ErrorIs(t, err, showErr)
+	require.False(t, skip)
+	require.Equal(t, "abc", s.showSHA)
 
-	facts.HeadResolved = true
-	facts.HeadSHA = "abc"
-	plan = PlanGateRun(facts)
-	require.True(t, plan.LoadBlob)
-	require.Equal(t, 1, effectCount(plan))
+	s = &gateScript{absent: true}
+	_, _, err, _ = s.run("full", "", "", "")
+	require.EqualError(t, err, "no gates configured: add a gates map to gates.json (arm gate run is opt-in)")
 
-	facts.LoadAttempted = true
-	plan = PlanGateRun(facts)
-	require.True(t, plan.CheckDirty)
-	require.Equal(t, 1, effectCount(plan))
+	s = &gateScript{blob: gatesJSON(`{}`)}
+	_, _, err, _ = s.run("full", "", "", "")
+	require.EqualError(t, err, "no gates configured: add a gates map to gates.json (arm gate run is opt-in)")
 
-	facts.DirtyChecked = true
-	plan = PlanGateRun(facts)
-	require.True(t, plan.ResolveWorker)
-	require.Equal(t, 1, effectCount(plan))
+	s = &gateScript{blob: gatesJSON(`null`)}
+	_, _, err, _ = s.run("full", "", "", "")
+	require.EqualError(t, err, "no gates configured: add a gates map to gates.json (arm gate run is opt-in)")
 
-	facts.WorkerResolved = true
-	plan = PlanGateRun(facts)
-	require.True(t, plan.CreateLog)
-	require.Equal(t, 1, effectCount(plan))
+	s = &gateScript{blob: gatesJSON(`{`)}
+	_, _, err, _ = s.run("full", "", "", "")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "load gates.json at HEAD: parse gates.json:")
 
-	facts.LogCreated = true
-	plan = PlanGateRun(facts)
-	require.True(t, plan.Run)
-	require.Equal(t, 1, effectCount(plan))
-	require.Equal(t, []string{"echo", "hi"}, plan.Command)
-	plan.Command[0] = "mutated"
-	require.Equal(t, []string{"echo", "hi"}, facts.Profiles["full"])
+	s = &gateScript{blob: gatesJSON(`{"full":{"command":["true"]}}`)}
+	_, _, err, _ = s.run("fast", "", "", "")
+	require.EqualError(t, err, `gate profile "fast" is not configured`)
 
-	facts.Ran = true
-	plan = PlanGateRun(facts)
-	require.True(t, plan.RecheckDirty)
-	require.Equal(t, 1, effectCount(plan))
+	s = &gateScript{blob: gatesJSON(`{"full":{"command":[]}}`)}
+	_, _, err, _ = s.run("full", "", "", "")
+	require.EqualError(t, err, `gate profile "full" has an empty command`)
 
-	facts.DirtyRechecked = true
-	plan = PlanGateRun(facts)
-	require.True(t, plan.RecheckHead)
-	require.Equal(t, 1, effectCount(plan))
+	s = &gateScript{blob: gatesJSON(`{"full":{}}`)}
+	_, _, err, _ = s.run("full", "", "", "")
+	require.EqualError(t, err, `gate profile "full" has an empty command`)
 
-	facts.HeadRechecked = true
-	facts.AfterHEAD = "abc"
-	plan = PlanGateRun(facts)
-	require.True(t, plan.ReadLog)
-	require.Equal(t, 1, effectCount(plan))
+	dirtyErr := errors.New("dirty")
+	s = &gateScript{blob: gatesJSON(`{"full":{"command":["true"]}}`), dirtyErr: dirtyErr}
+	_, _, err, _ = s.run("full", "", "", "")
+	require.EqualError(t, err, "check working tree: dirty")
+	require.ErrorIs(t, err, dirtyErr)
 
-	facts.LogRead = true
-	facts.LogBytes = []byte("out")
-	facts.AbsLog = "/abs/gate.log"
-	facts.Start = 10
-	facts.End = 12
-	plan = PlanGateRun(facts)
-	require.True(t, plan.Record)
-	require.Equal(t, 1, effectCount(plan))
-	require.Empty(t, plan.Stdout)
-	require.Equal(t, []string{"echo", "hi"}, plan.Evidence.Command)
-	plan.Evidence.Command[0] = "mutated"
-	require.Equal(t, "echo", facts.Profiles["full"][0])
+	workErr := errors.New("no worker")
+	s = &gateScript{blob: gatesJSON(`{"full":{"command":["true"]}}`), workErr: workErr}
+	_, _, err, _ = s.run("full", "", "", "")
+	require.EqualError(t, err, "no worker")
+	require.False(t, s.closed)
 }
 
-func TestPlanGateRunProfileMessages_REQ_THINCMD(t *testing.T) {
+func TestRunGateRecordsThenPrints_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
-	base := GateRunFacts{Profile: "full", GatesFile: "gates.json", HeadResolved: true, HeadSHA: "abc", LoadAttempted: true}
+	s := &gateScript{
+		blob:    gatesJSON(`{"full":{"command":["echo","hi"]}}`),
+		body:    []byte("hello-gate\n"),
+		nows:    []int64{10, 12},
+		heads:   []string{"abc", "abc"},
+		dirties: []bool{false, false},
+	}
+	stdout, stderr, err, skip := s.run("full", "false", "12", "o/r")
+	require.NoError(t, err)
+	require.False(t, skip)
+	require.Equal(t, "gate full exit=0 log=rel.log\n", stdout)
+	require.Empty(t, stderr)
+	require.True(t, s.closed)
+	require.Equal(t, []string{"head", "show", "dirty", "worker", "open", "now", "run", "now", "dirty", "head", "read", "record"}, s.calls)
+	require.Equal(t, []string{"echo", "hi"}, s.evidence.Command)
+	require.Equal(t, []string{"echo", "hi"}, s.ran)
+	require.Equal(t, "rel.log", s.readPath)
+	require.Equal(t, "worker", s.recID)
+	require.Equal(t, "worker.log", s.recLog)
+	sum := sha256.Sum256(s.body)
+	require.Equal(t, hex.EncodeToString(sum[:]), s.evidence.OutputHash)
+	require.Equal(t, "hello-gate\n", s.evidence.OutputHead)
+	require.Empty(t, s.evidence.OutputTail)
+	require.Equal(t, "/abs/gate.log", s.evidence.LogPath)
+	require.Equal(t, "abc", s.evidence.HeadSHA)
+	require.Equal(t, int64(10), s.evidence.Start)
+	require.Equal(t, int64(12), s.evidence.End)
+	require.Equal(t, 0, s.evidence.Exit)
+	require.False(t, s.evidence.Uncommitted)
+	require.False(t, s.evidence.CI)
+	require.Empty(t, s.evidence.ActionsRunID)
 
-	loadErr := errors.New("boom")
-	broken := base
-	broken.LoadErr = loadErr
-	broken.Profiles = map[string][]string{"full": {"true"}}
-	plan := PlanGateRun(broken)
-	require.EqualError(t, plan.Err, "load gates.json at HEAD: boom")
-	require.ErrorIs(t, plan.Err, loadErr)
-	require.Zero(t, effectCount(plan))
-
-	absent := base
-	absent.Profiles = map[string][]string{}
-	plan = PlanGateRun(absent)
-	require.EqualError(t, plan.Err, "no gates configured: add a gates map to gates.json (arm gate run is opt-in)")
-
-	nilMap := base
-	plan = PlanGateRun(nilMap)
-	require.EqualError(t, plan.Err, "no gates configured: add a gates map to gates.json (arm gate run is opt-in)")
-
-	unknown := base
-	unknown.Profile = "fast"
-	unknown.Profiles = map[string][]string{"full": {"true"}}
-	plan = PlanGateRun(unknown)
-	require.EqualError(t, plan.Err, `gate profile "fast" is not configured`)
-
-	empty := base
-	empty.Profiles = map[string][]string{"full": {}}
-	plan = PlanGateRun(empty)
-	require.EqualError(t, plan.Err, `gate profile "full" has an empty command`)
-
-	nilCmd := base
-	nilCmd.Profiles = map[string][]string{"full": nil}
-	plan = PlanGateRun(nilCmd)
-	require.EqualError(t, plan.Err, `gate profile "full" has an empty command`)
+	s.closeErr = errors.New("disk")
+	stdout, stderr, err, skip = s.run("full", "", "", "")
+	require.NoError(t, err)
+	require.False(t, skip)
+	require.Equal(t, "gate full exit=0 log=rel.log\n", stdout)
+	require.Equal(t, "warning: close gate log: disk\n", stderr)
 }
 
-func TestPlanGateRunEvidenceAndFinish_REQ_THINCMD(t *testing.T) {
-	t.Parallel()
-	facts := observed("full")
-	facts.LogBytes = []byte("hello-gate\n")
-	plan := PlanGateRun(facts)
-	require.True(t, plan.Record)
-	sum := sha256.Sum256(facts.LogBytes)
-	ev := plan.Evidence
-	require.Equal(t, "full", ev.Profile)
-	require.Equal(t, []string{"echo", "hi"}, ev.Command)
-	require.Equal(t, "abc", ev.HeadSHA)
-	require.Equal(t, int64(10), ev.Start)
-	require.Equal(t, int64(12), ev.End)
-	require.Equal(t, 0, ev.Exit)
-	require.False(t, ev.Uncommitted)
-	require.False(t, ev.CI)
-	require.Empty(t, ev.ActionsRunID)
-	require.Empty(t, ev.ActionsRepository)
-	require.Equal(t, hex.EncodeToString(sum[:]), ev.OutputHash)
-	require.Equal(t, "hello-gate\n", ev.OutputHead)
-	require.Empty(t, ev.OutputTail)
-	require.Equal(t, "/abs/gate.log", ev.LogPath)
-
-	facts.Recorded = true
-	done := PlanGateRun(facts)
-	require.Equal(t, "gate full exit=0 log=rel.log\n", done.Stdout)
-	require.Empty(t, done.Stderr)
-	require.NoError(t, done.Err)
-	require.False(t, done.SkipFailure)
-	require.Zero(t, effectCount(done))
-}
-
-func TestPlanGateRunUncommitted_REQ_THINCMD(t *testing.T) {
+func TestRunGateUncommitted_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name    string
-		before  bool
-		after   bool
-		head    string
+		dirties []bool
+		heads   []string
 		want    bool
-		warning bool
 	}{
-		{name: "clean", head: "abc", want: false},
-		{name: "before", before: true, head: "abc", want: true, warning: true},
-		{name: "after", after: true, head: "abc", want: true, warning: true},
-		{name: "head moved", head: "def", want: true, warning: true},
+		{name: "clean", dirties: []bool{false, false}, heads: []string{"abc", "abc"}, want: false},
+		{name: "before", dirties: []bool{true, false}, heads: []string{"abc", "abc"}, want: true},
+		{name: "after", dirties: []bool{false, true}, heads: []string{"abc", "abc"}, want: true},
+		{name: "head moved", dirties: []bool{false, false}, heads: []string{"abc", "def"}, want: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			facts := observed("full")
-			facts.BeforeDirty = tc.before
-			facts.AfterDirty = tc.after
-			facts.AfterHEAD = tc.head
-			plan := PlanGateRun(facts)
-			require.Equal(t, tc.want, plan.Evidence.Uncommitted)
-			facts.Recorded = true
-			done := PlanGateRun(facts)
-			if tc.warning {
-				require.Equal(t, "warning: dirty tree — gate evidence recorded as uncommitted (not citable)\n", done.Stderr)
-			} else {
-				require.Empty(t, done.Stderr)
+			s := &gateScript{
+				blob:    gatesJSON(`{"full":{"command":["true"]}}`),
+				dirties: tc.dirties,
+				heads:   tc.heads,
 			}
-			require.Equal(t, "gate full exit=0 log=rel.log\n", done.Stdout)
+			stdout, stderr, err, skip := s.run("full", "", "", "")
+			require.NoError(t, err)
+			require.False(t, skip)
+			require.Equal(t, "gate full exit=0 log=rel.log\n", stdout)
+			require.Equal(t, tc.want, s.evidence.Uncommitted)
+			if tc.want {
+				require.Equal(t, "warning: dirty tree — gate evidence recorded as uncommitted (not citable)\n", stderr)
+			} else {
+				require.Empty(t, stderr)
+			}
 		})
 	}
 }
 
-func TestPlanGateRunExitCode_REQ_THINCMD(t *testing.T) {
+func TestRunGateExitAndLaterErrors_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	plain := errors.New("lookup failed")
-	facts := observed("full")
-	facts.RunErr = plain
-	facts.Recorded = true
-	plan := PlanGateRun(facts)
-	require.Equal(t, "gate full exit=1 log=rel.log\n", plan.Stdout)
-	require.EqualError(t, plan.Err, "gate full exited 1: lookup failed")
-	require.ErrorIs(t, plan.Err, plain)
-	require.True(t, plan.SkipFailure)
+	s := &gateScript{blob: gatesJSON(`{"full":{"command":["missing"]}}`), runErr: plain, nows: []int64{3, 4}}
+	stdout, stderr, err, skip := s.run("full", "", "", "")
+	require.True(t, s.recorded)
+	require.Equal(t, 1, s.evidence.Exit)
+	require.Equal(t, "gate full exit=1 log=rel.log\n", stdout)
+	require.EqualError(t, err, "gate full exited 1: lookup failed")
+	require.ErrorIs(t, err, plain)
+	require.True(t, skip)
+	require.Empty(t, stderr)
 
 	exitErr := exec.CommandContext(t.Context(), "sh", "-c", "exit 2").Run()
 	require.Error(t, exitErr)
-	facts.RunErr = exitErr
-	plan = PlanGateRun(facts)
-	require.Equal(t, "gate full exit=2 log=rel.log\n", plan.Stdout)
-	require.EqualError(t, plan.Err, "gate full exited 2: exit status 2")
-	require.ErrorIs(t, plan.Err, exitErr)
-	require.True(t, plan.SkipFailure)
+	s = &gateScript{blob: gatesJSON(`{"fast":{"command":["sh","-c","exit 2"]}}`), runErr: exitErr}
+	stdout, _, err, skip = s.run("fast", "", "", "")
+	require.Equal(t, 2, s.evidence.Exit)
+	require.Equal(t, "gate fast exit=2 log=rel.log\n", stdout)
+	require.EqualError(t, err, "gate fast exited 2: exit status 2")
+	require.ErrorIs(t, err, exitErr)
+	require.True(t, skip)
 
-	record := observed("fast")
-	record.RunErr = exitErr
-	ev := PlanGateRun(record).Evidence
-	require.Equal(t, 2, ev.Exit)
+	recheck := errors.New("recheck")
+	second := &secondDirty{gateScript: &gateScript{blob: gatesJSON(`{"full":{"command":["true"]}}`)}, err: recheck}
+	_, _, err, skip = RunGate(
+		"full", "gates.json", "", "", "",
+		second.now, second.head, second.show, second.dirty, second.worker,
+		second.openLog, second.runCmd, second.readLog, second.record,
+	)
+	require.EqualError(t, err, "recheck working tree: recheck")
+	require.ErrorIs(t, err, recheck)
+	require.False(t, skip)
+	require.False(t, second.recorded)
+	require.True(t, second.closed)
+
+	headErr := errors.New("moved")
+	s = &gateScript{blob: gatesJSON(`{"full":{"command":["true"]}}`), heads: []string{"abc"}}
+	late := &lateHead{gateScript: s, err: headErr}
+	_, _, err, _ = RunGate(
+		"full", "gates.json", "", "", "",
+		late.now, late.head, late.show, late.dirty, late.worker,
+		late.openLog, late.runCmd, late.readLog, late.record,
+	)
+	require.EqualError(t, err, "recheck HEAD: moved")
+	require.False(t, late.recorded)
+
+	readErr := errors.New("read")
+	s = &gateScript{blob: gatesJSON(`{"full":{"command":["true"]}}`), readErr: readErr}
+	_, _, err, _ = s.run("full", "", "", "")
+	require.EqualError(t, err, "read")
+	require.False(t, s.recorded)
+	require.True(t, s.closed)
+
+	openErr := errors.New("open")
+	s = &gateScript{blob: gatesJSON(`{"full":{"command":["true"]}}`), openErr: openErr}
+	_, _, err, _ = s.run("full", "", "", "")
+	require.EqualError(t, err, "open")
+	require.False(t, s.closed)
+
+	recErr := errors.New("append")
+	s = &gateScript{blob: gatesJSON(`{"full":{"command":["true"]}}`), recErr: recErr}
+	_, _, err, _ = s.run("full", "", "", "")
+	require.EqualError(t, err, "record gate evidence: append")
+	require.ErrorIs(t, err, recErr)
+	require.True(t, s.closed)
 }
 
-func TestPlanGateRunActionsCI_REQ_THINCMD(t *testing.T) {
+type secondDirty struct {
+	*gateScript
+	err  error
+	seen int
+}
+
+func (s *secondDirty) dirty() (bool, error) {
+	s.seen++
+	if s.seen == 2 {
+		return false, s.err
+	}
+	return false, nil
+}
+
+type lateHead struct {
+	*gateScript
+	err  error
+	seen int
+}
+
+func (s *lateHead) head() (string, error) {
+	s.seen++
+	if s.seen == 2 {
+		return "", s.err
+	}
+	return "abc", nil
+}
+
+func TestRunGateActionsCI_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name     string
@@ -262,14 +439,12 @@ func TestPlanGateRunActionsCI_REQ_THINCMD(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			facts := observed("full")
-			facts.GitHubActions = tc.actions
-			facts.ActionsRunID = tc.runID
-			facts.ActionsRepository = tc.repo
-			ev := PlanGateRun(facts).Evidence
-			require.Equal(t, tc.wantCI, ev.CI)
-			require.Equal(t, tc.wantID, ev.ActionsRunID)
-			require.Equal(t, tc.wantRepo, ev.ActionsRepository)
+			s := &gateScript{blob: gatesJSON(`{"full":{"command":["true"]}}`)}
+			_, _, err, _ := s.run("full", tc.actions, tc.runID, tc.repo)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantCI, s.evidence.CI)
+			require.Equal(t, tc.wantID, s.evidence.ActionsRunID)
+			require.Equal(t, tc.wantRepo, s.evidence.ActionsRepository)
 		})
 	}
 }
@@ -298,11 +473,11 @@ func TestGateOutputExcerptSplitsLongASCII_REQ_THINCMD(t *testing.T) {
 	require.Equal(t, strings.Repeat("x", gateOutputChunkSize), head)
 	require.Equal(t, strings.Repeat("x", gateOutputChunkSize), tail)
 
-	facts := observed("full")
-	facts.LogBytes = in
-	ev := PlanGateRun(facts).Evidence
-	require.Equal(t, head, ev.OutputHead)
-	require.Equal(t, tail, ev.OutputTail)
+	s := &gateScript{blob: gatesJSON(`{"full":{"command":["true"]}}`), body: in}
+	_, _, err, _ := s.run("full", "", "", "")
+	require.NoError(t, err)
+	require.Equal(t, head, s.evidence.OutputHead)
+	require.Equal(t, tail, s.evidence.OutputTail)
 }
 
 func TestGateOutputExcerptWalksUTF8Boundaries_REQ_THINCMD(t *testing.T) {
@@ -321,8 +496,6 @@ func TestGateOutputExcerptWalksUTF8Boundaries_REQ_THINCMD(t *testing.T) {
 
 func TestGateOutputExcerptContinuationWalk_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
-	// A continuation byte at index 0 forces the head walk to stop at 0.
-	// A tail region of continuation bytes forces the tail walk to the end.
 	in := bytes.Repeat([]byte{0x80}, gateOutputChunkSize*2+1)
 	head, tail := gateOutputExcerpt(in)
 	require.Empty(t, head)
@@ -330,65 +503,6 @@ func TestGateOutputExcerptContinuationWalk_REQ_THINCMD(t *testing.T) {
 	require.NotPanics(t, func() {
 		_, _ = gateOutputExcerpt(in)
 	})
-}
-
-func observed(profile string) GateRunFacts {
-	return GateRunFacts{
-		Profile:        profile,
-		GatesFile:      "gates.json",
-		HeadResolved:   true,
-		HeadSHA:        "abc",
-		LoadAttempted:  true,
-		Profiles:       map[string][]string{profile: {"echo", "hi"}},
-		DirtyChecked:   true,
-		WorkerResolved: true,
-		LogCreated:     true,
-		Ran:            true,
-		Start:          10,
-		End:            12,
-		DirtyRechecked: true,
-		HeadRechecked:  true,
-		AfterHEAD:      "abc",
-		LogRead:        true,
-		LogBytes:       []byte("out"),
-		AbsLog:         "/abs/gate.log",
-		LogFilePath:    "rel.log",
-	}
-}
-
-func effectCount(plan GateRunPlan) int {
-	n := 0
-	if plan.ResolveHead {
-		n++
-	}
-	if plan.LoadBlob {
-		n++
-	}
-	if plan.CheckDirty {
-		n++
-	}
-	if plan.ResolveWorker {
-		n++
-	}
-	if plan.CreateLog {
-		n++
-	}
-	if plan.Run {
-		n++
-	}
-	if plan.RecheckDirty {
-		n++
-	}
-	if plan.RecheckHead {
-		n++
-	}
-	if plan.ReadLog {
-		n++
-	}
-	if plan.Record {
-		n++
-	}
-	return n
 }
 
 func quote(s string) string {
