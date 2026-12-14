@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"go/ast"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -415,52 +414,28 @@ func allDigits(s string) bool {
 }
 
 func revVerifyScripts(root string) ([]string, error) {
-	rels, tracked, err := trackedRels(root)
+	rels, err := trackedRels(root)
 	if err != nil {
 		return nil, err
 	}
-	if tracked {
-		var hits []string
-		for _, rel := range rels {
-			hits = append(hits, scanScriptRel(root, rel)...)
-		}
-		return hits, nil
-	}
-	rules := loadIgnore(root)
 	var hits []string
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		name := d.Name()
-		rel, relErr := filepath.Rel(root, path)
-		if relErr != nil {
-			return relErr
-		}
-		rel = filepath.ToSlash(rel)
-		if path != root && (skipScriptDir(name) || ignoreMatch(rules, rel)) {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			return nil
-		}
+	for _, rel := range rels {
 		hits = append(hits, scanScriptRel(root, rel)...)
-		return nil
-	})
-	return hits, err
+	}
+	return hits, nil
 }
 
-func trackedRels(root string) ([]string, bool, error) {
+// trackedRels is the script input. A directory that is not a git work tree has
+// no tracked files, so ignored trees such as .worktrees/ are not scanned.
+// ls-files failure inside a work tree is an error, not an empty pass.
+func trackedRels(root string) ([]string, error) {
 	out, err := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--is-inside-work-tree").Output()
 	if err != nil || strings.TrimSpace(string(out)) != "true" {
-		return nil, false, nil
+		return nil, nil
 	}
 	ls, err := exec.CommandContext(context.Background(), "git", "-C", root, "ls-files", "-z").Output()
 	if err != nil {
-		return nil, true, fmt.Errorf("git ls-files: %w", err)
+		return nil, fmt.Errorf("git ls-files: %w", err)
 	}
 	var rels []string
 	for _, p := range bytes.Split(ls, []byte{0}) {
@@ -469,47 +444,7 @@ func trackedRels(root string) ([]string, bool, error) {
 		}
 		rels = append(rels, string(p))
 	}
-	return rels, true, nil
-}
-
-func loadIgnore(root string) []string {
-	data, err := os.ReadFile(filepath.Join(root, ".gitignore"))
-	if err != nil {
-		return nil
-	}
-	var rules []string
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") {
-			continue
-		}
-		line = strings.TrimSuffix(line, "/")
-		if line == "" || strings.ContainsAny(line, "*?[") {
-			continue
-		}
-		rules = append(rules, line)
-	}
-	return rules
-}
-
-func ignoreMatch(rules []string, rel string) bool {
-	rel = strings.Trim(filepath.ToSlash(rel), "/")
-	parts := strings.Split(rel, "/")
-	for _, rule := range rules {
-		rule = filepath.ToSlash(rule)
-		if strings.Contains(rule, "/") {
-			if rel == rule || strings.HasPrefix(rel, rule+"/") {
-				return true
-			}
-			continue
-		}
-		for _, part := range parts {
-			if part == rule {
-				return true
-			}
-		}
-	}
-	return false
+	return rels, nil
 }
 
 func scanScriptRel(root, rel string) []string {
@@ -525,15 +460,6 @@ func scanScriptRel(root, rel string) []string {
 		return []string{rel + ": unscannable script (non-utf8 or NUL)"}
 	}
 	return scriptRevVerifyHits(rel, string(src))
-}
-
-func skipScriptDir(name string) bool {
-	switch name {
-	case ".git", "testdata", "vendor", "node_modules":
-		return true
-	default:
-		return false
-	}
 }
 
 func scriptExt(name string) bool {
