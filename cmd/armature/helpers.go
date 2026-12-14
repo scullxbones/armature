@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -852,11 +853,15 @@ func extractFieldsFromIssue(issue *materialize.Issue, fieldList string) []string
 	if issue == nil {
 		return []string{}
 	}
-	return output.ExtractIssueFields(outputIssueFacts(issue), fieldList)
+	var buf bytes.Buffer
+	if err := output.RenderIssue(&buf, outputIssueFacts(issue), fieldList); err != nil {
+		return []string{}
+	}
+	return strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n")
 }
 
 func renderStringSlice(values []string) string {
-	return output.ExtractIssueFields(output.IssueFacts{BlockedBy: values}, "blocked_by")[0]
+	return extractFieldsFromIssue(&materialize.Issue{BlockedBy: values}, "blocked_by")[0]
 }
 
 func readAllOpsFromDir(opsDir string) ([]ops.Op, error) {

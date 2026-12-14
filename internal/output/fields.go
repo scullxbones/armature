@@ -2,14 +2,18 @@ package output
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"strings"
 )
 
-// ExtractIssueFields returns one scalar per comma-separated name, in request
-// order. An unknown name is empty. derived is "true" when the issue was
-// rollup-promoted and empty otherwise. blocked_by and blocks are a JSON
-// array, or "[]" when the list is absent.
-func ExtractIssueFields(issue IssueFacts, fieldList string) []string {
+func writeIssueFields(w io.Writer, issue IssueFacts, fieldList string) {
+	for _, value := range issueFields(issue, fieldList) {
+		_, _ = fmt.Fprintln(w, value)
+	}
+}
+
+func issueFields(issue IssueFacts, fieldList string) []string {
 	names := strings.Split(fieldList, ",")
 	values := make([]string, 0, len(names))
 	for _, name := range names {

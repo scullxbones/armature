@@ -144,7 +144,18 @@ func formatLatestAttestationLine(raw json.RawMessage) string {
 	return fmt.Sprintf("Review:    %s (bundle %s; %s)", ratingStr, bundleID, strings.Join(counts, ", "))
 }
 
-func RenderIssue(w io.Writer, issue IssueFacts) error {
+// RenderIssue writes the human summary of an issue.
+// Passing one fieldList value selects scalar extraction instead: one line per
+// comma-separated name, which is what arm show --field and transition --field print.
+func RenderIssue(w io.Writer, issue IssueFacts, fieldList ...string) error {
+	if len(fieldList) == 1 {
+		writeIssueFields(w, issue, fieldList[0])
+		return nil
+	}
+	return renderIssue(w, issue)
+}
+
+func renderIssue(w io.Writer, issue IssueFacts) error {
 	ew := &firstErrorWriter{w: w}
 
 	ew.printf("ID:        %s\n", issue.ID)
