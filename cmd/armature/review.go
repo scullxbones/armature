@@ -316,125 +316,137 @@ func runReviewCommits(cmd *cobra.Command, issueID, branch string) error {
 }
 
 func runReviewRecord(cmd *cobra.Command, issueID, assessmentFile, bundleFile string) error {
-	if issueID == "" {
-		return fmt.Errorf("--issue is required")
-	}
-	if assessmentFile == "" {
-		return fmt.Errorf("--assessment is required")
-	}
-
-	if looksLikeJSONArg(bundleFile) {
-		if _, err := os.Stat(filepath.Clean(bundleFile)); err != nil {
-			return fmt.Errorf("--bundle expects a file path, not JSON content")
+	session := newReviewRecordSession(cmd, issueID, assessmentFile, bundleFile)
+	for {
+		done, err := session.apply(review.PlanRecord(session.facts))
+		if done || err != nil {
+			return err
 		}
 	}
+}
 
-	assessmentData, err := readAssessmentFile(cmd, assessmentFile)
+type reviewRecordSession struct {
+	cmd   *cobra.Command
+	facts review.RecordFacts
+}
+
+func newReviewRecordSession(cmd *cobra.Command, issueID, assessmentFile, bundleFile string) reviewRecordSession {
+	format, _ := cmd.Root().PersistentFlags().GetString("format")
+	return reviewRecordSession{
+		cmd: cmd,
+		facts: review.RecordFacts{
+			IssueID:        issueID,
+			AssessmentPath: assessmentFile,
+			BundleArg:      bundleFile,
+			Structured:     isStructuredFormat(format),
+		},
+	}
+}
+
+func (s *reviewRecordSession) apply(plan review.RecordPlan) (bool, error) {
+	switch {
+	case plan.Err != nil:
+		return true, plan.Err
+	case plan.StatBundle:
+		s.statBundle()
+		return false, nil
+	case plan.ReadAssessment:
+		s.readAssessment()
+		return false, nil
+	case plan.ReadBundle:
+		s.readBundle()
+		return false, nil
+	case plan.LoadSnapshot:
+		return false, s.loadSnapshot()
+	case plan.Append:
+		return false, s.appendAttestation(plan)
+	default:
+		return true, s.finish(plan)
+	}
+}
+
+func (s *reviewRecordSession) statBundle() {
+	_, err := os.Stat(filepath.Clean(s.facts.BundleArg))
+	s.facts.BundleStatDone = true
+	s.facts.BundleMissing = err != nil
+}
+
+func (s *reviewRecordSession) readAssessment() {
+	data, err := readAssessmentFile(s.cmd, s.facts.AssessmentPath)
+	s.facts.AssessmentRead = true
+	s.facts.AssessmentBytes = data
+	s.facts.AssessmentErr = err
+}
+
+func (s *reviewRecordSession) readBundle() {
+	data, err := os.ReadFile(filepath.Clean(s.facts.BundleArg))
 	if err != nil {
-		return err
+		err = fmt.Errorf("read bundle file: %w", err)
 	}
+	s.facts.BundleRead = true
+	s.facts.BundleBytes = data
+	s.facts.BundleReadErr = err
+}
 
-	assessment, err := review.DecodeConformanceAssessment(assessmentData)
-	if err != nil {
-		return fmt.Errorf("parse assessment JSON: %w", err)
-	}
-
-	var bundlePtr *review.ReviewBundle
-	if bundleFile != "" {
-		bundleData, err := os.ReadFile(filepath.Clean(bundleFile))
-		if err != nil {
-			return fmt.Errorf("read bundle file: %w", err)
-		}
-		bundle, err := review.DecodeReviewBundle(bundleData)
-		if err != nil {
-			return fmt.Errorf("parse bundle JSON: %w", err)
-		}
-		bundlePtr = &bundle
-	}
-
-	ctx := currentCtx(cmd)
-
+func (s *reviewRecordSession) loadSnapshot() error {
+	ctx := currentCtx(s.cmd)
 	store := newSnapshotStore(ctx)
-	snap, err := store.Load(cmd.Context())
+	snap, err := store.Load(s.cmd.Context())
 	if err != nil {
 		return fmt.Errorf("load snapshot: %w", err)
 	}
-
-	issuePtr, ok := snap.Issues[issueID]
+	s.facts.SnapshotLoaded = true
+	issuePtr, ok := snap.Issues[s.facts.IssueID]
 	if !ok || issuePtr == nil {
-		return fmt.Errorf("issue %q not found", issueID)
+		return nil
 	}
 	issue := *issuePtr
-
-	issueData := &review.IssueData{
+	s.facts.IssueFound = true
+	s.facts.Issue = review.IssueData{
 		DefinitionOfDone: issue.DefinitionOfDone,
 		Scope:            issue.Scope,
 		Acceptance:       string(issue.Acceptance),
 	}
+	s.facts.Attestations = issue.AssessmentAttestations
+	return nil
+}
 
-	recordInput := review.RecordInput{
-		Assessment: &assessment,
-		Bundle:     bundlePtr,
-		Issue:      issueData,
-		IssueID:    issueID,
-	}
-
-	recordResult, err := review.RecordWithDuplicateCheck(recordInput, issue.AssessmentAttestations)
-	if err != nil {
-		return err
-	}
-
-	if recordResult.IsDuplicate {
-		format, _ := cmd.Root().PersistentFlags().GetString("format")
-		if isStructuredFormat(format) {
-			return writeReviewAssessmentEnvelope(cmd, reviewAssessmentRow{
-				Issue:    issueID,
-				Status:   "duplicate",
-				BundleID: recordResult.Attestation.BundleID,
-			})
-		}
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Assessment for bundle %s already recorded (idempotent)\n", recordResult.Attestation.BundleID)
-		return nil
-	}
-
-	attJSON, err := json.Marshal(recordResult.Attestation)
+func (s *reviewRecordSession) appendAttestation(plan review.RecordPlan) error {
+	attJSON, err := json.Marshal(plan.Attestation)
 	if err != nil {
 		return fmt.Errorf("marshal attestation: %w", err)
 	}
-
-	state := mustState(cmd)
-	workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
+	workerID, logPath, err := resolveWorkerAndLogCmd(s.cmd)
 	if err != nil {
 		return err
 	}
-
 	op := ops.Op{
 		Type:      ops.OpAssessmentAttested,
-		TargetID:  issueID,
+		TargetID:  s.facts.IssueID,
 		Timestamp: nowEpoch(),
 		WorkerID:  workerID,
 		Payload: ops.Payload{
 			Assessment: json.RawMessage(attJSON),
 		},
 	}
-
-	if err := appendLowStakesOp(state, logPath, op); err != nil {
+	if err := appendLowStakesOp(mustState(s.cmd), logPath, op); err != nil {
 		return err
 	}
-
-	format, _ := cmd.Root().PersistentFlags().GetString("format")
-	if isStructuredFormat(format) {
-		return writeReviewAssessmentEnvelope(cmd, reviewAssessmentRow{
-			Issue:    issueID,
-			Status:   "recorded",
-			BundleID: recordResult.Attestation.BundleID,
-			Rating:   recordResult.Attestation.Rating.String(),
-		})
-	}
-	rating := recordResult.Attestation.Rating.String()
-	bundleID := recordResult.Attestation.BundleID
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Assessment for bundle %s recorded with rating %s\n", bundleID, rating)
+	s.facts.Appended = true
 	return nil
+}
+
+func (s *reviewRecordSession) finish(plan review.RecordPlan) error {
+	if plan.Plain != "" {
+		_, _ = fmt.Fprint(s.cmd.OutOrStdout(), plan.Plain)
+		return nil
+	}
+	return writeReviewAssessmentEnvelope(s.cmd, reviewAssessmentRow{
+		Issue:    s.facts.IssueID,
+		Status:   plan.Status,
+		BundleID: plan.BundleID,
+		Rating:   plan.Rating,
+	})
 }
 
 const codeReview1 = "TRACEABILITY-1"
