@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/scullxbones/armature/internal/adapters"
+	"github.com/scullxbones/armature/internal/attestation"
 	"github.com/scullxbones/armature/internal/commitref"
 	armerrors "github.com/scullxbones/armature/internal/errors"
 	"github.com/scullxbones/armature/internal/harnesshook"
@@ -316,137 +317,121 @@ func runReviewCommits(cmd *cobra.Command, issueID, branch string) error {
 }
 
 func runReviewRecord(cmd *cobra.Command, issueID, assessmentFile, bundleFile string) error {
-	session := newReviewRecordSession(cmd, issueID, assessmentFile, bundleFile)
-	for {
-		done, err := session.apply(review.PlanRecord(session.facts))
-		if done || err != nil {
+	if err := reviewRecordArgs(issueID, assessmentFile, bundleFile); err != nil {
+		return err
+	}
+	assessment, bundle, err := reviewRecordDocs(cmd, assessmentFile, bundleFile)
+	if err != nil {
+		return err
+	}
+	issue, attestations, err := reviewRecordIssue(cmd, issueID)
+	if err != nil {
+		return err
+	}
+	format, _ := cmd.Root().PersistentFlags().GetString("format")
+	recorded, err := review.PlanRecord(review.RecordInput{
+		Assessment: &assessment,
+		Bundle:     bundle,
+		Issue:      issue,
+		IssueID:    issueID,
+	}, attestations, isStructuredFormat(format))
+	if err != nil {
+		return err
+	}
+	if recorded.Append != nil {
+		if err := appendReviewAttestation(cmd, issueID, recorded); err != nil {
 			return err
 		}
 	}
+	return writeReviewRecord(cmd, issueID, recorded)
 }
 
-type reviewRecordSession struct {
-	cmd   *cobra.Command
-	facts review.RecordFacts
-}
-
-func newReviewRecordSession(cmd *cobra.Command, issueID, assessmentFile, bundleFile string) reviewRecordSession {
-	format, _ := cmd.Root().PersistentFlags().GetString("format")
-	return reviewRecordSession{
-		cmd: cmd,
-		facts: review.RecordFacts{
-			IssueID:        issueID,
-			AssessmentPath: assessmentFile,
-			BundleArg:      bundleFile,
-			Structured:     isStructuredFormat(format),
-		},
+func reviewRecordArgs(issueID, assessmentFile, bundleFile string) error {
+	if issueID == "" {
+		return fmt.Errorf("--issue is required")
 	}
-}
-
-func (s *reviewRecordSession) apply(plan review.RecordPlan) (bool, error) {
-	switch {
-	case plan.Err != nil:
-		return true, plan.Err
-	case plan.StatBundle:
-		s.statBundle()
-		return false, nil
-	case plan.ReadAssessment:
-		s.readAssessment()
-		return false, nil
-	case plan.ReadBundle:
-		s.readBundle()
-		return false, nil
-	case plan.LoadSnapshot:
-		return false, s.loadSnapshot()
-	case plan.Append:
-		return false, s.appendAttestation(plan)
-	default:
-		return true, s.finish(plan)
+	if assessmentFile == "" {
+		return fmt.Errorf("--assessment is required")
 	}
-}
-
-func (s *reviewRecordSession) statBundle() {
-	_, err := os.Stat(filepath.Clean(s.facts.BundleArg))
-	s.facts.BundleStatDone = true
-	s.facts.BundleMissing = err != nil
-}
-
-func (s *reviewRecordSession) readAssessment() {
-	data, err := readAssessmentFile(s.cmd, s.facts.AssessmentPath)
-	s.facts.AssessmentRead = true
-	s.facts.AssessmentBytes = data
-	s.facts.AssessmentErr = err
-}
-
-func (s *reviewRecordSession) readBundle() {
-	data, err := os.ReadFile(filepath.Clean(s.facts.BundleArg))
-	if err != nil {
-		err = fmt.Errorf("read bundle file: %w", err)
+	if looksLikeJSONArg(bundleFile) {
+		if _, err := os.Stat(filepath.Clean(bundleFile)); err != nil {
+			return fmt.Errorf("--bundle expects a file path, not JSON content")
+		}
 	}
-	s.facts.BundleRead = true
-	s.facts.BundleBytes = data
-	s.facts.BundleReadErr = err
-}
-
-func (s *reviewRecordSession) loadSnapshot() error {
-	ctx := currentCtx(s.cmd)
-	store := newSnapshotStore(ctx)
-	snap, err := store.Load(s.cmd.Context())
-	if err != nil {
-		return fmt.Errorf("load snapshot: %w", err)
-	}
-	s.facts.SnapshotLoaded = true
-	issuePtr, ok := snap.Issues[s.facts.IssueID]
-	if !ok || issuePtr == nil {
-		return nil
-	}
-	issue := *issuePtr
-	s.facts.IssueFound = true
-	s.facts.Issue = review.IssueData{
-		DefinitionOfDone: issue.DefinitionOfDone,
-		Scope:            issue.Scope,
-		Acceptance:       string(issue.Acceptance),
-	}
-	s.facts.Attestations = issue.AssessmentAttestations
 	return nil
 }
 
-func (s *reviewRecordSession) appendAttestation(plan review.RecordPlan) error {
-	attJSON, err := json.Marshal(plan.Attestation)
+func reviewRecordDocs(cmd *cobra.Command, assessmentFile, bundleFile string) (review.ConformanceAssessment, *review.ReviewBundle, error) {
+	data, err := readAssessmentFile(cmd, assessmentFile)
+	if err != nil {
+		return review.ConformanceAssessment{}, nil, err
+	}
+	assessment, err := review.DecodeConformanceAssessment(data)
+	if err != nil {
+		return review.ConformanceAssessment{}, nil, fmt.Errorf("parse assessment JSON: %w", err)
+	}
+	if bundleFile == "" {
+		return assessment, nil, nil
+	}
+	bundleData, err := os.ReadFile(filepath.Clean(bundleFile))
+	if err != nil {
+		return review.ConformanceAssessment{}, nil, fmt.Errorf("read bundle file: %w", err)
+	}
+	bundle, err := review.DecodeReviewBundle(bundleData)
+	if err != nil {
+		return review.ConformanceAssessment{}, nil, fmt.Errorf("parse bundle JSON: %w", err)
+	}
+	return assessment, &bundle, nil
+}
+
+func reviewRecordIssue(cmd *cobra.Command, issueID string) (*review.IssueData, []attestation.AssessmentAttestation, error) {
+	snap, err := newSnapshotStore(currentCtx(cmd)).Load(cmd.Context())
+	if err != nil {
+		return nil, nil, fmt.Errorf("load snapshot: %w", err)
+	}
+	issuePtr, ok := snap.Issues[issueID]
+	if !ok || issuePtr == nil {
+		return nil, nil, nil
+	}
+	issue := *issuePtr
+	return &review.IssueData{
+		DefinitionOfDone: issue.DefinitionOfDone,
+		Scope:            issue.Scope,
+		Acceptance:       string(issue.Acceptance),
+	}, issue.AssessmentAttestations, nil
+}
+
+func appendReviewAttestation(cmd *cobra.Command, issueID string, recorded review.Recorded) error {
+	attJSON, err := json.Marshal(recorded.Append)
 	if err != nil {
 		return fmt.Errorf("marshal attestation: %w", err)
 	}
-	workerID, logPath, err := resolveWorkerAndLogCmd(s.cmd)
+	workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
 	if err != nil {
 		return err
 	}
 	op := ops.Op{
 		Type:      ops.OpAssessmentAttested,
-		TargetID:  s.facts.IssueID,
+		TargetID:  issueID,
 		Timestamp: nowEpoch(),
 		WorkerID:  workerID,
 		Payload: ops.Payload{
 			Assessment: json.RawMessage(attJSON),
 		},
 	}
-	if err := appendLowStakesOp(mustState(s.cmd), logPath, op); err != nil {
-		return err
-	}
-	s.facts.Appended = true
-	s.facts.Recorded = plan.Attestation
-	return nil
+	return appendLowStakesOp(mustState(cmd), logPath, op)
 }
 
-func (s *reviewRecordSession) finish(plan review.RecordPlan) error {
-	if plan.Plain != "" {
-		_, _ = fmt.Fprint(s.cmd.OutOrStdout(), plan.Plain)
+func writeReviewRecord(cmd *cobra.Command, issueID string, recorded review.Recorded) error {
+	if recorded.Line != "" {
+		_, _ = fmt.Fprint(cmd.OutOrStdout(), recorded.Line)
 		return nil
 	}
-	return writeReviewAssessmentEnvelope(s.cmd, reviewAssessmentRow{
-		Issue:    s.facts.IssueID,
-		Status:   plan.Status,
-		BundleID: plan.BundleID,
-		Rating:   plan.Rating,
+	return writeReviewAssessmentEnvelope(cmd, reviewAssessmentRow{
+		Issue:    issueID,
+		Status:   recorded.Status,
+		BundleID: recorded.BundleID,
+		Rating:   recorded.Rating,
 	})
 }
 
