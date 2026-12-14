@@ -859,14 +859,21 @@ for needle in dead:
         sys.exit(1)
 
 summary = "cmd coverage: %s%%. " + "internal coverage: %s%%.\\n"
-if summary not in ci:
-    print("FAIL: check-core must append the coverage line to the job summary")
+summary_script = (root / "scripts/coverage-job-summary.sh").read_text()
+if summary not in summary_script:
+    print("FAIL: coverage-job-summary.sh must write the coverage line")
     sys.exit(1)
-if "GITHUB_STEP_SUMMARY" not in ci:
-    print("FAIL: check-core must write $GITHUB_STEP_SUMMARY")
+if "GITHUB_STEP_SUMMARY" not in summary_script:
+    print("FAIL: coverage-job-summary.sh must write $GITHUB_STEP_SUMMARY")
     sys.exit(1)
-if "scripts/coverage-check.sh" not in ci:
-    print("FAIL: check-core must reuse scripts/coverage-check.sh")
+if "scripts/coverage-job-summary.sh" not in ci:
+    print("FAIL: check-core must run coverage-job-summary.sh")
+    sys.exit(1)
+if "!cancelled()" not in ci:
+    print("FAIL: coverage summary step must run after a failed floor")
+    sys.exit(1)
+if "coverage-check.sh" not in summary_script:
+    print("FAIL: coverage-job-summary.sh must reuse coverage-check.sh")
     sys.exit(1)
 
 for rel in (

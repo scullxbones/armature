@@ -170,21 +170,11 @@ jobs:
         run: make check-job JOB=check-core
         env:
           CHECK_INSTALL_TOOLS: "1"
-      # coverage-check.sh (via make coverage-check) already failed the job
-      # below cmd 83% or internal 86%. Re-run it on this checkout's profile
-      # and copy both percentages into the job summary. The PR body is not read.
+      # Runs after a failed floor too (!cancelled). The script writes both
+      # percentages, then exits non-zero when coverage-check.sh does.
       - name: Record coverage in the job summary
-        run: |
-          set -euo pipefail
-          test -f coverage.out
-          scripts/coverage-check.sh . coverage.out | tee /tmp/coverage-check.txt
-          cmd=$(sed -n 's/^cmd coverage: \([0-9][0-9]*\.[0-9][0-9]\)%$/\1/p' /tmp/coverage-check.txt)
-          int=$(sed -n 's/^internal coverage: \([0-9][0-9]*\.[0-9][0-9]\)%$/\1/p' /tmp/coverage-check.txt)
-          if [ -z "$cmd" ] || [ -z "$int" ]; then
-            echo "FAIL: coverage-check.sh did not print cmd and internal percentages" >&2
-            exit 1
-          fi
-          printf 'cmd coverage: %s%%. internal coverage: %s%%.\n' "$cmd" "$int" >> "$GITHUB_STEP_SUMMARY"
+        if: ${{ !cancelled() }}
+        run: bash scripts/coverage-job-summary.sh . coverage.out
 
   check-static:
     timeout-minutes: 25
