@@ -551,7 +551,7 @@ func shellRevVerifyHits(rel, src string) []string {
 	var hits []string
 	lines := strings.Split(src, "\n")
 	for i := 0; i < len(lines); {
-		if term, stripTabs, kind, ok := heredocOpen(lines[i]); ok {
+		if term, stripTabs, kind, quoted, ok := heredocOpen(lines[i]); ok {
 			bodyStart := i + 1
 			bodyEnd := bodyStart
 			var body strings.Builder
@@ -568,6 +568,9 @@ func shellRevVerifyHits(rel, src string) []string {
 				bodyEnd++
 			}
 			hits = append(hits, shellCommandLine(rel, i+1, lines[i])...)
+			if !quoted {
+				hits = append(hits, shellExpansionHits(rel, i+2, body.String())...)
+			}
 			switch kind {
 			case "sh":
 				hits = append(hits, shellRevVerifyHits(rel, body.String())...)
@@ -615,7 +618,7 @@ func shellCommandLine(rel string, n int, text string) []string {
 	return hits
 }
 
-func heredocOpen(line string) (term string, stripTabs bool, kind string, ok bool) {
+func heredocOpen(line string) (term string, stripTabs bool, kind string, quoted bool, ok bool) {
 	inSingle, inDouble := false, false
 	for i := 0; i < len(line); i++ {
 		c := line[i]
@@ -648,44 +651,101 @@ func heredocOpen(line string) (term string, stripTabs bool, kind string, ok bool
 			rest = rest[1:]
 		}
 		rest = strings.TrimSpace(rest)
-		term, ok = heredocWord(rest)
+		term, quoted, ok = heredocWord(rest)
 		if !ok {
-			return "", false, "", false
+			return "", false, "", false, false
 		}
 		kind = heredocKind(line[:i])
-		return term, stripTabs, kind, true
+		return term, stripTabs, kind, quoted, true
 	}
-	return "", false, "", false
+	return "", false, "", false, false
 }
 
-func heredocWord(rest string) (string, bool) {
+func heredocWord(rest string) (string, bool, bool) {
 	if rest == "" {
-		return "", false
+		return "", false, false
 	}
 	switch rest[0] {
 	case '\'':
 		end := strings.IndexByte(rest[1:], '\'')
 		if end < 0 {
-			return "", false
+			return "", false, false
 		}
-		return rest[1 : 1+end], true
+		return rest[1 : 1+end], true, true
 	case '"':
 		end := strings.IndexByte(rest[1:], '"')
 		if end < 0 {
-			return "", false
+			return "", false, false
 		}
-		return rest[1 : 1+end], true
+		return rest[1 : 1+end], true, true
 	case '\\':
 		rest = rest[1:]
+		term, _, ok := heredocWord(rest)
+		return term, true, ok
 	}
 	end := 0
 	for end < len(rest) && isHeredocNameByte(rest[end]) {
 		end++
 	}
 	if end == 0 {
-		return "", false
+		return "", false, false
 	}
-	return rest[:end], true
+	return rest[:end], false, true
+}
+
+// shellExpansionHits classifies command substitutions in an unquoted heredoc.
+// The parent shell runs $(...) and backticks before the body is data.
+func shellExpansionHits(rel string, startLine int, body string) []string {
+	var hits []string
+	for i, line := range strings.Split(body, "\n") {
+		for _, sub := range commandSubs(line) {
+			hits = append(hits, shellCommandLine(rel, startLine+i, sub)...)
+		}
+	}
+	return hits
+}
+
+func commandSubs(line string) []string {
+	var out []string
+	for i := 0; i < len(line); i++ {
+		if line[i] == '`' {
+			end := strings.IndexByte(line[i+1:], '`')
+			if end < 0 {
+				out = append(out, line[i+1:])
+				break
+			}
+			out = append(out, line[i+1:i+1+end])
+			i += end + 1
+			continue
+		}
+		if line[i] != '$' || i+1 >= len(line) || line[i+1] != '(' {
+			continue
+		}
+		inner, n, ok := takeDollarParen(line, i)
+		if !ok {
+			out = append(out, line[i+2:])
+			break
+		}
+		out = append(out, inner)
+		i += n - 1
+	}
+	return out
+}
+
+func takeDollarParen(line string, start int) (string, int, bool) {
+	depth := 0
+	for i := start + 1; i < len(line); i++ {
+		switch line[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return line[start+2 : i], i - start + 1, true
+			}
+		}
+	}
+	return "", 0, false
 }
 
 func isHeredocNameByte(c byte) bool {
@@ -733,19 +793,63 @@ var pyGitCall = regexp.MustCompile(
 )
 
 func pythonStmtProblem(stmt string) string {
-	rest := stmt
-	for {
-		loc := pyGitCall.FindStringIndex(rest)
+	masked := maskPythonStrings(stmt)
+	offset := 0
+	for offset < len(masked) {
+		loc := pyGitCall.FindStringIndex(masked[offset:])
 		if loc == nil {
 			return ""
 		}
-		open := loc[1] - 1
-		problem := pythonCallProblem(rest, open)
+		open := offset + loc[1] - 1
+		problem := pythonCallProblem(stmt, open)
 		if problem != "" {
 			return problem
 		}
-		rest = rest[loc[1]:]
+		offset += loc[1]
 	}
+	return ""
+}
+
+func maskPythonStrings(s string) string {
+	b := []byte(s)
+	for i := 0; i < len(b); {
+		if bytes.HasPrefix(b[i:], []byte("'''")) || bytes.HasPrefix(b[i:], []byte(`"""`)) {
+			q := append([]byte(nil), b[i:i+3]...)
+			j := i + 3
+			for j+2 < len(b) && !bytes.Equal(b[j:j+3], q) {
+				b[j] = ' '
+				j++
+			}
+			if j+2 < len(b) {
+				i = j + 3
+			} else {
+				i = len(b)
+			}
+			continue
+		}
+		if b[i] != '\'' && b[i] != '"' {
+			i++
+			continue
+		}
+		q := b[i]
+		j := i + 1
+		for j < len(b) && b[j] != q {
+			if b[j] == '\\' && j+1 < len(b) {
+				b[j] = ' '
+				j++
+			}
+			if j < len(b) {
+				b[j] = ' '
+			}
+			j++
+		}
+		if j < len(b) {
+			i = j + 1
+		} else {
+			i = len(b)
+		}
+	}
+	return string(b)
 }
 
 func pythonCallProblem(stmt string, open int) string {
@@ -759,34 +863,150 @@ func pythonCallProblem(stmt string, open int) string {
 		}
 		return ""
 	}
-	arg := strings.TrimSpace(inner)
+	switch pyCallBase(stmt, open) {
+	case "execv", "execve", "execvp", "execvpe":
+		args := splitCallArgs(inner)
+		if len(args) < 2 {
+			return pyUnclassified(inner)
+		}
+		return classifyPyArg(strings.TrimSpace(args[1]))
+	case "execl", "execlp", "execle", "execlpe":
+		args := splitCallArgs(inner)
+		if len(args) < 2 {
+			return pyUnclassified(inner)
+		}
+		words := args[1:]
+		base := pyCallBase(stmt, open)
+		if (base == "execle" || base == "execlpe") && len(words) > 0 {
+			words = words[:len(words)-1]
+		}
+		return scriptSegmentProblem(scriptTokens(strings.Join(words, " ")))
+	default:
+		arg := strings.TrimSpace(inner)
+		if comma := topLevelComma(arg); comma >= 0 {
+			arg = strings.TrimSpace(arg[:comma])
+		}
+		return classifyPyArg(arg)
+	}
+}
+
+func isPyNameByte(c byte) bool {
+	return c == '.' || c == '_' ||
+		(c >= 'a' && c <= 'z') ||
+		(c >= 'A' && c <= 'Z') ||
+		(c >= '0' && c <= '9')
+}
+
+func pyCallBase(stmt string, open int) string {
+	i := open - 1
+	for i >= 0 && (stmt[i] == ' ' || stmt[i] == '\t') {
+		i--
+	}
+	end := i + 1
+	for i >= 0 && isPyNameByte(stmt[i]) {
+		i--
+	}
+	name := stmt[i+1 : end]
+	if dot := strings.LastIndex(name, "."); dot >= 0 {
+		name = name[dot+1:]
+	}
+	return name
+}
+
+func pyUnclassified(inner string) string {
+	if strings.Contains(inner, "rev-parse") && strings.Contains(inner, "--verify") {
+		return "unclassifiable rev-parse --verify invocation"
+	}
+	return ""
+}
+
+func classifyPyArg(arg string) string {
+	arg = strings.TrimSpace(arg)
 	if arg == "" {
 		return ""
 	}
-	if strings.HasPrefix(arg, "f") || strings.HasPrefix(arg, "F") {
-		if len(arg) > 1 && (arg[1] == '"' || arg[1] == '\'') {
-			arg = arg[1:]
-		}
+	if (strings.HasPrefix(arg, "f") || strings.HasPrefix(arg, "F")) && len(arg) > 1 && (arg[1] == '"' || arg[1] == '\'') {
+		arg = arg[1:]
 	}
 	switch arg[0] {
 	case '[':
-		body, bok := takeDelim(arg, 0, '[', ']')
-		if !bok {
+		body, ok := takeDelim(arg, 0, '[', ']')
+		if !ok {
 			return "unclassifiable rev-parse --verify invocation"
 		}
 		return scriptSegmentProblem(scriptTokens(body))
 	case '"', '\'':
-		body, bok := takeString(arg, 0)
-		if !bok {
+		body, ok := takeString(arg, 0)
+		if !ok {
 			return "unclassifiable rev-parse --verify invocation"
 		}
 		return scriptSegmentProblem(scriptTokens(body))
 	default:
-		if strings.Contains(inner, "rev-parse") && strings.Contains(inner, "--verify") {
-			return "unclassifiable rev-parse --verify invocation"
-		}
-		return ""
+		return pyUnclassified(arg)
 	}
+}
+
+func topLevelComma(s string) int {
+	depth := 0
+	inSingle, inDouble := false, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inSingle {
+			if c == '\\' && i+1 < len(s) {
+				i++
+				continue
+			}
+			if c == '\'' {
+				inSingle = false
+			}
+			continue
+		}
+		if inDouble {
+			if c == '\\' && i+1 < len(s) {
+				i++
+				continue
+			}
+			if c == '"' {
+				inDouble = false
+			}
+			continue
+		}
+		switch c {
+		case '\'':
+			inSingle = true
+		case '"':
+			inDouble = true
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func splitCallArgs(inner string) []string {
+	var args []string
+	for inner != "" {
+		inner = strings.TrimSpace(inner)
+		if inner == "" {
+			break
+		}
+		comma := topLevelComma(inner)
+		if comma < 0 {
+			args = append(args, inner)
+			break
+		}
+		args = append(args, strings.TrimSpace(inner[:comma]))
+		inner = inner[comma+1:]
+	}
+	return args
 }
 
 func pythonStatements(src string) []scriptLine {

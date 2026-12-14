@@ -2132,3 +2132,59 @@ EOF
 		t.Fatalf("interpreter heredoc must still be scanned, code=%d stderr=%s", code, errOut)
 	}
 }
+
+func TestRevVerify_QuotedTextExecArgvAndUnquotedHeredoc(t *testing.T) {
+	t.Parallel()
+	quoted := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"probe.py": "help_text = \"\"\"subprocess.run([\"git\", \"rev-parse\", \"--verify\", \"HEAD\"])\"\"\"\n" +
+			"print(help_text)\n",
+	})
+	trackFiles(t, quoted, "probe.py")
+	out, errOut, code := runCheck(t, "rev-verify", quoted)
+	if code != 0 {
+		t.Fatalf("printed call text must pass, stdout=%s stderr=%s", out, errOut)
+	}
+
+	execBare := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"probe.py": "import os\n" +
+			"os.execvp(\"git\", [\"git\", \"rev-parse\", \"--verify\", \"HEAD\"])\n",
+	})
+	trackFiles(t, execBare, "probe.py")
+	_, errOut, code = runCheck(t, "rev-verify", execBare)
+	if code == 0 || !strings.Contains(errOut, "lacks an object peel") {
+		t.Fatalf("execvp argv must be checked, code=%d stderr=%s", code, errOut)
+	}
+
+	execPeeled := writeTree(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.22\n",
+		"probe.py": "import os\n" +
+			"os.execvp(\"git\", [\"git\", \"rev-parse\", \"--verify\", \"HEAD^{commit}\"])\n",
+	})
+	trackFiles(t, execPeeled, "probe.py")
+	out, errOut, code = runCheck(t, "rev-verify", execPeeled)
+	if code != 0 {
+		t.Fatalf("peeled execvp must pass, stdout=%s stderr=%s", out, errOut)
+	}
+
+	unquoted := writeTree(t, map[string]string{
+		"go.mod":   "module fixture\n\ngo 1.22\n",
+		"probe.sh": "#!/bin/sh\ncat <<EOF\n$(git rev-parse --verify HEAD)\nEOF\n",
+	})
+	trackFiles(t, unquoted, "probe.sh")
+	_, errOut, code = runCheck(t, "rev-verify", unquoted)
+	if code == 0 || !strings.Contains(errOut, "lacks an object peel") {
+		t.Fatalf("unquoted heredoc substitution must fail, code=%d stderr=%s", code, errOut)
+	}
+
+	literal := writeTree(t, map[string]string{
+		"go.mod":   "module fixture\n\ngo 1.22\n",
+		"probe.sh": "#!/bin/sh\ncat <<'EOF'\n$(git rev-parse --verify HEAD)\nEOF\n",
+	})
+	trackFiles(t, literal, "probe.sh")
+	out, errOut, code = runCheck(t, "rev-verify", literal)
+	if code != 0 {
+		t.Fatalf("quoted heredoc must stay literal, stdout=%s stderr=%s", out, errOut)
+	}
+}
