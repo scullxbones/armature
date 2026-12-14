@@ -319,6 +319,8 @@ jobs:
 
       - name: Install Git build dependencies
         run: |
+          # Drop packages.microsoft.com; this job only needs Ubuntu packages and that source 403s apt-get update.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential dh-autoreconf libcurl4-openssl-dev \
