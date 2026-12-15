@@ -17,7 +17,11 @@ func TestRecordDoneWritesDone_REQ_THINCMD(t *testing.T) {
 	var steps []string
 	var got ops.Op
 	body, human, err := RecordDone(
-		issue, nil, "THIN-DELIV", "base", "tip", "worker-1", "main", 42,
+		issue, nil, "THIN-DELIV", "base", "tip", "worker-1", "main",
+		func() int64 {
+			steps = append(steps, "now")
+			return 42
+		},
 		func() error {
 			steps = append(steps, "owner")
 			return nil
@@ -42,7 +46,7 @@ func TestRecordDoneWritesDone_REQ_THINCMD(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"write", "append"}, steps)
+	assert.Equal(t, []string{"write", "now", "append"}, steps)
 	assert.Equal(t, "THIN-DELIV → done\n", human)
 	assert.JSONEq(t, `{"issue":"THIN-DELIV","status":"done"}`, jsonText(t, body))
 	assert.Equal(t, ops.Op{
@@ -62,7 +66,7 @@ func TestRecordDoneOwnerGate_REQ_THINCMD(t *testing.T) {
 			var calls int
 			var afterCalls int
 			_, _, err := RecordDone(
-				&materialize.Issue{Status: status}, nil, "T", "b", "t", "w", "main", 1,
+				&materialize.Issue{Status: status}, nil, "T", "b", "t", "w", "main", fixedNow(1),
 				func() error {
 					calls++
 					return nil
@@ -83,7 +87,10 @@ func TestRecordDoneOwnerGate_REQ_THINCMD(t *testing.T) {
 
 	ownerErr := errors.New("NOT-CLAIM-OWNER")
 	_, _, err := RecordDone(
-		&materialize.Issue{Status: ops.StatusClaimed}, nil, "T", "b", "t", "w", "main", 1,
+		&materialize.Issue{Status: ops.StatusClaimed}, nil, "T", "b", "t", "w", "main", func() int64 {
+			t.Fatal("clock sampled after owner refusal")
+			return 0
+		},
 		func() error { return ownerErr },
 		func(*ops.Payload) error { t.Fatal("snapshot written after owner refusal"); return nil },
 		func(ops.Op, func() (bool, error), func() error) (bool, error) {
@@ -102,7 +109,7 @@ func TestRecordDoneOwnerGate_REQ_THINCMD(t *testing.T) {
 				issue = nil
 			}
 			_, human, err := RecordDone(
-				issue, nil, "T", "b", "t", "w", "main", 1,
+				issue, nil, "T", "b", "t", "w", "main", fixedNow(1),
 				func() error { t.Fatal("owner checked"); return nil },
 				func(*ops.Payload) error { return nil },
 				func(ops.Op, func() (bool, error), func() error) (bool, error) { return true, nil },
@@ -120,7 +127,7 @@ func TestRecordDonePayload_REQ_THINCMD(t *testing.T) {
 		Status: ops.StatusDone, Outcome: "shipped", Branch: "task/T", PR: "9", IntegrationBranch: "release",
 	}
 	var kept ops.Payload
-	_, _, err := RecordDone(done, nil, "T", "base", "tip", "w", "main", 1,
+	_, _, err := RecordDone(done, nil, "T", "base", "tip", "w", "main", fixedNow(1),
 		func() error { return nil },
 		func(payload *ops.Payload) error { kept = *payload; return nil },
 		func(ops.Op, func() (bool, error), func() error) (bool, error) { return true, nil },
@@ -133,7 +140,7 @@ func TestRecordDonePayload_REQ_THINCMD(t *testing.T) {
 	assert.Equal(t, "9", kept.PR)
 
 	open := &materialize.Issue{Status: ops.StatusOpen, Outcome: "partial", Branch: "task/T", PR: "3", IntegrationBranch: "release"}
-	_, _, err = RecordDone(open, nil, "T", "base", "tip", "w", "develop", 1,
+	_, _, err = RecordDone(open, nil, "T", "base", "tip", "w", "develop", fixedNow(1),
 		func() error { return nil },
 		func(payload *ops.Payload) error { kept = *payload; return nil },
 		func(ops.Op, func() (bool, error), func() error) (bool, error) { return true, nil },
@@ -144,7 +151,7 @@ func TestRecordDonePayload_REQ_THINCMD(t *testing.T) {
 	assert.Equal(t, "partial", kept.Outcome)
 
 	empty := &materialize.Issue{Status: ops.StatusDone}
-	_, _, err = RecordDone(empty, nil, "T", "base", "tip", "w", "main", 1,
+	_, _, err = RecordDone(empty, nil, "T", "base", "tip", "w", "main", fixedNow(1),
 		func() error { return nil },
 		func(payload *ops.Payload) error { kept = *payload; return nil },
 		func(ops.Op, func() (bool, error), func() error) (bool, error) { return true, nil },
@@ -158,7 +165,10 @@ func TestRecordDoneIdenticalNoop_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	issue, all := identicalDone("THIN-DELIV", "base", "tip", "main")
 	body, human, err := RecordDone(
-		issue, all, "THIN-DELIV", "base", "tip", "w", "develop", 1,
+		issue, all, "THIN-DELIV", "base", "tip", "w", "develop", func() int64 {
+			t.Fatal("clock sampled")
+			return 0
+		},
 		func() error { t.Fatal("owner checked"); return nil },
 		func(*ops.Payload) error { t.Fatal("snapshot written"); return nil },
 		func(ops.Op, func() (bool, error), func() error) (bool, error) {
@@ -179,7 +189,10 @@ func TestRecordDoneAppendNoopAndErrors_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	snapErr := errors.New("write delivery ref")
 	_, _, err := RecordDone(
-		&materialize.Issue{Status: ops.StatusOpen}, nil, "T", "b", "t", "w", "main", 1,
+		&materialize.Issue{Status: ops.StatusOpen}, nil, "T", "b", "t", "w", "main", func() int64 {
+			t.Fatal("clock sampled before snapshot success")
+			return 0
+		},
 		func() error { return nil },
 		func(*ops.Payload) error { return snapErr },
 		func(ops.Op, func() (bool, error), func() error) (bool, error) {
@@ -192,7 +205,7 @@ func TestRecordDoneAppendNoopAndErrors_REQ_THINCMD(t *testing.T) {
 
 	appendErr := errors.New("publish _armature")
 	_, _, err = RecordDone(
-		&materialize.Issue{Status: ops.StatusOpen}, nil, "T", "b", "t", "w", "main", 1,
+		&materialize.Issue{Status: ops.StatusOpen}, nil, "T", "b", "t", "w", "main", fixedNow(1),
 		func() error { return nil },
 		func(*ops.Payload) error { return nil },
 		func(ops.Op, func() (bool, error), func() error) (bool, error) { return false, appendErr },
@@ -201,7 +214,7 @@ func TestRecordDoneAppendNoopAndErrors_REQ_THINCMD(t *testing.T) {
 	assert.ErrorIs(t, err, appendErr)
 
 	body, human, err := RecordDone(
-		&materialize.Issue{Status: ops.StatusOpen}, nil, "T", "b", "t", "w", "main", 1,
+		&materialize.Issue{Status: ops.StatusOpen}, nil, "T", "b", "t", "w", "main", fixedNow(1),
 		func() error { return nil },
 		func(*ops.Payload) error { return nil },
 		func(ops.Op, func() (bool, error), func() error) (bool, error) { return false, nil },
@@ -249,7 +262,7 @@ func recordWithReload(t *testing.T, reload func() (*materialize.Issue, []ops.Op,
 	t.Helper()
 	return RecordDone(
 		&materialize.Issue{Status: ops.StatusOpen, Outcome: "shipped", Branch: "task/T", PR: "9"},
-		nil, "T", "base", "tip", "w", "main", 7,
+		nil, "T", "base", "tip", "w", "main", fixedNow(7),
 		func() error { return nil },
 		func(*ops.Payload) error { return nil },
 		func(_ ops.Op, proceed func() (bool, error), _ func() error) (bool, error) {
@@ -271,6 +284,10 @@ func identicalDone(id, base, tip, integration string) (*materialize.Issue, []ops
 		Outcome: issue.Outcome, Branch: issue.Branch, PR: issue.PR, IntegrationBranch: integration,
 	}
 	return issue, []ops.Op{{Type: ops.OpTransition, TargetID: id, Payload: payload}}
+}
+
+func fixedNow(n int64) func() int64 {
+	return func() int64 { return n }
 }
 
 func openReload() (*materialize.Issue, []ops.Op, error) {

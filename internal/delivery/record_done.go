@@ -10,14 +10,16 @@ import (
 // RecordDone records a done delivery. The shell has already parsed the flags,
 // resolved the worker, and replayed the issue. checkOwner, writeSnapshot, and
 // appendOp are the effects, and RecordDone calls them in that order. reload is
-// the replay the append predicate reads. now is the shell's clock sample.
+// the replay the append predicate reads. now is sampled after the snapshot
+// write succeeds, when the done op is built, so an intervening transition
+// cannot sort after it. The shell's clock stays outside this package.
 // body is the structured result and human is the line the shell prints,
 // including its trailing newline.
 func RecordDone(
 	issue *materialize.Issue,
 	all []ops.Op,
 	issueID, base, tip, workerID, integrationDefault string,
-	now int64,
+	now func() int64,
 	checkOwner func() error,
 	writeSnapshot func(*ops.Payload) error,
 	appendOp func(ops.Op, func() (bool, error), func() error) (bool, error),
@@ -34,7 +36,7 @@ func RecordDone(
 		return nil, "", err
 	}
 	wrote, err := appendOp(
-		doneOp(issueID, workerID, now, payload),
+		doneOp(issueID, workerID, now(), payload),
 		proceedWrite(reload, issueID, payload),
 		recheckOwner(issue, checkOwner),
 	)
