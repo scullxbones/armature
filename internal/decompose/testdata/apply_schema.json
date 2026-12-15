@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "issues": {
+      "description": "Ordered list of issues to create",
+      "items": {
+        "properties": {
+          "acceptance": {
+            "description": "Array of acceptance criteria for this issue (passed to issue state as-is)",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object"
+                }
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "blocked_by": {
+            "description": "List of issue IDs this issue is blocked by",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "context_files": {
+            "description": "Stable reference files to render before work; does not expand write scope",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "dod": {
+            "description": "Definition of done — field is named 'dod', not 'definition_of_done'",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique identifier for this issue within the plan",
+            "type": "string"
+          },
+          "notes": {
+            "description": "Optional free-text notes",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "parent": {
+            "description": "ID of the parent issue (empty for top-level issues)",
+            "type": "string"
+          },
+          "priority": {
+            "description": "Issue priority (any string is accepted; the CLI does not validate priority values)",
+            "type": "string"
+          },
+          "scope": {
+            "description": "Comma-separated file paths this issue is scoped to — stored as a single string, not an array",
+            "type": "string"
+          },
+          "source": {
+            "description": "Source entry ID (UUID) cited for this issue; required — apply is source-atomic",
+            "type": "string"
+          },
+          "title": {
+            "description": "Human-readable title of the issue",
+            "type": "string"
+          },
+          "type": {
+            "description": "Issue type",
+            "enum": [
+              "epic",
+              "story",
+              "feature",
+              "task",
+              "bug"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "title": {
+      "description": "Human-readable title for the decomposition plan",
+      "type": "string"
+    },
+    "version": {
+      "description": "Schema version — must be the integer 1, not the string \"1\"",
+      "enum": [
+        1
+      ],
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "title",
+    "issues"
+  ],
+  "title": "Armature Decomposition Plan",
+  "type": "object"
+}

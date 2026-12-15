@@ -20,78 +20,7 @@ func newShowCmd() *cobra.Command {
 		Short: "Show a human-readable summary of one or more issues",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var ids []string
-			if issueID != "" {
-				ids = append(ids, issueID)
-			}
-			ids = append(ids, args...)
-			if len(ids) == 0 {
-				return fmt.Errorf("issue ID is required (via --issue flag or positional argument)")
-			}
-
-			ctx := currentCtx(cmd)
-
-			store := newSnapshotStore(ctx)
-			snap, err := store.Load(cmd.Context())
-			if err != nil {
-				return fmt.Errorf("load snapshot: %w", err)
-			}
-			emitSnapWarnings(cmd.ErrOrStderr(), snap.Warnings)
-
-			format, _ := cmd.Root().PersistentFlags().GetString("format")
-			structured := isStructuredFormat(format)
-
-			for _, id := range ids {
-				issuePtr, ok := snap.Issues[id]
-				if !ok || issuePtr == nil {
-					return fmt.Errorf("issue %q not found", id)
-				}
-			}
-
-			if fieldFlag != "" {
-				var err error
-				for _, id := range ids {
-					err = output.RenderIssue(cmd.OutOrStdout(), outputIssueFacts(snap.Issues[id]), fieldFlag)
-				}
-				return err
-			}
-
-			if structured {
-				rows := make([]output.IssueJSON, 0, len(ids))
-				var trunc []output.ShowTruncation
-				for _, id := range ids {
-					row := output.MarshalIssue(outputIssueFacts(snap.Issues[id]))
-					if !full {
-						var hints []output.ShowTruncation
-						row, hints = output.TruncateShowIssue(row)
-						trunc = append(trunc, hints...)
-					}
-					rows = append(rows, row)
-				}
-				return output.WriteShowEnvelope(cmd.OutOrStdout(), ids, rows, trunc)
-			}
-
-			costReport, issueInfo, costErr := loadSpendReport(ctx, snap)
-			if costErr != nil {
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: spend-to-date unavailable: %s\n", costErr)
-			}
-
-			for i, id := range ids {
-				issue := *snap.Issues[id]
-
-				if i > 0 {
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "---")
-				}
-
-				if err := output.RenderIssue(cmd.OutOrStdout(), outputIssueFacts(&issue)); err != nil {
-					return err
-				}
-				if costReport != nil {
-					spend := stats.Rollup(*costReport, id, issueInfo)
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), stats.FormatSpend(spend))
-				}
-			}
-			return nil
+			return runShow(cmd, args, issueID, fieldFlag, full)
 		},
 	}
 
@@ -100,6 +29,64 @@ func newShowCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&full, "full", false, "return complete large text fields in structured output (default truncates with total size)")
 
 	return cmd
+}
+
+func runShow(cmd *cobra.Command, args []string, issueID, field string, full bool) error {
+	format, _ := cmd.Root().PersistentFlags().GetString("format")
+	var ctx *config.Context
+	var snap *snapshot.Snapshot
+	return output.Show(
+		cmd.OutOrStdout(),
+		cmd.ErrOrStderr(),
+		issueID,
+		args,
+		field,
+		full,
+		isStructuredFormat(format),
+		func() (map[string]output.IssueFacts, error) {
+			var facts map[string]output.IssueFacts
+			var err error
+			ctx, snap, facts, err = loadShowFacts(cmd)
+			return facts, err
+		},
+		func(ids []string) ([]string, error) {
+			return showSpendLines(ctx, snap, ids)
+		},
+	)
+}
+
+func loadShowFacts(cmd *cobra.Command) (*config.Context, *snapshot.Snapshot, map[string]output.IssueFacts, error) {
+	ctx := currentCtx(cmd)
+	store := newSnapshotStore(ctx)
+	snap, err := store.Load(cmd.Context())
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("load snapshot: %w", err)
+	}
+	emitSnapWarnings(cmd.ErrOrStderr(), snap.Warnings)
+	return ctx, snap, showIssueFacts(snap), nil
+}
+
+func showIssueFacts(snap *snapshot.Snapshot) map[string]output.IssueFacts {
+	facts := make(map[string]output.IssueFacts, len(snap.Issues))
+	for id, issue := range snap.Issues {
+		if issue == nil {
+			continue
+		}
+		facts[id] = outputIssueFacts(issue)
+	}
+	return facts
+}
+
+func showSpendLines(ctx *config.Context, snap *snapshot.Snapshot, ids []string) ([]string, error) {
+	report, info, err := loadSpendReport(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
+	lines := make([]string, len(ids))
+	for i, id := range ids {
+		lines[i] = stats.FormatSpend(stats.Rollup(*report, id, info))
+	}
+	return lines, nil
 }
 
 func loadSpendReport(ctx *config.Context, snap *snapshot.Snapshot) (*stats.Report, map[string]stats.IssueInfo, error) {

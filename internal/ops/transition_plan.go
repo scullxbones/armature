@@ -72,19 +72,19 @@ type TransitionFacts struct {
 	Uncited       bool
 }
 
-// TransitionPlan is the state change and the messages for one transition.
-// The shell performs the effects the flags name and prints Human.
+// TransitionPlan is the opaque decision PlanTransition returns.
+// The shell passes it to ApplyTransition and does not read its fields.
 type TransitionPlan struct {
-	Payload         Payload
-	FromStatus      string
-	GateOwner       bool
-	NoOp            bool
-	Amendment       bool
-	RunDeliveryGate bool
-	RecordSnapshot  bool
-	WarnParent      bool
-	UncitedWarning  string
-	Human           string
+	payload         Payload
+	fromStatus      string
+	gateOwner       bool
+	noOp            bool
+	amendment       bool
+	runDeliveryGate bool
+	recordSnapshot  bool
+	warnParent      bool
+	uncitedWarning  string
+	human           string
 }
 
 // TransitionIndexEntry is the parent-warning view of one index row.
@@ -220,8 +220,7 @@ func ParentStoryWarning(issueID string, index map[string]TransitionIndexEntry) (
 
 var errNeedBoundWorktree = errors.New("bound worktree needed")
 
-// NoOpTransitionLine is the stdout line for an identical transition.
-func NoOpTransitionLine() string {
+func noOpTransitionLine() string {
 	return "no-op: identical payload, nothing appended\n"
 }
 
@@ -347,23 +346,23 @@ func identicalPayload(facts TransitionFacts, payload Payload) bool {
 
 func finishPlan(facts TransitionFacts, payload Payload, from string, amendment, noop bool) TransitionPlan {
 	plan := TransitionPlan{
-		Payload:    payload,
-		FromStatus: from,
-		GateOwner:  from == StatusClaimed || from == StatusInProgress,
-		NoOp:       noop,
+		payload:    payload,
+		fromStatus: from,
+		gateOwner:  from == StatusClaimed || from == StatusInProgress,
+		noOp:       noop,
 	}
 	if noop {
-		plan.Human = NoOpTransitionLine()
+		plan.human = noOpTransitionLine()
 		return plan
 	}
-	plan.Amendment = amendment
-	plan.Human = transitionOutcomeHuman(facts.IssueID, facts.To, amendment)
+	plan.amendment = amendment
+	plan.human = transitionOutcomeHuman(facts.IssueID, facts.To, amendment)
 	if facts.To == StatusDone {
-		plan.RunDeliveryGate = !facts.SkipDeliveryGate
-		plan.RecordSnapshot = true
-		plan.WarnParent = facts.IndexHit && facts.IndexParent != ""
+		plan.runDeliveryGate = !facts.SkipDeliveryGate
+		plan.recordSnapshot = true
+		plan.warnParent = facts.IndexHit && facts.IndexParent != ""
 		if !facts.Force && facts.Uncited {
-			plan.UncitedWarning = uncitedWarning(facts.IssueID)
+			plan.uncitedWarning = uncitedWarning(facts.IssueID)
 		}
 	}
 	return plan

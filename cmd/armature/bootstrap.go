@@ -98,139 +98,55 @@ func writeBootstrapJSON(w io.Writer, result BootstrapResult) error {
 	return nil
 }
 
-func harnessArtifactResult(
-	platform bootstrap.Platform,
-	artifact bootstrap.ArtifactKind,
-	status bootstrap.ArtifactStatus,
-	action bootstrap.ActionKind,
-	note, errMsg string,
-) bootstrap.HarnessArtifactResult {
-	return bootstrap.HarnessArtifactResult{
-		Platform: platform,
-		Artifact: artifact,
-		Status:   status,
-		Action:   action,
-		Note:     note,
-		Error:    errMsg,
-	}
-}
-
-func failHarnessInstall(
-	results *[]bootstrap.HarnessArtifactResult,
-	platform bootstrap.Platform,
-	artifact bootstrap.ArtifactKind,
-	verb, platformName string,
-	err error,
-) error {
-	*results = append(*results, harnessArtifactResult(
-		platform, artifact, bootstrap.StatusError, bootstrap.ActionInstall, "", err.Error(),
-	))
-	return fmt.Errorf("%s for %s: %w", verb, platformName, err)
-}
-
-func recordArtifactAction(
-	results *[]bootstrap.HarnessArtifactResult,
-	platform bootstrap.Platform,
-	artifact bootstrap.ArtifactKind,
-	action bootstrap.ActionKind,
-) {
-	switch action {
-	case bootstrap.ActionInstall:
-		return
-	case bootstrap.ActionUnsupported:
-		*results = append(*results, harnessArtifactResult(platform, artifact, bootstrap.StatusUnsupported, action, "", ""))
-	case bootstrap.ActionSkip:
-		*results = append(*results, harnessArtifactResult(platform, artifact, bootstrap.StatusSkipped, action, "", ""))
-	}
-}
-
 func executeHarnessSetup(cmd *cobra.Command, plan bootstrap.Plan, repoPath string, global bool) ([]bootstrap.HarnessArtifactResult, error) {
-	var results []bootstrap.HarnessArtifactResult
-
-	var destBase string
+	var home string
+	var homeErr error
 	if global {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return results, fmt.Errorf("resolve home directory: %w", err)
-		}
-		destBase = home
-	} else {
-		destBase = repoPath
+		home, homeErr = os.UserHomeDir()
 	}
+	shell := harnessShell{cmd: cmd, repo: repoPath}
+	return bootstrap.RunHarness(
+		plan, repoPath, global, home, homeErr,
+		shell.deploySkills, shell.deployFlat, shell.deployRepo,
+		shell.pluginName, shell.deployPlugin, shell.openHook, shell.printf,
+	)
+}
 
-	for _, row := range plan.Rows {
-		platformName := string(row.Platform)
+type harnessShell struct {
+	cmd  *cobra.Command
+	repo string
+}
 
-		if row.Skills == bootstrap.ActionInstall {
-			skillsDest := filepath.Join(destBase, ".claude", "skills")
-			if err := deploySkills(skillsembed.SkillsFS(), skillsDest); err != nil {
-				return results, failHarnessInstall(&results, row.Platform, bootstrap.ArtifactSkills, "deploy skills", platformName, err)
-			}
-			if err := deployFlatSkills(skillsembed.SkillsFS(), skillsDest); err != nil {
-				return results, failHarnessInstall(&results, row.Platform, bootstrap.ArtifactSkills, "deploy flat skills", platformName, err)
-			}
-			if err := deployRepoAgentSkills(repoPath, skillsDest); err != nil {
-				return results, failHarnessInstall(&results, row.Platform, bootstrap.ArtifactSkills, "deploy repo agent skills", platformName, err)
-			}
-			results = append(results, harnessArtifactResult(
-				row.Platform, bootstrap.ArtifactSkills, bootstrap.StatusOK, bootstrap.ActionInstall,
-				fmt.Sprintf("Deployed to %s", skillsDest), "",
-			))
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Deployed skills to %s for %s\n", skillsDest, platformName)
-		} else {
-			recordArtifactAction(&results, row.Platform, bootstrap.ArtifactSkills, row.Skills)
-		}
+func (s harnessShell) deploySkills(dest string) error {
+	return deploySkills(skillsembed.SkillsFS(), dest)
+}
 
-		if row.PluginMetadata == bootstrap.ActionInstall {
-			pluginName, err := pluginNameFromSkillsFS(skillsembed.SkillsFS())
-			if err != nil {
-				return results, fmt.Errorf("extract plugin name: %w", err)
-			}
+func (s harnessShell) deployFlat(dest string) error {
+	return deployFlatSkills(skillsembed.SkillsFS(), dest)
+}
 
-			pluginsDest := filepath.Join(destBase, ".claude", "plugins", pluginName)
-			if err := deployPlugin(skillsembed.SkillsFS(), pluginsDest); err != nil {
-				return results, failHarnessInstall(&results, row.Platform, bootstrap.ArtifactPluginMetadata, "deploy plugin metadata", platformName, err)
-			}
-			results = append(results, harnessArtifactResult(
-				row.Platform, bootstrap.ArtifactPluginMetadata, bootstrap.StatusOK, bootstrap.ActionInstall,
-				fmt.Sprintf("Deployed to %s", pluginsDest), "",
-			))
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Deployed plugin configuration to %s for %s\n", pluginsDest, platformName)
-		} else {
-			recordArtifactAction(&results, row.Platform, bootstrap.ArtifactPluginMetadata, row.PluginMetadata)
-		}
+func (s harnessShell) deployRepo(repoPath, dest string) error {
+	return deployRepoAgentSkills(repoPath, dest)
+}
 
-		if row.HarnessHookConfig == bootstrap.ActionInstall {
-			adapter, err := harnesshook.NewAdapterForPlatform(armIO(), platformName)
-			if err != nil {
-				return results, failHarnessInstall(&results, row.Platform, bootstrap.ArtifactHarnessHookConfig, "create adapter", platformName, err)
-			}
+func (s harnessShell) pluginName() (string, error) {
+	return pluginNameFromSkillsFS(skillsembed.SkillsFS())
+}
 
-			owned, err := adapter.OwnsConfig(destBase)
-			if err != nil {
-				return results, fmt.Errorf("check config ownership for %s: %w", platformName, err)
-			}
-			if !owned {
-				results = append(results, harnessArtifactResult(
-					row.Platform, bootstrap.ArtifactHarnessHookConfig, bootstrap.StatusSkipped, bootstrap.ActionInstall,
-					"existing config not managed by Armature", "",
-				))
-				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Skipped harness hook config for %s (not managed by Armature)\n", platformName)
-			} else {
-				if err := adapter.WriteConfig(destBase); err != nil {
-					return results, failHarnessInstall(&results, row.Platform, bootstrap.ArtifactHarnessHookConfig, "write harness hook config", platformName, err)
-				}
-				results = append(results, harnessArtifactResult(
-					row.Platform, bootstrap.ArtifactHarnessHookConfig, bootstrap.StatusOK, bootstrap.ActionInstall, "", "",
-				))
-				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Deployed harness hook config for %s\n", platformName)
-			}
-		} else {
-			recordArtifactAction(&results, row.Platform, bootstrap.ArtifactHarnessHookConfig, row.HarnessHookConfig)
-		}
+func (s harnessShell) deployPlugin(dest string) error {
+	return deployPlugin(skillsembed.SkillsFS(), dest)
+}
+
+func (s harnessShell) openHook(platform string) (func(string) (bool, error), func(string) error, error) {
+	adapter, err := harnesshook.NewAdapterForPlatform(armIO(), platform)
+	if err != nil {
+		return nil, nil, err
 	}
+	return adapter.OwnsConfig, adapter.WriteConfig, nil
+}
 
-	return results, nil
+func (s harnessShell) printf(format string, args ...any) {
+	_, _ = fmt.Fprintf(s.cmd.OutOrStdout(), format, args...)
 }
 
 const postMergeHookTemplate = `#!/bin/sh
@@ -377,83 +293,7 @@ func commitOpsScaffolding(env Env, worktreePath string, isCollapsedLayout bool) 
 }
 
 func untrackLocalOnlyPaths(client *adapters.Client, prefix string) error {
-	sidecars := []string{prefix + "gates", prefix + "review", prefix + "hooks/*.sh.template"}
-	tracked := false
-	for _, sidecar := range sidecars {
-		if client.IsTracked(sidecar) {
-			tracked = true
-			break
-		}
-	}
-	staged, err := client.StagedPaths()
-	if err != nil {
-		return fmt.Errorf("inspect ops index before untracking sidecars: %w", err)
-	}
-	pending, unrelated := partitionLocalOnlyStaged(staged, prefix)
-	if len(unrelated) > 0 && (tracked || len(pending) > 0) {
-		return fmt.Errorf(
-			"refusing to untrack local-only ops paths: unrelated staged changes in the ops worktree would be swept into the cleanup commit: %s",
-			strings.Join(unrelated, ", "),
-		)
-	}
-	if !tracked && len(pending) == 0 {
-		return nil
-	}
-
-	removedPaths := append([]string(nil), pending...)
-	if tracked {
-		for _, sidecar := range sidecars {
-			if !client.IsTracked(sidecar) {
-				continue
-			}
-			if err := client.RemoveFromIndex(sidecar); err != nil {
-				return restoreIndexKeeping(client, removedPaths, fmt.Errorf("untrack sidecar %s: %w", sidecar, err))
-			}
-		}
-		stagedAfter, stagedErr := client.StagedPaths()
-		if stagedErr != nil {
-			return restoreIndexKeeping(client, removedPaths, fmt.Errorf("inspect ops index after untracking sidecars: %w", stagedErr))
-		}
-		removedPaths = stagedAfter
-	}
-	if len(removedPaths) == 0 {
-		return nil
-	}
-	if err := client.CommitIndexNoVerify("chore: untrack local-only ops scaffolding"); err != nil {
-		return restoreIndexKeeping(client, removedPaths, fmt.Errorf("commit local-only untracking: %w", err))
-	}
-	return nil
-}
-
-func restoreIndexKeeping(client *adapters.Client, paths []string, primary error) error {
-	if restoreErr := client.RestoreIndexFromHEAD(paths); restoreErr != nil {
-		return fmt.Errorf("%w (also restore staged removals: %v)", primary, restoreErr)
-	}
-	return primary
-}
-
-func partitionLocalOnlyStaged(staged []string, prefix string) (pending, unrelated []string) {
-	for _, p := range staged {
-		if isLocalOnlyUntrackPath(p, prefix) {
-			pending = append(pending, p)
-			continue
-		}
-		unrelated = append(unrelated, p)
-	}
-	return pending, unrelated
-}
-
-func isLocalOnlyUntrackPath(path, prefix string) bool {
-	switch {
-	case path == prefix+"gates" || strings.HasPrefix(path, prefix+"gates/"):
-		return true
-	case path == prefix+"review" || strings.HasPrefix(path, prefix+"review/"):
-		return true
-	case strings.HasPrefix(path, prefix+"hooks/") && strings.HasSuffix(path, ".sh.template"):
-		return true
-	default:
-		return false
-	}
+	return bootstrap.UntrackLocalOnly(client, prefix)
 }
 
 func writeScaffoldingMonotonic(path, label string, content []byte, warn io.Writer) error {
