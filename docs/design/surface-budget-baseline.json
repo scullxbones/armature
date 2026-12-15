@@ -1846,6 +1846,7 @@
         "ReadyIssue.Acceptance",
         "ReadyIssue.Assessments",
         "ReadyIssue.DefinitionOfDone",
+        "RemediationDecide",
         "RemediationsPlanOpts",
         "RenderGroupedNextActions",
         "Result",
