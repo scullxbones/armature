@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "title": "Example Decomposition Plan",
+  "issues": [
+    {
+      "id": "STORY-001",
+      "title": "User authentication story",
+      "type": "story",
+      "scope": "",
+      "priority": "",
+      "dod": "",
+      "parent": "",
+      "blocked_by": null,
+      "notes": [],
+      "source": "00000000-0000-0000-0000-000000000001"
+    },
+    {
+      "id": "TASK-001",
+      "title": "Implement login endpoint",
+      "type": "task",
+      "scope": "",
+      "context_files": [
+        "docs/auth-architecture.md"
+      ],
+      "priority": "high",
+      "dod": "Login endpoint returns JWT on valid credentials",
+      "parent": "STORY-001",
+      "blocked_by": [],
+      "notes": [],
+      "source": "00000000-0000-0000-0000-000000000001"
+    },
+    {
+      "id": "TASK-002",
+      "title": "Write login integration tests",
+      "type": "task",
+      "scope": "",
+      "priority": "medium",
+      "dod": "Integration tests cover happy path and error cases",
+      "parent": "STORY-001",
+      "blocked_by": [
+        "TASK-001"
+      ],
+      "notes": [],
+      "source": "00000000-0000-0000-0000-000000000001"
+    }
+  ]
+}
