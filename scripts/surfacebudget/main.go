@@ -17,8 +17,10 @@ import (
 
 const baselineRel = "docs/design/surface-budget-baseline.json"
 
+// packageSurface is the exported names of one package. The count is len(Names);
+// it is not stored, so two edits that add different names cannot merge to a
+// count that is short of the combined list.
 type packageSurface struct {
-	Count int      `json:"count"`
 	Names []string `json:"names"`
 }
 
@@ -127,26 +129,26 @@ func checkGrowth(prev, current baseline) error {
 	for _, pkg := range keys {
 		cur := current.Packages[pkg]
 		old, ok := prev.Packages[pkg]
+		curCount := len(cur.Names)
 		if !ok {
-			if cur.Count == 0 {
+			if curCount == 0 {
 				continue
 			}
 			failures = append(failures, fmt.Sprintf(
 				"FAIL: new package %s has %d exported identifiers; run make surface-budget-ratchet after review",
-				pkg, cur.Count))
+				pkg, curCount))
 			continue
 		}
-		if cur.Count > old.Count {
-			added := diffNames(old.Names, cur.Names)
-			msg := fmt.Sprintf("FAIL: %s exported surface grew %d -> %d", pkg, old.Count, cur.Count)
-			if len(added) > 0 {
-				msg += "; new identifiers: " + strings.Join(added, ", ")
-			}
+		oldCount := len(old.Names)
+		added := diffNames(old.Names, cur.Names)
+		if len(added) > 0 {
+			msg := fmt.Sprintf("FAIL: %s exported surface grew %d -> %d", pkg, oldCount, curCount)
+			msg += "; new identifiers: " + strings.Join(added, ", ")
 			failures = append(failures, msg)
 			continue
 		}
-		if cur.Count < old.Count {
-			shrinks = append(shrinks, fmt.Sprintf("%s %d -> %d", pkg, old.Count, cur.Count))
+		if curCount < oldCount {
+			shrinks = append(shrinks, fmt.Sprintf("%s %d -> %d", pkg, oldCount, curCount))
 		}
 	}
 
@@ -241,7 +243,7 @@ func scanInternal(root string) (baseline, error) {
 			names = append(names, n)
 		}
 		sort.Strings(names)
-		out.Packages[pkg] = packageSurface{Count: len(names), Names: names}
+		out.Packages[pkg] = packageSurface{Names: names}
 	}
 	return out, nil
 }

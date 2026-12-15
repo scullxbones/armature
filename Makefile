@@ -421,6 +421,7 @@ surface-budget-ratchet:
 
 test-surface-budget-check:
 	@scripts/test_surface_budget_check.sh .
+	@$(GO) test ./scripts/surfacebudget -count=1 -run '_REQ_SURFBASE'
 
 test-summarize-test-json:
 	@$(PYTHON) -m unittest scripts/test_summarize_test_json.py

@@ -131,17 +131,17 @@ Statement-coverage floors stay as in ADR 0015. The old whole-repo percent effica
 
 Prefer shrinking allow-lists. Growing an allow-list or removing a deny is an ADR-class change ([ADR 0004](../adr/0004-deep-module-depguard-boundaries.md) for the boundary model; [ADR 0023](../adr/0023-depguard-allow-list-widens-are-adr-class.md) for the ratchet). Overnight subtractive work may shrink fences; feature work must not widen them without that ADR.
 
-Unfenced packages are outside this map until a new rule is proven green against current imports. Do not encode surface budgets or entropy canaries as a second `depguard` graph. Exported-surface growth is C10 (a count ratchet, not an import graph). An entropy canary remains deferred.
+Unfenced packages are outside this map until a new rule is proven green against current imports. Do not encode surface budgets or entropy canaries as a second `depguard` graph. Exported-surface growth is C10 (a names-list ratchet, not an import graph). An entropy canary remains deferred.
 
 ### C10 — Surface-budget ratchet (deep modules, narrow interfaces)
 
 **Status: ACTIVE**
 
-A [Deep Module](../../CONTEXT.md) hides substantial implementation behind a narrow public interface. `make surface-budget-check` (in `check-core`, therefore `make check`) records each `internal/**` package's exported identifier count in `docs/design/surface-budget-baseline.json` and **fails when a package grows past its baseline**. Shrinking is always allowed. `make surface-budget-ratchet` rewrites the baseline to the current counts so a shrink is cheap to lock.
+A [Deep Module](../../CONTEXT.md) hides substantial implementation behind a narrow public interface. `make surface-budget-check` (in `check-core`, therefore `make check`) records each `internal/**` package's exported names in `docs/design/surface-budget-baseline.json` and **fails when the package exports a name that is not in that list**. The count is the length of the names list. The file does not store a count, so two changes that add different names cannot merge into a baseline that is short by one. A same-count swap (one name added and another removed) fails. A shorter list with no new names is a shrink and always passes. `make surface-budget-ratchet` rewrites the baseline to the current names so a shrink is cheap to lock.
 
 Counted identifiers are unique exported names in non-test `.go` files: package-level funcs/types/vars/consts, exported methods (`Type.Method`), exported struct fields, and exported interface methods. New packages with a non-zero export count fail until ratcheted. `cmd/` is out of scope (CLI surface is the census, not this ratchet).
 
-Growing a package's baseline is a reviewable diff in the JSON file. Do not ratchet up in the same change that accidentally leaked an identifier; unexport or move the name instead.
+Growing a package's baseline is a reviewable diff of names in the JSON file. Do not ratchet up in the same change that accidentally leaked an identifier; unexport or move the name instead.
 
 ### C6 — Clock purity in domain code (R3)
 
