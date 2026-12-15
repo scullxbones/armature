@@ -74,6 +74,24 @@ func TestRejectTransitionTarget_REQ_THINCMD(t *testing.T) {
 	}
 }
 
+func TestPlanTransition_RefusesUnknownFrom_REQ_STATUSMACHINE(t *testing.T) {
+	t.Parallel()
+	_, err := planTransition(transitionFacts{
+		IssueID: "T-1", To: StatusDone,
+		Live: &transitionLive{Status: "bogus"},
+	})
+	if err == nil || err.Error() != `cannot transition T-1 from "bogus" to "done"` {
+		t.Fatalf("unknown from: %v", err)
+	}
+	plan, err := planTransition(transitionFacts{
+		IssueID: "T-1", To: StatusBlocked,
+		Live: &transitionLive{Status: StatusOpen},
+	})
+	if err != nil || plan.payload.To != StatusBlocked {
+		t.Fatalf("open to blocked: %v %#v", err, plan.payload)
+	}
+}
+
 func TestSnapshotRangeMissing_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	if !snapshotRangeMissing("", "") || !snapshotRangeMissing("base", "") || !snapshotRangeMissing("", "tip") {

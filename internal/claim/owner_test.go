@@ -185,3 +185,49 @@ func TestOwner_HeartbeatExtendsLease_REQ_CLAIMTTL(t *testing.T) {
 	assert.True(t, LeaseLive(lease, 209))
 	assert.False(t, LeaseLive(lease, 210))
 }
+
+func TestApplyAt_UnknownStatusLeavesLease_REQ_STATUSMACHINE(t *testing.T) {
+	t.Parallel()
+	held := Lease{Holder: "w1", Token: "t", Status: ops.StatusInProgress, Since: 10, LastActivity: 10, TTLMinutes: 1}
+	for _, to := range []string{"", "bogus"} {
+		got := ApplyAt(held, ops.Op{
+			Type: ops.OpTransition, TargetID: "i", Timestamp: 20, WorkerID: "w1",
+			Payload: ops.Payload{To: to},
+		}, 20)
+		assert.Equal(t, held, got, "to %q", to)
+	}
+	moved := ApplyAt(held, ops.Op{
+		Type: ops.OpTransition, Timestamp: 20, WorkerID: "w1",
+		Payload: ops.Payload{To: ops.StatusDone},
+	}, 20)
+	assert.Equal(t, ops.StatusDone, moved.Status)
+	assert.Equal(t, "w1", moved.Holder)
+}
+
+func TestLeaseStatesMatchFold_REQ_STATUSMACHINE(t *testing.T) {
+	t.Parallel()
+	unheld := Lease{}
+	assert.False(t, LeaseLive(unheld, 100), "unheld")
+
+	live := Lease{Holder: "w1", Status: ops.StatusClaimed, Since: 100, LastActivity: 100, TTLMinutes: 1, Token: "a"}
+	assert.True(t, LeaseLive(live, 159), "held live")
+	assert.True(t, ForeignLiveLeaseBlocks(live, "w2", 159))
+
+	assert.False(t, LeaseLive(live, 160), "held expired at the TTL boundary")
+	assert.False(t, ForeignLiveLeaseBlocks(live, "w2", 160))
+
+	next, took := AcceptAt(unheld, ops.Op{
+		Type: ops.OpClaim, Timestamp: 100, WorkerID: "w1",
+		Payload: ops.Payload{TTL: 1, ClaimToken: "a"},
+	}, 100)
+	require.True(t, took)
+	assert.Equal(t, "w1", next.Holder)
+	assert.Equal(t, ops.StatusClaimed, next.Status)
+
+	released := ApplyAt(live, ops.Op{
+		Type: ops.OpTransition, Timestamp: 120, WorkerID: "w1",
+		Payload: ops.Payload{To: ops.StatusOpen},
+	}, 120)
+	assert.Empty(t, released.Holder)
+	assert.Equal(t, ops.StatusOpen, released.Status)
+}

@@ -164,6 +164,9 @@ func planTransition(facts transitionFacts) (transitionPlan, error) {
 	if err := rejectTransitionTarget(facts.To, facts.SkipDeliveryGate); err != nil {
 		return transitionPlan{}, err
 	}
+	if err := refuseIllegalMove(facts); err != nil {
+		return transitionPlan{}, err
+	}
 	payload, amendment, err := resolvePayload(facts)
 	if err != nil {
 		return transitionPlan{}, err
@@ -263,6 +266,13 @@ func onProtectedBranch(facts transitionFacts) bool {
 		return false
 	}
 	return facts.CurrentBranch == "main" || facts.CurrentBranch == "master"
+}
+
+func refuseIllegalMove(facts transitionFacts) error {
+	if facts.Live == nil || TransitionMove(facts.Live.Status, facts.To) {
+		return nil
+	}
+	return fmt.Errorf("cannot transition %s from %q to %q", facts.IssueID, facts.Live.Status, facts.To)
 }
 
 func observedStatus(facts transitionFacts) string {

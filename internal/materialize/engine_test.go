@@ -259,8 +259,9 @@ func TestApplyTransition_RestoresCompleteClaimSnapshot_REQ_LNGHZN_S5_T1(t *testi
 	assert.Equal(t, before.ClaimedBy, after.ClaimedBy)
 	assert.Equal(t, before.ClaimedAt, after.ClaimedAt)
 	assert.Equal(t, before.ClaimTTL, after.ClaimTTL)
-	assert.Equal(t, before.LastHeartbeat, after.LastHeartbeat)
-	assert.Equal(t, before.LastClaimingWorkerActivity, after.LastClaimingWorkerActivity)
+	// Lease clocks are the claim fold's single LastActivity, the max of the restored clocks.
+	assert.Equal(t, int64(250), after.LastHeartbeat)
+	assert.Equal(t, int64(250), after.LastClaimingWorkerActivity)
 	assert.Equal(t, before.WorktreePath, after.WorktreePath)
 }
 
@@ -334,6 +335,36 @@ func TestApplyTransitionOp_NonClaimantTransitionDoesNotBumpLastClaimingWorkerAct
 	issue := state.Issues["task-01"]
 	assert.Equal(t, int64(200), issue.LastClaimingWorkerActivity,
 		"non-claimant transition must not bump LastClaimingWorkerActivity")
+}
+
+func TestApplyTransition_UnknownStatusDoesNotLand_REQ_STATUSMACHINE(t *testing.T) {
+	t.Parallel()
+	state := NewState()
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100,
+		WorkerID: "w1", Payload: ops.Payload{Title: "T", NodeType: "task"}}))
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpClaim, TargetID: "task-01", Timestamp: 200,
+		WorkerID: "w1", Payload: ops.Payload{TTL: 60, ClaimToken: "tok-1"}}))
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpTransition, TargetID: "task-01", Timestamp: 250,
+		WorkerID: "w1", Payload: ops.Payload{To: ops.StatusInProgress}}))
+	before := *state.Issues["task-01"]
+
+	err := state.ApplyOp(ops.Op{Type: ops.OpTransition, TargetID: "task-01", Timestamp: 260,
+		WorkerID: "w1", Payload: ops.Payload{To: ""}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown status")
+	assert.Equal(t, before, *state.Issues["task-01"])
+
+	err = state.ApplyOp(ops.Op{Type: ops.OpTransition, TargetID: "task-01", Timestamp: 261,
+		WorkerID: "w2", Payload: ops.Payload{To: "bogus"}})
+	require.Error(t, err)
+	assert.Equal(t, before, *state.Issues["task-01"])
+
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpClaim, TargetID: "task-01", Timestamp: 262,
+		WorkerID: "w2", Payload: ops.Payload{TTL: 60, ClaimToken: "tok-2"}}))
+	issue := state.Issues["task-01"]
+	assert.Equal(t, ops.StatusInProgress, issue.Status)
+	assert.Equal(t, "w1", issue.ClaimedBy)
+	assert.Equal(t, "tok-1", issue.ClaimToken)
 }
 
 func TestApplyUnknownOpType_ReturnsError(t *testing.T) {
