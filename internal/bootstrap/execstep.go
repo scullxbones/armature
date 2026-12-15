@@ -2,11 +2,9 @@ package bootstrap
 
 import "fmt"
 
-// ExecStep runs one repo-setup effect chosen by kind. The callbacks are the
-// shell's filesystem, git, and print effects. scope, msg, source, and stage
-// are the fields Drive.At already returned for this step. An unknown kind is
-// an error. This function does not touch git, the filesystem, or the clock.
-func ExecStep(
+// execStep runs one repo-setup effect chosen by kind. Scaffold calls it.
+// An unknown kind is an error. This function does not touch git, the filesystem, or the clock.
+func execStep(
 	kind, scope, msg, source string,
 	stage []string,
 	prepare func(stage []string) error,

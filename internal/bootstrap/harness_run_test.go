@@ -31,9 +31,9 @@ type harnessLog struct {
 	prints    []string
 }
 
-func (h *harnessLog) run(plan Plan, global bool, home string, homeErr error) ([]HarnessArtifactResult, error) {
+func (h *harnessLog) run(plan harnessPlan, global bool, home string, homeErr error) ([]HarnessArtifactResult, error) {
 	const repo = "/repo"
-	return RunHarness(plan, repo, global, home, homeErr,
+	return runHarness(plan, repo, global, home, homeErr,
 		func(dest string) error {
 			h.skills = append(h.skills, dest)
 			return h.skillErr
@@ -74,15 +74,15 @@ func (h *harnessLog) run(plan Plan, global bool, home string, homeErr error) ([]
 	)
 }
 
-func claudeRow(skills, plugin, hooks ActionKind) platformRow {
-	return platformRow{Platform: platformClaude, Skills: skills, PluginMetadata: plugin, HarnessHookConfig: hooks}
+func claudeRow(skills, plugin, hooks actionKind) platformRow {
+	return platformRow{platform: platformClaude, Skills: skills, PluginMetadata: plugin, HarnessHookConfig: hooks}
 }
 
 func TestRunHarnessLocalInstall_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	log := &harnessLog{name: "armature", owned: true}
 	homeErr := errors.New("no home")
-	results, err := log.run(Plan{Rows: []platformRow{claudeRow(ActionInstall, ActionInstall, ActionInstall)}}, false, "/home", homeErr)
+	results, err := log.run(harnessPlan{Rows: []platformRow{claudeRow(actionInstall, actionInstall, actionInstall)}}, false, "/home", homeErr)
 	require.NoError(t, err)
 	require.Equal(t, []string{"/repo/.claude/skills"}, log.skills)
 	require.Equal(t, []string{"/repo/.claude/skills"}, log.flat)
@@ -98,32 +98,32 @@ func TestRunHarnessLocalInstall_REQ_THINCMD(t *testing.T) {
 		"Deployed harness hook config for claude\n",
 	}, log.prints)
 	require.Equal(t, []HarnessArtifactResult{
-		{Platform: platformClaude, Artifact: ArtifactSkills, Status: StatusOK, Action: ActionInstall, Note: "Deployed to /repo/.claude/skills"},
-		{Platform: platformClaude, Artifact: ArtifactPluginMetadata, Status: StatusOK, Action: ActionInstall, Note: "Deployed to /repo/.claude/plugins/armature"},
-		{Platform: platformClaude, Artifact: ArtifactHarnessHookConfig, Status: StatusOK, Action: ActionInstall},
+		{platform: platformClaude, artifact: artifactSkills, status: statusOK, action: actionInstall, note: "Deployed to /repo/.claude/skills"},
+		{platform: platformClaude, artifact: artifactPluginMetadata, status: statusOK, action: actionInstall, note: "Deployed to /repo/.claude/plugins/armature"},
+		{platform: platformClaude, artifact: artifactHarnessHookConfig, status: statusOK, action: actionInstall},
 	}, results)
 }
 
 func TestRunHarnessGlobalHome_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	log := &harnessLog{name: "plug"}
-	results, err := log.run(Plan{Rows: []platformRow{claudeRow(ActionInstall, ActionSkip, ActionSkip)}}, true, "/home", nil)
+	results, err := log.run(harnessPlan{Rows: []platformRow{claudeRow(actionInstall, actionSkip, actionSkip)}}, true, "/home", nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"/home/.claude/skills"}, log.skills)
 	require.Empty(t, log.plugins)
 	require.Empty(t, log.opens)
-	require.Equal(t, StatusOK, results[0].Status)
-	require.Equal(t, StatusSkipped, results[1].Status)
-	require.Equal(t, ActionSkip, results[1].Action)
-	require.Equal(t, ArtifactPluginMetadata, results[1].Artifact)
-	require.Equal(t, StatusSkipped, results[2].Status)
-	require.Equal(t, ActionSkip, results[2].Action)
+	require.Equal(t, statusOK, results[0].status)
+	require.Equal(t, statusSkipped, results[1].status)
+	require.Equal(t, actionSkip, results[1].action)
+	require.Equal(t, artifactPluginMetadata, results[1].artifact)
+	require.Equal(t, statusSkipped, results[2].status)
+	require.Equal(t, actionSkip, results[2].action)
 }
 
 func TestRunHarnessHomeError_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	log := &harnessLog{}
-	results, err := log.run(Plan{Rows: []platformRow{claudeRow(ActionInstall, ActionInstall, ActionInstall)}}, true, "", errors.New("missing"))
+	results, err := log.run(harnessPlan{Rows: []platformRow{claudeRow(actionInstall, actionInstall, actionInstall)}}, true, "", errors.New("missing"))
 	require.EqualError(t, err, "resolve home directory: missing")
 	require.Nil(t, results)
 	require.Empty(t, log.skills)
@@ -132,7 +132,7 @@ func TestRunHarnessHomeError_REQ_THINCMD(t *testing.T) {
 func TestRunHarnessEmptyPlan_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	log := &harnessLog{}
-	results, err := log.run(Plan{}, false, "", nil)
+	results, err := log.run(harnessPlan{}, false, "", nil)
 	require.NoError(t, err)
 	require.Nil(t, results)
 }
@@ -140,114 +140,114 @@ func TestRunHarnessEmptyPlan_REQ_THINCMD(t *testing.T) {
 func TestRunHarnessSkillFailuresStopTheRow_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	log := &harnessLog{skillErr: errors.New("skills broke")}
-	results, err := log.run(Plan{Rows: []platformRow{claudeRow(ActionInstall, ActionInstall, ActionInstall)}}, false, "", nil)
+	results, err := log.run(harnessPlan{Rows: []platformRow{claudeRow(actionInstall, actionInstall, actionInstall)}}, false, "", nil)
 	require.EqualError(t, err, "deploy skills for claude: skills broke")
 	require.Equal(t, []HarnessArtifactResult{{
-		Platform: platformClaude, Artifact: ArtifactSkills, Status: StatusError, Action: ActionInstall, Error: "skills broke",
+		platform: platformClaude, artifact: artifactSkills, status: statusError, action: actionInstall, failure: "skills broke",
 	}}, results)
 	require.Empty(t, log.flat)
 	require.Zero(t, log.names)
 
 	log = &harnessLog{flatErr: errors.New("flat broke")}
-	results, err = log.run(Plan{Rows: []platformRow{claudeRow(ActionInstall, ActionInstall, ActionInstall)}}, false, "", nil)
+	results, err = log.run(harnessPlan{Rows: []platformRow{claudeRow(actionInstall, actionInstall, actionInstall)}}, false, "", nil)
 	require.EqualError(t, err, "deploy flat skills for claude: flat broke")
 	require.Len(t, results, 1)
 	require.Empty(t, log.repo)
 
 	log = &harnessLog{repoErr: errors.New("repo broke")}
-	results, err = log.run(Plan{Rows: []platformRow{claudeRow(ActionInstall, ActionInstall, ActionInstall)}}, false, "", nil)
+	results, err = log.run(harnessPlan{Rows: []platformRow{claudeRow(actionInstall, actionInstall, actionInstall)}}, false, "", nil)
 	require.EqualError(t, err, "deploy repo agent skills for claude: repo broke")
-	require.Equal(t, "repo broke", results[0].Error)
+	require.Equal(t, "repo broke", results[0].failure)
 	require.Zero(t, log.names)
 }
 
 func TestRunHarnessPluginNameAndDeploy_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	log := &harnessLog{nameErr: errors.New("no name")}
-	results, err := log.run(Plan{Rows: []platformRow{claudeRow(ActionSkip, ActionInstall, ActionSkip)}}, false, "", nil)
+	results, err := log.run(harnessPlan{Rows: []platformRow{claudeRow(actionSkip, actionInstall, actionSkip)}}, false, "", nil)
 	require.EqualError(t, err, "extract plugin name: no name")
 	require.Len(t, results, 1)
-	require.Equal(t, ArtifactSkills, results[0].Artifact)
-	require.Equal(t, StatusSkipped, results[0].Status)
+	require.Equal(t, artifactSkills, results[0].artifact)
+	require.Equal(t, statusSkipped, results[0].status)
 	require.Empty(t, log.plugins)
 
 	log = &harnessLog{name: "plug", pluginErr: errors.New("plugin broke")}
-	results, err = log.run(Plan{Rows: []platformRow{claudeRow(ActionUnsupported, ActionInstall, ActionUnsupported)}}, false, "", nil)
+	results, err = log.run(harnessPlan{Rows: []platformRow{claudeRow(actionUnsupported, actionInstall, actionUnsupported)}}, false, "", nil)
 	require.EqualError(t, err, "deploy plugin metadata for claude: plugin broke")
-	require.Equal(t, ArtifactSkills, results[0].Artifact)
-	require.Equal(t, StatusUnsupported, results[0].Status)
-	require.Equal(t, ActionUnsupported, results[0].Action)
-	require.Equal(t, StatusError, results[1].Status)
-	require.Equal(t, "plugin broke", results[1].Error)
+	require.Equal(t, artifactSkills, results[0].artifact)
+	require.Equal(t, statusUnsupported, results[0].status)
+	require.Equal(t, actionUnsupported, results[0].action)
+	require.Equal(t, statusError, results[1].status)
+	require.Equal(t, "plugin broke", results[1].failure)
 	require.Len(t, results, 2)
 }
 
 func TestRunHarnessHookBranches_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	log := &harnessLog{openErr: errors.New("no adapter")}
-	results, err := log.run(Plan{Rows: []platformRow{claudeRow(ActionSkip, ActionSkip, ActionInstall)}}, false, "", nil)
+	results, err := log.run(harnessPlan{Rows: []platformRow{claudeRow(actionSkip, actionSkip, actionInstall)}}, false, "", nil)
 	require.EqualError(t, err, "create adapter for claude: no adapter")
-	require.Equal(t, StatusError, results[2].Status)
-	require.Equal(t, "no adapter", results[2].Error)
+	require.Equal(t, statusError, results[2].status)
+	require.Equal(t, "no adapter", results[2].failure)
 	require.Zero(t, log.ownsCalls)
 
 	log = &harnessLog{ownsErr: errors.New("stat failed")}
-	results, err = log.run(Plan{Rows: []platformRow{claudeRow(ActionSkip, ActionSkip, ActionInstall)}}, false, "", nil)
+	results, err = log.run(harnessPlan{Rows: []platformRow{claudeRow(actionSkip, actionSkip, actionInstall)}}, false, "", nil)
 	require.EqualError(t, err, "check config ownership for claude: stat failed")
 	require.Len(t, results, 2)
 	require.Empty(t, log.writes)
 	require.Equal(t, []string{"/repo"}, log.ownsDest)
 
 	log = &harnessLog{owned: false}
-	results, err = log.run(Plan{Rows: []platformRow{claudeRow(ActionSkip, ActionSkip, ActionInstall)}}, false, "", nil)
+	results, err = log.run(harnessPlan{Rows: []platformRow{claudeRow(actionSkip, actionSkip, actionInstall)}}, false, "", nil)
 	require.NoError(t, err)
 	require.Equal(t, HarnessArtifactResult{
-		Platform: platformClaude, Artifact: ArtifactHarnessHookConfig, Status: StatusSkipped, Action: ActionInstall,
-		Note: "existing config not managed by Armature",
+		platform: platformClaude, artifact: artifactHarnessHookConfig, status: statusSkipped, action: actionInstall,
+		note: "existing config not managed by Armature",
 	}, results[2])
 	require.Equal(t, []string{"Skipped harness hook config for claude (not managed by Armature)\n"}, log.prints)
 	require.Empty(t, log.writes)
 
 	log = &harnessLog{owned: true, writeErr: errors.New("write broke")}
-	results, err = log.run(Plan{Rows: []platformRow{claudeRow(ActionSkip, ActionSkip, ActionInstall)}}, false, "", nil)
+	results, err = log.run(harnessPlan{Rows: []platformRow{claudeRow(actionSkip, actionSkip, actionInstall)}}, false, "", nil)
 	require.EqualError(t, err, "write harness hook config for claude: write broke")
-	require.Equal(t, "write broke", results[2].Error)
-	require.Equal(t, StatusError, results[2].Status)
+	require.Equal(t, "write broke", results[2].failure)
+	require.Equal(t, statusError, results[2].status)
 }
 
 func TestRunHarnessRecordsRowsInOrder_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	log := &harnessLog{owned: false}
-	plan := Plan{Rows: []platformRow{
-		{Platform: platformClaude, Skills: ActionUnsupported, PluginMetadata: ActionUnsupported, HarnessHookConfig: ActionSkip},
-		{Platform: platformCodex, Skills: ActionUnsupported, PluginMetadata: ActionUnsupported, HarnessHookConfig: ActionInstall},
+	plan := harnessPlan{Rows: []platformRow{
+		{platform: platformClaude, Skills: actionUnsupported, PluginMetadata: actionUnsupported, HarnessHookConfig: actionSkip},
+		{platform: platformCodex, Skills: actionUnsupported, PluginMetadata: actionUnsupported, HarnessHookConfig: actionInstall},
 	}}
 	results, err := log.run(plan, false, "", nil)
 	require.NoError(t, err)
-	require.Equal(t, []ArtifactKind{
-		ArtifactSkills, ArtifactPluginMetadata, ArtifactHarnessHookConfig,
-		ArtifactSkills, ArtifactPluginMetadata, ArtifactHarnessHookConfig,
-	}, []ArtifactKind{
-		results[0].Artifact, results[1].Artifact, results[2].Artifact,
-		results[3].Artifact, results[4].Artifact, results[5].Artifact,
+	require.Equal(t, []artifactKind{
+		artifactSkills, artifactPluginMetadata, artifactHarnessHookConfig,
+		artifactSkills, artifactPluginMetadata, artifactHarnessHookConfig,
+	}, []artifactKind{
+		results[0].artifact, results[1].artifact, results[2].artifact,
+		results[3].artifact, results[4].artifact, results[5].artifact,
 	})
-	require.Equal(t, platformCodex, results[5].Platform)
-	require.Equal(t, "existing config not managed by Armature", results[5].Note)
+	require.Equal(t, platformCodex, results[5].platform)
+	require.Equal(t, "existing config not managed by Armature", results[5].note)
 	require.Equal(t, []string{"codex"}, log.opens)
 
 	log = &harnessLog{}
-	results, err = log.run(Plan{Rows: []platformRow{claudeRow(ActionKind("later"), ActionInstall, ActionSkip)}}, false, "", nil)
+	results, err = log.run(harnessPlan{Rows: []platformRow{claudeRow(actionKind("later"), actionInstall, actionSkip)}}, false, "", nil)
 	require.NoError(t, err)
-	require.Equal(t, ArtifactPluginMetadata, results[0].Artifact)
+	require.Equal(t, artifactPluginMetadata, results[0].artifact)
 	require.Len(t, results, 2)
 }
 
 func TestRunHarnessUnknownActionIsOmitted_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
-	skipped := recordArtifact(nil, platformClaude, ArtifactSkills, ActionSkip)
-	require.Equal(t, StatusSkipped, skipped[0].Status)
-	unsupported := recordArtifact(nil, platformClaude, ArtifactSkills, ActionUnsupported)
-	require.Equal(t, StatusUnsupported, unsupported[0].Status)
-	require.Nil(t, recordArtifact(nil, platformClaude, ArtifactSkills, ActionInstall))
-	require.Nil(t, recordArtifact(nil, platformClaude, ArtifactSkills, ActionKind("other")))
+	skipped := recordArtifact(nil, platformClaude, artifactSkills, actionSkip)
+	require.Equal(t, statusSkipped, skipped[0].status)
+	unsupported := recordArtifact(nil, platformClaude, artifactSkills, actionUnsupported)
+	require.Equal(t, statusUnsupported, unsupported[0].status)
+	require.Nil(t, recordArtifact(nil, platformClaude, artifactSkills, actionInstall))
+	require.Nil(t, recordArtifact(nil, platformClaude, artifactSkills, actionKind("other")))
 }

@@ -281,15 +281,6 @@ func shouldRollbackConfigFailure(committed bool) bool {
 	return !committed
 }
 
-// CollapseConfigCommittedError is the failure used once the flatten commit has landed.
-func collapseConfigCommittedError(cause error, worktree, backup string) error {
-	return fmt.Errorf(
-		"collapse migration committed successfully but set git config failed: %w; "+
-			"run 'git config armature.ops-worktree-path %s' to complete migration (backup at %s)",
-		cause, worktree, backup,
-	)
-}
-
 // CollapseRoots are the ops paths a collapse flatten may stage or restore.
 func collapseRoots() []string {
 	return []string{"ops", "templates", "hooks", "review", "sources", "config.json"}
@@ -625,22 +616,10 @@ func strandedBackupNote(names []string) (string, bool) {
 	return fmt.Sprintf("Note: stranded migration backups remain: %s\n", strings.Join(names, ", ")), true
 }
 
-// HumanArtifactLine is the human line for a skipped or unsupported harness artifact.
-func humanArtifactLine(r HarnessArtifactResult) (string, bool) {
-	if r.Status != StatusUnsupported && r.Status != StatusSkipped {
-		return "", false
-	}
-	msg := string(r.Status)
-	if r.Note != "" {
-		msg = r.Note
-	}
-	return fmt.Sprintf("  %s (%s): %s\n", r.Artifact, r.Platform, msg), true
-}
-
 // HarnessRequest maps CLI flags onto a PlanRequest. Names are parsed; an empty list stays empty
 // so BuildPlan applies its default platforms.
 func harnessRequest(names []string, global, withHooks bool) (planRequest, error) {
-	var platforms []Platform
+	var platforms []platform
 	for _, name := range names {
 		parsed, err := parsePlatform(name)
 		if err != nil {
@@ -656,7 +635,7 @@ func harnessRequest(names []string, global, withHooks bool) (planRequest, error)
 }
 
 // RejectUnsupportedRequest refuses an explicit platform list whose requested artifacts are all unsupported.
-func rejectUnsupportedRequest(requested []string, plan Plan, withHooks bool) error {
+func rejectUnsupportedRequest(requested []string, plan harnessPlan, withHooks bool) error {
 	if len(requested) == 0 {
 		return nil
 	}
@@ -664,19 +643,19 @@ func rejectUnsupportedRequest(requested []string, plan Plan, withHooks bool) err
 		if rowHasRequestedArtifact(row.Skills, row.PluginMetadata, row.HarnessHookConfig, withHooks) {
 			continue
 		}
-		return fmt.Errorf("platform %s has no supported requested artifacts", row.Platform)
+		return fmt.Errorf("platform %s has no supported requested artifacts", row.platform)
 	}
 	return nil
 }
 
-func rowHasRequestedArtifact(skills, plugin, hooks ActionKind, withHooks bool) bool {
-	if skills != ActionUnsupported {
+func rowHasRequestedArtifact(skills, plugin, hooks actionKind, withHooks bool) bool {
+	if skills != actionUnsupported {
 		return true
 	}
-	if plugin != ActionUnsupported {
+	if plugin != actionUnsupported {
 		return true
 	}
-	if withHooks && hooks != ActionUnsupported {
+	if withHooks && hooks != actionUnsupported {
 		return true
 	}
 	return false

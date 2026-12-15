@@ -17,13 +17,13 @@ type harnessFX struct {
 	printf       func(format string, args ...any)
 }
 
-// RunHarness deploys one harness plan. repoPath is the checkout. When global
+// runHarness deploys one harness plan. repoPath is the checkout. When global
 // is set, home is the destination root and homeErr is the failure to resolve
 // it; otherwise the destination root is repoPath. The callbacks perform
 // deploys, ownership checks, and printing. This function does not touch the
 // filesystem, git, the network, or the clock.
-func RunHarness(
-	plan Plan,
+func runHarness(
+	plan harnessPlan,
 	repoPath string,
 	global bool,
 	home string,
@@ -83,51 +83,51 @@ func runHarnessRow(results []HarnessArtifactResult, row platformRow, dest, repo 
 }
 
 func runSkills(results []HarnessArtifactResult, row platformRow, destBase, repo string, fx harnessFX) ([]HarnessArtifactResult, error) {
-	if row.Skills != ActionInstall {
-		return recordArtifact(results, row.Platform, ArtifactSkills, row.Skills), nil
+	if row.Skills != actionInstall {
+		return recordArtifact(results, row.platform, artifactSkills, row.Skills), nil
 	}
-	name := string(row.Platform)
+	name := string(row.platform)
 	dest := filepath.Join(destBase, ".claude", "skills")
 	if err := fx.deploySkills(dest); err != nil {
-		return failHarness(results, row.Platform, ArtifactSkills, "deploy skills", name, err)
+		return failHarness(results, row.platform, artifactSkills, "deploy skills", name, err)
 	}
 	if err := fx.deployFlat(dest); err != nil {
-		return failHarness(results, row.Platform, ArtifactSkills, "deploy flat skills", name, err)
+		return failHarness(results, row.platform, artifactSkills, "deploy flat skills", name, err)
 	}
 	if err := fx.deployRepo(repo, dest); err != nil {
-		return failHarness(results, row.Platform, ArtifactSkills, "deploy repo agent skills", name, err)
+		return failHarness(results, row.platform, artifactSkills, "deploy repo agent skills", name, err)
 	}
-	results = append(results, installedArtifact(row.Platform, ArtifactSkills, fmt.Sprintf("Deployed to %s", dest)))
+	results = append(results, installedArtifact(row.platform, artifactSkills, fmt.Sprintf("Deployed to %s", dest)))
 	fx.printf("Deployed skills to %s for %s\n", dest, name)
 	return results, nil
 }
 
 func runPlugin(results []HarnessArtifactResult, row platformRow, destBase string, fx harnessFX) ([]HarnessArtifactResult, error) {
-	if row.PluginMetadata != ActionInstall {
-		return recordArtifact(results, row.Platform, ArtifactPluginMetadata, row.PluginMetadata), nil
+	if row.PluginMetadata != actionInstall {
+		return recordArtifact(results, row.platform, artifactPluginMetadata, row.PluginMetadata), nil
 	}
-	name := string(row.Platform)
+	name := string(row.platform)
 	pluginName, err := fx.pluginName()
 	if err != nil {
 		return results, fmt.Errorf("extract plugin name: %w", err)
 	}
 	dest := filepath.Join(destBase, ".claude", "plugins", pluginName)
 	if err := fx.deployPlugin(dest); err != nil {
-		return failHarness(results, row.Platform, ArtifactPluginMetadata, "deploy plugin metadata", name, err)
+		return failHarness(results, row.platform, artifactPluginMetadata, "deploy plugin metadata", name, err)
 	}
-	results = append(results, installedArtifact(row.Platform, ArtifactPluginMetadata, fmt.Sprintf("Deployed to %s", dest)))
+	results = append(results, installedArtifact(row.platform, artifactPluginMetadata, fmt.Sprintf("Deployed to %s", dest)))
 	fx.printf("Deployed plugin configuration to %s for %s\n", dest, name)
 	return results, nil
 }
 
 func runHook(results []HarnessArtifactResult, row platformRow, destBase string, fx harnessFX) ([]HarnessArtifactResult, error) {
-	if row.HarnessHookConfig != ActionInstall {
-		return recordArtifact(results, row.Platform, ArtifactHarnessHookConfig, row.HarnessHookConfig), nil
+	if row.HarnessHookConfig != actionInstall {
+		return recordArtifact(results, row.platform, artifactHarnessHookConfig, row.HarnessHookConfig), nil
 	}
-	name := string(row.Platform)
+	name := string(row.platform)
 	owns, write, err := fx.openHook(name)
 	if err != nil {
-		return failHarness(results, row.Platform, ArtifactHarnessHookConfig, "create adapter", name, err)
+		return failHarness(results, row.platform, artifactHarnessHookConfig, "create adapter", name, err)
 	}
 	owned, err := owns(destBase)
 	if err != nil {
@@ -135,62 +135,62 @@ func runHook(results []HarnessArtifactResult, row platformRow, destBase string, 
 	}
 	if !owned {
 		results = append(results, HarnessArtifactResult{
-			Platform: row.Platform,
-			Artifact: ArtifactHarnessHookConfig,
-			Status:   StatusSkipped,
-			Action:   ActionInstall,
-			Note:     "existing config not managed by Armature",
+			platform: row.platform,
+			artifact: artifactHarnessHookConfig,
+			status:   statusSkipped,
+			action:   actionInstall,
+			note:     "existing config not managed by Armature",
 		})
 		fx.printf("Skipped harness hook config for %s (not managed by Armature)\n", name)
 		return results, nil
 	}
 	if err := write(destBase); err != nil {
-		return failHarness(results, row.Platform, ArtifactHarnessHookConfig, "write harness hook config", name, err)
+		return failHarness(results, row.platform, artifactHarnessHookConfig, "write harness hook config", name, err)
 	}
-	results = append(results, installedArtifact(row.Platform, ArtifactHarnessHookConfig, ""))
+	results = append(results, installedArtifact(row.platform, artifactHarnessHookConfig, ""))
 	fx.printf("Deployed harness hook config for %s\n", name)
 	return results, nil
 }
 
-func recordArtifact(results []HarnessArtifactResult, platform Platform, artifact ArtifactKind, action ActionKind) []HarnessArtifactResult {
+func recordArtifact(results []HarnessArtifactResult, platform platform, artifact artifactKind, action actionKind) []HarnessArtifactResult {
 	switch action {
-	case ActionInstall:
+	case actionInstall:
 		return results
-	case ActionUnsupported:
-		return append(results, quietArtifact(platform, artifact, StatusUnsupported, action))
-	case ActionSkip:
-		return append(results, quietArtifact(platform, artifact, StatusSkipped, action))
+	case actionUnsupported:
+		return append(results, quietArtifact(platform, artifact, statusUnsupported, action))
+	case actionSkip:
+		return append(results, quietArtifact(platform, artifact, statusSkipped, action))
 	}
 	return results
 }
 
-func quietArtifact(platform Platform, artifact ArtifactKind, status ArtifactStatus, action ActionKind) HarnessArtifactResult {
-	return HarnessArtifactResult{Platform: platform, Artifact: artifact, Status: status, Action: action}
+func quietArtifact(platform platform, artifact artifactKind, status artifactStatus, action actionKind) HarnessArtifactResult {
+	return HarnessArtifactResult{platform: platform, artifact: artifact, status: status, action: action}
 }
 
-func installedArtifact(platform Platform, artifact ArtifactKind, note string) HarnessArtifactResult {
+func installedArtifact(platform platform, artifact artifactKind, note string) HarnessArtifactResult {
 	return HarnessArtifactResult{
-		Platform: platform,
-		Artifact: artifact,
-		Status:   StatusOK,
-		Action:   ActionInstall,
-		Note:     note,
+		platform: platform,
+		artifact: artifact,
+		status:   statusOK,
+		action:   actionInstall,
+		note:     note,
 	}
 }
 
 func failHarness(
 	results []HarnessArtifactResult,
-	platform Platform,
-	artifact ArtifactKind,
+	platform platform,
+	artifact artifactKind,
 	verb, platformName string,
 	err error,
 ) ([]HarnessArtifactResult, error) {
 	results = append(results, HarnessArtifactResult{
-		Platform: platform,
-		Artifact: artifact,
-		Status:   StatusError,
-		Action:   ActionInstall,
-		Error:    err.Error(),
+		platform: platform,
+		artifact: artifact,
+		status:   statusError,
+		action:   actionInstall,
+		failure:  err.Error(),
 	})
 	return results, fmt.Errorf("%s for %s: %w", verb, platformName, err)
 }

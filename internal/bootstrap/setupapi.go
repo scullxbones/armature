@@ -1,39 +1,91 @@
 package bootstrap
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
-// PrepareHarness validates bootstrap CLI flags and returns the harness plan.
-func PrepareHarness(names []string, global, withHooks bool) (Plan, error) {
+// PrepareHarness validates bootstrap flags and returns the harness deploy.
+// Call the function after repo setup. global selects the destination root
+// the returned function receives; the plan itself is fixed here so an unknown
+// platform fails before any repo writes.
+func PrepareHarness(names []string, global, withHooks bool) (
+	func(
+		repoPath string,
+		global bool,
+		home string,
+		homeErr error,
+		deploySkills func(dest string) error,
+		deployFlat func(dest string) error,
+		deployRepo func(repoPath, dest string) error,
+		pluginName func() (string, error),
+		deployPlugin func(dest string) error,
+		openHook func(platform string) (owns func(destBase string) (bool, error), write func(destBase string) error, err error),
+		printf func(format string, args ...any),
+	) ([]HarnessArtifactResult, error),
+	error,
+) {
+	planned, err := prepareHarness(names, global, withHooks)
+	if err != nil {
+		return nil, err
+	}
+	return func(
+		repoPath string,
+		global bool,
+		home string,
+		homeErr error,
+		deploySkills func(dest string) error,
+		deployFlat func(dest string) error,
+		deployRepo func(repoPath, dest string) error,
+		pluginName func() (string, error),
+		deployPlugin func(dest string) error,
+		openHook func(platform string) (owns func(destBase string) (bool, error), write func(destBase string) error, err error),
+		printf func(format string, args ...any),
+	) ([]HarnessArtifactResult, error) {
+		return runHarness(
+			planned, repoPath, global, home, homeErr,
+			deploySkills, deployFlat, deployRepo, pluginName, deployPlugin, openHook, printf,
+		)
+	}, nil
+}
+
+func prepareHarness(names []string, global, withHooks bool) (harnessPlan, error) {
 	req, err := harnessRequest(names, global, withHooks)
 	if err != nil {
-		return Plan{}, err
+		return harnessPlan{}, err
 	}
-	plan, err := buildPlan(req)
+	planned, err := buildPlan(req)
 	if err != nil {
-		return Plan{}, err
+		return harnessPlan{}, err
 	}
-	if err := rejectUnsupportedRequest(names, plan, withHooks); err != nil {
-		return Plan{}, err
+	if err := rejectUnsupportedRequest(names, planned, withHooks); err != nil {
+		return harnessPlan{}, err
 	}
-	return plan, nil
+	return planned, nil
 }
 
-// Guard refuses an ops-branch checkout, or a dirty code worktree when checkDirty is set.
-func Guard(branch string, known bool, repo string, checkDirty, dirty bool) error {
-	if !checkDirty {
-		if decision := planBranchGuard(branchFacts{Branch: branch, Known: known, RepoPath: repo}); decision.Refuse {
-			return errors.New(decision.Message)
-		}
-		return nil
+// Guard refuses an ops-branch checkout, then a dirty code worktree, then a
+// custom pre-collapse worktree. inspect runs only after the branch is
+// accepted. context runs only after the tree is clean. The returned string
+// is a custom collapsed worktree path, or empty.
+func Guard(
+	branch string,
+	known bool,
+	repo string,
+	inspect func() (dirty bool, err error),
+	context func() (resolved bool, path, base string, unmigrated bool),
+) (string, error) {
+	if decision := planBranchGuard(branchFacts{Branch: branch, Known: known, RepoPath: repo}); decision.Refuse {
+		return "", errors.New(decision.Message)
+	}
+	dirty, err := inspect()
+	if err != nil {
+		return "", err
 	}
 	if decision := planDirtyGuard(dirty); decision.Refuse {
-		return errors.New(decision.Message)
+		return "", errors.New(decision.Message)
 	}
-	return nil
-}
-
-// Context returns a custom collapsed worktree path, or a refusal.
-func Context(resolved bool, path, base string, unmigrated bool) (string, error) {
+	resolved, path, base, unmigrated := context()
 	decision := planContext(contextFacts{
 		Resolved: resolved, WorktreePath: path, WorktreeBase: base, Unmigrated: unmigrated,
 	})
@@ -46,46 +98,50 @@ func Context(resolved bool, path, base string, unmigrated bool) (string, error) 
 // Legacy reports whether a single-branch tree is migrated, whether its index is touched,
 // and the stdout format (one %s for the backup path).
 func Legacy(collapsed, missing, notDir bool, entries int, statErr, readErr string, tracked bool) (bool, bool, string, error) {
-	plan := planLegacy(legacyFacts{
+	planned := planLegacy(legacyFacts{
 		CollapsedMarker: collapsed, OpsMissing: missing, OpsNotDir: notDir,
 		OpsEntries: entries, StatErr: statErr, OpsReadErr: readErr,
 	})
-	if plan.Fail != "" {
-		return false, false, "", errors.New(plan.Fail)
+	if planned.Fail != "" {
+		return false, false, "", errors.New(planned.Fail)
 	}
-	if !plan.Proceed {
+	if !planned.Proceed {
 		return false, false, "", nil
 	}
 	return true, planLegacyTrack(tracked).TouchIndex, "Migrated legacy single-branch .armature layout to timestamped backup at %s\n", nil
 }
 
-// Collapse decides a dual-branch collapse. When probe is set, only need is meaningful:
-// the caller should read dirty status before calling again with probe false.
-// inner is 0 missing, 1 present, 2 unreadable.
+// Collapse decides a dual-branch collapse. inner is 0 missing, 1 present, 2 unreadable.
+// readDirty runs only when dirty status can change the decision. On success, skip means
+// there is nothing to collapse. Otherwise debris, the debris commit message, the two
+// stdout formats (each one %s for the backup path), and the exclude add, remove, and
+// warning format are set.
 func Collapse(
 	armFile bool,
 	inner int,
-	innerErr, dirtyErr string,
-	paths []string,
-	untracked, ignored []bool,
-	probe bool,
-) (bool, bool, []string, string, string, string, string, string, string, error) {
-	facts := collapseFacts{ArmGit: gitMarkerOf(armFile), Inner: innerCode(inner), InnerErr: innerErr, DirtyErr: dirtyErr}
-	if probe {
-		return needsCollapseDirt(facts), false, nil, "", "", "", "", "", "", nil
+	innerErr string,
+	readDirty func() (paths []string, untracked, ignored []bool, err error),
+) (skip bool, debris []string, commit, dualFmt, guideFmt, add, remove, warn string, err error) {
+	facts := collapseFacts{ArmGit: gitMarkerOf(armFile), Inner: innerCode(inner), InnerErr: innerErr}
+	if needsCollapseDirt(facts) {
+		paths, untracked, ignored, dirtyErr := readDirty()
+		if dirtyErr != nil {
+			facts.DirtyErr = dirtyErr.Error()
+		} else {
+			for i, path := range paths {
+				facts.Dirty = append(facts.Dirty, dirtyPath{Path: path, Untracked: untracked[i], Ignored: ignored[i]})
+			}
+		}
 	}
-	for i, path := range paths {
-		facts.Dirty = append(facts.Dirty, dirtyPath{Path: path, Untracked: untracked[i], Ignored: ignored[i]})
-	}
-	plan, err := planCollapse(facts)
+	planned, err := planCollapse(facts)
 	if err != nil {
-		return false, false, nil, "", "", "", "", "", "", err
+		return false, nil, "", "", "", "", "", "", err
 	}
-	if plan.Skip {
-		return false, true, nil, "", "", "", "", "", "", nil
+	if planned.Skip {
+		return true, nil, "", "", "", "", "", "", nil
 	}
-	add, remove, warn := dualExclude().Add, dualExclude().Remove, dualExclude().WarnFormat
-	return false, false, plan.Debris, commitSourcesDebris,
+	add, remove, warn = dualExclude().Add, dualExclude().Remove, dualExclude().WarnFormat
+	return false, planned.Debris, commitSourcesDebris,
 		"Migrated dual-branch .arm/.armature layout to collapsed .armature at timestamped backup %s\n",
 		"safety snapshot of the pre-migration ops worktree left at %s; " +
 			"its contents are committed on the _armature branch — safe to delete once you've verified the collapsed layout\n",
@@ -119,32 +175,23 @@ func Flatten(innerExists, legacyConfig bool) (bool, bool, string, []string) {
 
 // HumanLine is the human line for a skipped or unsupported harness artifact.
 func HumanLine(result HarnessArtifactResult) (string, bool) {
-	return humanArtifactLine(result)
+	if result.status != statusUnsupported && result.status != statusSkipped {
+		return "", false
+	}
+	msg := string(result.status)
+	if result.note != "" {
+		msg = result.note
+	}
+	return fmt.Sprintf("  %s (%s): %s\n", result.artifact, result.platform, msg), true
 }
 
 // ConfigError is the failure used once the flatten commit has landed.
 func ConfigError(cause error, worktree, backup string) error {
-	return collapseConfigCommittedError(cause, worktree, backup)
-}
-
-// Drive is an ordered list of setup effects.
-type Drive struct {
-	fresh bool
-	steps []step
-}
-
-// Len is the number of effects.
-func (d Drive) Len() int { return len(d.steps) }
-
-// At returns one effect. source is "legacy" or "default" for config writes.
-func (d Drive) At(i int) (kind, scope, msg, source string, stage []string) {
-	item := d.steps[i]
-	return string(item.Kind), item.Scope, item.CommitMsg, sourceName(item.configSource), append([]string(nil), item.Stage...)
-}
-
-// Status is the repo-setup status and human line for the collapsed flag after any chained migration.
-func (d Drive) Status(collapsed bool) (string, string) {
-	return statusLine(d.fresh, collapsed)
+	return fmt.Errorf(
+		"collapse migration committed successfully but set git config failed: %w; "+
+			"run 'git config armature.ops-worktree-path %s' to complete migration (backup at %s)",
+		cause, worktree, backup,
+	)
 }
 
 func sourceName(src configSource) string {
@@ -154,27 +201,57 @@ func sourceName(src configSource) string {
 	return "default"
 }
 
-// Layout chooses the ops worktree. Exclude edits are drive steps: kind "exclude",
-// scope is the pattern to add, msg is the pattern to remove, and source is the warning format.
-func Layout(repo, custom, rel string, relErr, dual, already, preexisting bool) (string, string, bool, Drive) {
-	plan := planLayout(layoutFacts{
+func stepView(item step) (kind, scope, msg, source string, stage []string) {
+	return string(item.Kind), item.Scope, item.CommitMsg, sourceName(item.configSource), append([]string(nil), item.Stage...)
+}
+
+// Layout chooses the ops worktree. Call exclude after the worktree add.
+// exclude invokes apply once per .git/info/exclude edit: add, remove, and the warning format.
+func Layout(
+	repo, custom, rel string,
+	relErr, dual, already, preexisting bool,
+) (worktree, issues string, collapsed bool, exclude func(apply func(add, remove, warn string))) {
+	planned := planLayout(layoutFacts{
 		RepoPath: repo, CustomPath: custom, CustomRel: rel, CustomRelErr: relErr,
 		DualMigrated: dual, AlreadyCollapsed: already, PreExistingArm: preexisting,
 	})
-	steps := make([]step, 0, len(plan.Excludes))
-	for _, ex := range plan.Excludes {
-		steps = append(steps, step{Kind: "exclude", Scope: ex.Add, CommitMsg: ex.Remove, Stage: []string{ex.WarnFormat}})
+	exclude = func(apply func(add, remove, warn string)) {
+		for _, ex := range planned.Excludes {
+			apply(ex.Add, ex.Remove, ex.WarnFormat)
+		}
 	}
-	return plan.WorktreePath, plan.IssuesDir, plan.Collapsed, Drive{steps: steps}
+	return planned.WorktreePath, planned.IssuesDir, planned.Collapsed, exclude
 }
 
-// Scaffold orders repo scaffolding. load is 0 unused, 1 parsed, 2 missing, 3 invalid.
-func Scaffold(collapsed, migrated, backup, dual, opsOK bool, entries int, configMissing bool, load int) Drive {
-	plan := planScaffold(scaffoldFacts{
+// Scaffold runs repo scaffolding in order. load is 0 unused, 1 parsed, 2 missing, 3 invalid.
+// collapsedNow is read when the status line is printed, after any chained collapse.
+func Scaffold(
+	collapsed, migrated, backup, dual, opsOK bool,
+	entries int,
+	configMissing bool,
+	load int,
+	collapsedNow func() bool,
+	prepare func(stage []string) error,
+	warn func(),
+	note func(msg string),
+	printStatus func(status, format string),
+	copyLegacy func(msg string) error,
+	writeConfig func(source string) error,
+	commit func(kind, scope, msg string, stage []string) error,
+	gitignore func() error,
+	schema func() error,
+	hookTemplates func() error,
+	installHooks func() error,
+	obsoleteHooks func() error,
+	worker func() error,
+	chain func() error,
+	scaffolding func() error,
+) error {
+	planned := planScaffold(scaffoldFacts{
 		Collapsed: collapsed, LegacyMigrated: migrated, HasBackup: backup, DualMigrated: dual,
 		OpsReadOK: opsOK, OpsEntries: entries, ConfigMissing: configMissing, legacyLoad: loadCode(load),
 	})
-	steps := append([]step(nil), plan.Steps...)
+	steps := append([]step(nil), planned.Steps...)
 	for i := range steps {
 		switch steps[i].Kind {
 		case stepPrepareDirs:
@@ -185,7 +262,22 @@ func Scaffold(collapsed, migrated, backup, dual, opsOK bool, entries int, config
 			steps[i].CommitMsg = "Note: stranded migration backups remain: %s\n"
 		}
 	}
-	return Drive{fresh: plan.Fresh, steps: steps}
+	for _, item := range steps {
+		kind, scope, msg, source, stage := stepView(item)
+		print := func() {}
+		if item.Kind == stepPrintStatus {
+			status, format := statusLine(planned.Fresh, collapsedNow())
+			print = func() { printStatus(status, format) }
+		}
+		if err := execStep(
+			kind, scope, msg, source, stage,
+			prepare, warn, note, print, copyLegacy, writeConfig, commit,
+			gitignore, schema, hookTemplates, installHooks, obsoleteHooks, worker, chain, scaffolding,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func loadCode(load int) legacyLoad {
