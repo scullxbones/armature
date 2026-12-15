@@ -19,6 +19,14 @@ func TestDoctorD14Guidance_REQ_THINCMD(t *testing.T) {
 	_, sug = DoctorD14Guidance([]string{"R -> P"}, nil, PlanOpts{})
 	assert.Equal(t, []string{FallbackGuidance}, sug)
 
+	// A subject the graph does not contain has an empty plan, so the
+	// explanation stays the standing text.
+	unknown := Graph{"P": {Status: ops.StatusMerged}}
+	expl, sug = DoctorD14Guidance([]string{"missing -> P"}, unknown, PlanOpts{})
+	assert.Equal(t, d14ExplanationText(), expl)
+	assert.NotContains(t, expl, TreeRepairGuidance)
+	assert.Equal(t, FindingHeaderPrefix+"missing -> P", sug[0])
+
 	allMerged := Graph{
 		"P": {Status: "merged", Children: []string{"R"}},
 		"R": {Status: "done", Parent: "P", Children: []string{"C"}},
