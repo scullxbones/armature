@@ -1973,7 +1973,7 @@
       ]
     },
     "internal/review": {
-      "count": 84,
+      "count": 85,
       "names": [
         "AnnotateValidateError",
         "AttachGateEvidence",
@@ -2032,6 +2032,7 @@
         "NotSatisfied",
         "ParseAcceptanceCriteria",
         "PartiallySatisfied",
+        "PlanPrepare",
         "PlanRecord",
         "Prepare",
         "RecordInput",
@@ -2528,6 +2529,7 @@
         "ReconcileResult.Unrecognized",
         "ReconcileWithLocalEvidence",
         "RegisteredPaths",
+        "RemoveAtPath",
         "Resolution",
         "ResolveGitDir",
         "SamePath",
