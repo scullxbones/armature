@@ -2465,7 +2465,7 @@
       ]
     },
     "internal/worktree": {
-      "count": 68,
+      "count": 69,
       "names": [
         "Ambiguous",
         "ApplyMitigations",
@@ -2478,6 +2478,7 @@
         "CanonicalPath",
         "CanonicalRoot",
         "DecideGC",
+        "GCEnvelope",
         "HasPrunableRegistration",
         "IsUnderRoot",
         "IssueFacts",
