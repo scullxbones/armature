@@ -6,6 +6,7 @@ import (
 
 	"github.com/scullxbones/armature/internal/delivery"
 	armerrors "github.com/scullxbones/armature/internal/errors"
+	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
 	"github.com/spf13/cobra"
 )
@@ -36,95 +37,7 @@ base must ancestor tip, and the range must be non-empty.`,
 		},
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() { err = mapDeliveryError(err) }()
-			if issueID == "" {
-				return fmt.Errorf(`required flag(s) "issue" not set`)
-			}
-			if base == "" || tip == "" {
-				return fmt.Errorf(`required flag(s) "base" and "tip" not set`)
-			}
-
-			state := mustState(cmd)
-			appCtx := state.ctx
-			workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
-			if err != nil {
-				return err
-			}
-
-			liveIssue, allOps, replayErr := replayIssueOps(appCtx.IssuesDir, issueID)
-			if replayErr != nil {
-				return replayErr
-			}
-
-			currentStatus := ""
-			if liveIssue != nil {
-				currentStatus = liveIssue.Status
-			}
-			if leaseStatusAllowsOwnerGate(currentStatus) {
-				if err := requirePublishedOwner(appCtx, issueID, workerID); err != nil {
-					return err
-				}
-			}
-
-			payload := ops.Payload{
-				To:   ops.StatusDone,
-				Base: base,
-				Tip:  tip,
-			}
-			if liveIssue != nil {
-				payload.Outcome = liveIssue.Outcome
-				payload.Branch = liveIssue.Branch
-				payload.PR = liveIssue.PR
-				if liveIssue.Status == ops.StatusDone {
-					payload.IntegrationBranch = liveIssue.IntegrationBranch
-				}
-			}
-			if payload.IntegrationBranch == "" {
-				payload.IntegrationBranch = appCtx.Config.IntegrationBranchOrDefault()
-			}
-
-			if replayErr == nil && liveIssue != nil {
-				if ops.IdenticalTransition(allOps, issueID, liveIssue.Status, liveIssue.Outcome, liveIssue.Branch, liveIssue.PR, payload) {
-					writeCommandResult(cmd, map[string]any{"issue": issueID, "status": ops.StatusDone, "noop": true},
-						"no-op: identical payload, nothing appended\n")
-					return nil
-				}
-			}
-
-			if err := writeDeliverySnapshot(appCtx.RepoPath, issueID, liveIssueType(liveIssue), &payload); err != nil {
-				return err
-			}
-
-			op := ops.Op{
-				Type: ops.OpTransition, TargetID: issueID, Timestamp: nowEpoch(),
-				WorkerID: workerID,
-				Payload:  payload,
-			}
-			wrote, err := appendHighStakesOpIfAfter(state, logPath, op, func() (bool, error) {
-				live, all, replayErr := replayIssueOps(appCtx.IssuesDir, issueID)
-				if replayErr != nil || live == nil {
-					return true, nil
-				}
-				if ops.IdenticalTransition(all, issueID, live.Status, live.Outcome, live.Branch, live.PR, payload) {
-					return false, nil
-				}
-				return true, nil
-			}, runAfterIntegrate(func() error {
-				if !leaseStatusAllowsOwnerGate(currentStatus) {
-					return nil
-				}
-				return requirePublishedOwner(appCtx, issueID, workerID)
-			}))
-			if err != nil {
-				return err
-			}
-			if !wrote {
-				writeCommandResult(cmd, map[string]any{"issue": issueID, "status": ops.StatusDone, "noop": true},
-					"no-op: identical payload, nothing appended\n")
-				return nil
-			}
-			writeCommandResult(cmd, map[string]string{"issue": issueID, "status": ops.StatusDone},
-				"%s → %s\n", issueID, ops.StatusDone)
-			return nil
+			return runDeliveryRecord(cmd, issueID, base, tip)
 		},
 	}
 
@@ -132,6 +45,52 @@ base must ancestor tip, and the range must be non-empty.`,
 	cmd.Flags().StringVar(&base, "base", "", "delivery base SHA")
 	cmd.Flags().StringVar(&tip, "tip", "", "delivery tip SHA")
 	return cmd
+}
+
+func runDeliveryRecord(cmd *cobra.Command, issueID, base, tip string) error {
+	if issueID == "" {
+		return fmt.Errorf(`required flag(s) "issue" not set`)
+	}
+	if base == "" || tip == "" {
+		return fmt.Errorf(`required flag(s) "base" and "tip" not set`)
+	}
+
+	state := mustState(cmd)
+	appCtx := state.ctx
+	workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
+	if err != nil {
+		return err
+	}
+	live, all, err := replayIssueOps(appCtx.IssuesDir, issueID)
+	if err != nil {
+		return err
+	}
+
+	body, human, err := delivery.RecordDone(
+		live,
+		all,
+		issueID,
+		base,
+		tip,
+		workerID,
+		appCtx.Config.IntegrationBranchOrDefault(),
+		nowEpoch(),
+		func() error { return requirePublishedOwner(appCtx, issueID, workerID) },
+		func(payload *ops.Payload) error {
+			return writeDeliverySnapshot(appCtx.RepoPath, issueID, liveIssueType(live), payload)
+		},
+		func(op ops.Op, proceed func() (bool, error), after func() error) (bool, error) {
+			return appendHighStakesOpIfAfter(state, logPath, op, proceed, runAfterIntegrate(after))
+		},
+		func() (*materialize.Issue, []ops.Op, error) {
+			return replayIssueOps(appCtx.IssuesDir, issueID)
+		},
+	)
+	if err != nil {
+		return err
+	}
+	writeCommandResult(cmd, body, "%s", human)
+	return nil
 }
 
 const codeDelivery1 = "DELIVERY-1"
