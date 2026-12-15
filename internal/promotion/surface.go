@@ -74,7 +74,14 @@ func ClaimRefusal(id string, graph Graph, opts PlanOpts) []string {
 
 // CheckReady verifies R2/R3/R4 for the requested scopes at head.
 // history is the promotion-stop log; armed stops are folded inside.
-func CheckReady(base, head, actionsRunID string, ids []string, issues map[string]ReadyIssue, evidence []ops.GateEvidence, history []ops.PromotionStop, graph Graph) error {
+func CheckReady(
+	base, head, actionsRunID string,
+	ids []string,
+	issues map[string]ReadyIssue,
+	evidence []ops.GateEvidence,
+	history []ops.PromotionStop,
+	graph Graph,
+) error {
 	return checkReady(readyInput{
 		BaseSHA:      base,
 		HeadSHA:      head,

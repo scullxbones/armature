@@ -283,7 +283,8 @@ func TestDoctorCheckGuidance_D14FallbackAndTreeRepair_REQ_TOPTIER_S18_T4(t *test
 	expl, sug = doctorCheckGuidanceFor(doctor.Finding{
 		Check: "D14", Severity: doctor.SeverityWarning, Items: []string{"R -> E"},
 	}, repair, promotion.PlanOpts{})
-	assert.Contains(t, expl, "tree needs repair: open work under a merged ancestor — reopen the merged ancestor chain or cancel/reparent the open child")
+	assert.Contains(t, expl, "tree needs repair: open work under a merged ancestor — "+
+		"reopen the merged ancestor chain or cancel/reparent the open child")
 	assert.Equal(t, "finding: "+"R -> E", sug[0])
 	assert.Equal(t, "arm reopen --issue E", sug[1])
 	assert.NotContains(t, sug, "Option B:")

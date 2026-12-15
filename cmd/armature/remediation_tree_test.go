@@ -171,7 +171,8 @@ func TestMixedTreeRemediationRepairsD14_REQ_TOPTIER_S18_T4(t *testing.T) {
 
 	d14 := doctorD14Explain(t, repo)
 	require.Equal(t, "warning", d14.severity)
-	assert.Contains(t, d14.explanation, "tree needs repair: open work under a merged ancestor — reopen the merged ancestor chain or cancel/reparent the open child")
+	assert.Contains(t, d14.explanation, "tree needs repair: open work under a merged ancestor — "+
+		"reopen the merged ancestor chain or cancel/reparent the open child")
 	require.NotEmpty(t, d14.items)
 	require.True(t, strings.HasPrefix(d14.suggested[0], "finding: "), d14.suggested[0])
 	assert.Contains(t, d14.suggested, "Option A:")
