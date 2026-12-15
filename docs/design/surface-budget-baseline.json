@@ -2416,6 +2416,7 @@
         "CanonicalPath",
         "CanonicalRoot",
         "DecideGC",
+        "GCEnvelope",
         "HasPrunableRegistration",
         "IsUnderRoot",
         "IssueFacts",
