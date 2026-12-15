@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -27,111 +25,11 @@ func newDoctorCmd() *cobra.Command {
 	var explain bool
 
 	cmd := &cobra.Command{
-		Use:   "doctor",
-		Short: "Run repo health checks (D1-D14); --fix reconciles expired claims",
-		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			rootErr := cmd.Root().PersistentPreRunE(cmd, args)
-			if rootErr == nil {
-				return nil
-			}
-
-			repoPath, _ := cmd.Root().PersistentFlags().GetString("repo")
-			if repoPath == "" {
-				repoPath = "."
-			}
-
-			absRepoPath, pathErr := filepath.Abs(repoPath)
-			if pathErr != nil {
-				return pathErr
-			}
-
-			if layout, layoutErr := config.ResolveLayout(armIO(), absRepoPath); layoutErr == nil &&
-				layout.WorktreePath != "" &&
-				!config.DetectUnmigratedLayout(layout.WorktreePath, layout.IssuesDir) {
-				attachExecutionState(cmd, layout)
-				return nil
-			}
-
-			legacyArmaturePath := filepath.Join(absRepoPath, ".armature")
-			legacyOpsPath := filepath.Join(legacyArmaturePath, "ops")
-
-			info, statErr := os.Stat(legacyOpsPath)
-			if statErr == nil && info.IsDir() {
-				legacyCtx := &config.Context{
-					RepoPath:  absRepoPath,
-					IssuesDir: legacyArmaturePath,
-					StateDir:  filepath.Join(legacyArmaturePath, "state"),
-				}
-				state := &executionState{ctx: legacyCtx, tracker: initPushDeps(legacyCtx)}
-				baseCtx := cmd.Context()
-				if baseCtx == nil {
-					baseCtx = context.Background()
-				}
-				cmd.SetContext(context.WithValue(baseCtx, executionStateKey{}, state))
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "legacy single-branch layout detected at %s; run `arm bootstrap` to migrate to dual-branch.\n", legacyOpsPath)
-				return nil
-			}
-
-			return rootErr
-		},
+		Use:               "doctor",
+		Short:             "Run repo health checks (D1-D14); --fix reconciles expired claims",
+		PersistentPreRunE: doctorPreRun,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			appCtx := currentCtx(cmd)
-			issuesDir := appCtx.IssuesDir
-			repoPath := appCtx.RepoPath
-
-			if fix {
-				return runDoctorFix(cmd, appCtx, dryRun)
-			}
-
-			report, err := doctor.Run(armIO(), issuesDir, appCtx.StateDir, repoPath, appCtx.WorktreePath, verbose, time.Now())
-			if err != nil {
-				return mapDoctorLoadError(err)
-			}
-
-			// Product caller of TreeConsistencyViolations: fold every
-			// open/claimed/in-progress under a merged ancestor into D14
-			// (doctor package cannot import promotion — depguard).
-			store := newSnapshotStore(appCtx)
-			index, indexErr := store.ReadIndex()
-			if indexErr != nil {
-				return mapDoctorLoadError(indexErr)
-			}
-			graphCache := newPromotionGraphCache(store, index)
-			graph, graphErr := graphCache.Graph()
-			if graphErr != nil {
-				return mapDoctorLoadError(graphErr)
-			}
-			enrichD14TreeConsistency(&report, graph)
-
-			var explainGraph promotion.Graph
-			var planOpts promotion.PlanOpts
-			if explain {
-				explainGraph = graph
-				viewer := ""
-				if wid, _, werr := resolveWorkerAndLogCmd(cmd); werr == nil {
-					viewer = wid
-				}
-				planOpts = planOptsForRemediation(appCtx, viewer)
-			}
-
-			format, _ := cmd.Root().PersistentFlags().GetString("format")
-
-			if isStructuredFormat(format) {
-				if err := writeDoctorEnvelope(cmd.OutOrStdout(), report, explain, explainGraph, planOpts); err != nil {
-					return err
-				}
-			} else {
-				renderDoctorHuman(cmd, report, verbose, explain, explainGraph, planOpts)
-			}
-
-			// Doctor report is not a Command Failure (ADR 0020 §7).
-			if report.HasErrors() {
-				return skipCommandFailure(fmt.Errorf("doctor: %d error(s) found", countBySeverity(report, doctor.SeverityError)))
-			}
-			if strict && report.HasWarnings() {
-				return skipCommandFailure(fmt.Errorf("doctor --strict: %d warning(s) promoted to errors", countBySeverity(report, doctor.SeverityWarning)))
-			}
-			return nil
+			return runDoctor(cmd, strict, verbose, fix, dryRun, explain)
 		},
 	}
 
@@ -142,6 +40,151 @@ func newDoctorCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "with --fix, list planned fixes without writing any ops")
 	cmd.AddCommand(newDoctorQuarantineCmd())
 	return cmd
+}
+
+func doctorPreRun(cmd *cobra.Command, args []string) error {
+	rootErr := cmd.Root().PersistentPreRunE(cmd, args)
+	resolved, unmigrated, legacyDir, abs, legacyOps, pathErr := doctorPreRunFacts(cmd, rootErr)
+	if pathErr != nil {
+		return pathErr
+	}
+	mode, ctx, stderr := doctor.PreRun(rootErr == nil, resolved, unmigrated, legacyDir, abs, legacyOps)
+	return applyDoctorPreRun(cmd, mode, ctx, stderr, rootErr)
+}
+
+func doctorPreRunFacts(cmd *cobra.Command, rootErr error) (resolved *config.Context, unmigrated, legacyDir bool, abs, legacyOps string, pathErr error) {
+	if rootErr == nil {
+		return nil, false, false, "", "", nil
+	}
+	repoPath, _ := cmd.Root().PersistentFlags().GetString("repo")
+	if repoPath == "" {
+		repoPath = "."
+	}
+	abs, pathErr = filepath.Abs(repoPath)
+	if pathErr != nil {
+		return nil, false, false, "", "", pathErr
+	}
+	if layout, layoutErr := config.ResolveLayout(armIO(), abs); layoutErr == nil {
+		resolved = layout
+		if layout.WorktreePath != "" {
+			unmigrated = config.DetectUnmigratedLayout(layout.WorktreePath, layout.IssuesDir)
+		}
+	}
+	legacyOps = filepath.Join(abs, ".armature", "ops")
+	info, statErr := os.Stat(legacyOps)
+	legacyDir = statErr == nil && info.IsDir()
+	return resolved, unmigrated, legacyDir, abs, legacyOps, nil
+}
+
+func applyDoctorPreRun(cmd *cobra.Command, mode string, ctx *config.Context, stderr string, rootErr error) error {
+	switch mode {
+	case "ok":
+		return nil
+	case "layout":
+		attachExecutionState(cmd, ctx)
+		return nil
+	case "legacy":
+		state := &executionState{ctx: ctx, tracker: initPushDeps(ctx)}
+		baseCtx := cmd.Context()
+		if baseCtx == nil {
+			baseCtx = context.Background()
+		}
+		cmd.SetContext(context.WithValue(baseCtx, executionStateKey{}, state))
+		_, _ = fmt.Fprint(cmd.ErrOrStderr(), stderr)
+		return nil
+	default:
+		return rootErr
+	}
+}
+
+func runDoctor(cmd *cobra.Command, strict, verbose, fix, dryRun, explain bool) error {
+	appCtx := currentCtx(cmd)
+	format, _ := cmd.Root().PersistentFlags().GetString("format")
+	session := &doctorFixSession{cmd: cmd}
+	text, rows, help, exit, skip, err := doctor.Command(
+		fix, dryRun, strict, verbose, explain, isStructuredFormat(format),
+		time.Now(),
+		appCtx.IssuesDir, appCtx.StateDir, appCtx.RepoPath, appCtx.WorktreePath,
+		armIO(),
+		doctorTree(cmd, appCtx, explain),
+		session.worker,
+		session.publish,
+		session.appendOp,
+	)
+	if err != nil {
+		if fix {
+			return err
+		}
+		return mapDoctorLoadError(err)
+	}
+	if rows != nil {
+		if werr := writeCommandEnvelope(cmd.OutOrStdout(), "checks", rows, help, nil); werr != nil {
+			return werr
+		}
+	} else if text != "" {
+		_, _ = fmt.Fprint(cmd.OutOrStdout(), text)
+	}
+	if skip {
+		return skipCommandFailure(exit)
+	}
+	return exit
+}
+
+type doctorFixSession struct {
+	cmd     *cobra.Command
+	id      string
+	logPath string
+	err     error
+	ready   bool
+}
+
+func (s *doctorFixSession) resolve() {
+	if s.ready {
+		return
+	}
+	s.id, s.logPath, s.err = resolveWorkerAndLogCmd(s.cmd)
+	s.ready = true
+}
+
+func (s *doctorFixSession) worker() (string, error) {
+	s.resolve()
+	return s.id, s.err
+}
+
+func (s *doctorFixSession) publish() error {
+	return publishLocalArmatureTipAfter(mustState(s.cmd), skipAfterIntegrate())
+}
+
+func (s *doctorFixSession) appendOp(op ops.Op) error {
+	s.resolve()
+	return appendHighStakesOp(mustState(s.cmd), s.logPath, op, skipAfterIntegrate())
+}
+
+func doctorTree(cmd *cobra.Command, appCtx *config.Context, explain bool) func() ([]string, func(string, []string) (string, []string), error) {
+	return func() ([]string, func(string, []string) (string, []string), error) {
+		store := newSnapshotStore(appCtx)
+		index, err := store.ReadIndex()
+		if err != nil {
+			return nil, nil, err
+		}
+		graph, err := newPromotionGraphCache(store, index).Graph()
+		if err != nil {
+			return nil, nil, err
+		}
+		var guide func(string, []string) (string, []string)
+		if explain {
+			viewer := ""
+			if wid, _, werr := resolveWorkerAndLogCmd(cmd); werr == nil {
+				viewer = wid
+			}
+			opts := planOptsForRemediation(appCtx, viewer)
+			g := graph
+			guide = func(check string, items []string) (string, []string) {
+				return doctorCheckGuidanceFor(doctor.Finding{Check: check, Items: items}, g, opts)
+			}
+		}
+		return promotion.TreeConsistencyViolations(graph), guide, nil
+	}
 }
 
 func newDoctorQuarantineCmd() *cobra.Command {
@@ -208,8 +251,9 @@ func mapDoctorLoadError(err error) error {
 	return err
 }
 
-const doctorCodesHelp = "see docs/validation-codes.md for doctor check codes"
-
+// doctorCheckRow is the json/agent check object. Command builds the same
+// shape in the doctor package; this type stays so the envelope marshal test
+// can name it.
 type doctorCheckRow struct {
 	Check        string          `json:"check"`
 	Severity     doctor.Severity `json:"severity"`
@@ -220,269 +264,16 @@ type doctorCheckRow struct {
 	Suggested    []string        `json:"suggested,omitempty"`
 }
 
-func writeDoctorEnvelope(w io.Writer, report doctor.Report, explain bool, graph promotion.Graph, opts promotion.PlanOpts) error {
-	rows := make([]doctorCheckRow, 0, len(report.Checks))
-	for _, f := range report.Checks {
-		row := doctorCheckRow{
-			Check:        f.Check,
-			Severity:     f.Severity,
-			Message:      f.Message,
-			Items:        f.Items,
-			VerboseItems: f.VerboseItems,
-		}
-		if explain && f.Severity != doctor.SeverityOK {
-			row.Explanation, row.Suggested = doctorCheckGuidanceFor(f, graph, opts)
-		}
-		rows = append(rows, row)
+func doctorCheckGuidanceFor(f doctor.Finding, graph promotion.Graph, opts promotion.PlanOpts) (string, []string) {
+	if f.Check == "D14" {
+		return promotion.DoctorD14Guidance(f.Items, graph, opts)
 	}
-	return writeCommandEnvelope(w, "checks", rows, doctorHelp(report), nil)
+	return doctor.Guidance(f.Check)
 }
-
-func doctorHelp(report doctor.Report) []string {
-	if !report.HasErrors() && !report.HasWarnings() {
-		return []string{"all doctor checks passed", doctorCodesHelp}
-	}
-	return []string{doctorCodesHelp}
-}
-
-func renderDoctorHuman(cmd *cobra.Command, report doctor.Report, verbose, explain bool, graph promotion.Graph, opts promotion.PlanOpts) {
-	for _, f := range report.Checks {
-		icon := "✓"
-		switch f.Severity {
-		case doctor.SeverityWarning:
-			icon = "⚠"
-		case doctor.SeverityError:
-			icon = "✗"
-		}
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s: %s\n", icon, f.Check, f.Message)
-		if explain && f.Severity != doctor.SeverityOK {
-			explanation, suggested := doctorCheckGuidanceFor(f, graph, opts)
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "    Explanation: %s\n", explanation)
-			for _, s := range suggested {
-				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "    Suggested: %s\n", s)
-			}
-		}
-		items := f.Items
-		if verbose && len(f.VerboseItems) > 0 {
-			items = f.VerboseItems
-		}
-		for _, item := range items {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "    - %s\n", item)
-		}
-	}
-}
-
-func doctorCheckGuidanceFor(f doctor.Finding, graph promotion.Graph, opts promotion.PlanOpts) (explanation string, suggested []string) {
-	switch f.Check {
-	case "D1":
-		return "Git commits reference issue IDs that are not done or merged, so history and the issue graph have drifted.",
-			[]string{"arm transition <issue-id> --to done"}
-	case "D2":
-		return "A worker's claim TTL expired without a heartbeat, which can block other workers from taking the issue.",
-			[]string{"arm doctor --fix"}
-	case "D3":
-		return "Ops reference issue IDs that are not in the materialized graph, usually after a revert or a truncated log.",
-			[]string{"arm log --json"}
-	case "D4":
-		return "A child issue names a missing parent, or an issue names itself as its parent (self-parent). D5 only walks blocked_by cycles.",
-			[]string{"arm reparent --issue <child-id> --parent <parent-id>"}
-	case "D5":
-		return "A blocked_by cycle makes every issue in the loop permanently unready.",
-			[]string{"arm unlink --source <issue-id> --dep <issue-id>"}
-	case "D6":
-		return "Uncited issues have no documented origin, so they cannot be promoted until they cite a source or accept citation risk.",
-			[]string{"arm sources link <issue-id> --source-id <source-uuid>"}
-	case "D7":
-		return "Ops were excluded because the log file name does not match the worker ID recorded in the op.",
-			[]string{"mv .armature/ops/<expected>.log .armature/ops/<got>.log"}
-	case "D8":
-		return "Dirty or untracked paths sit outside the active task's declared scope.",
-			[]string{"arm scope-rename or remove the stray path"}
-	case "D9":
-		return "A checkout lives under .worktrees/ with no issue binding, so it is an unmanaged stray worktree.",
-			[]string{"arm claim --issue <issue-id> --worktree <path>; or git worktree remove --force <path>"}
-	case "D10":
-		return "config.json failed a strict decode or a present field is out of range.",
-			[]string{"edit .armature/config.json and re-run arm doctor"}
-	case "D11":
-		return "origin/_armature is missing, local-only ops are stale past local_only_ops_stale_hours, or the ops remote tip could not be verified.",
-			[]string{"arm push-ops"}
-	case "D12":
-		return "The ops worktree is behind origin/_armature so the DAG cannot " +
-				"be confirmed fresh, or origin/_armature could not be fetched so " +
-				"the lag number may be stale. Warnings are ignored; behind is an error.",
-			[]string{"git -C .armature fetch origin _armature && git -C .armature rebase origin/_armature"}
-	case "D13":
-		return "A merged leaf has no stored delivery match, so nothing in git proves its work landed; " +
-				"it predates ADR 0022 or bypassed arm sync / arm merged. It stays merged: doctor never demotes it.",
-			[]string{"arm show --issue <issue-id>"}
-	case "D14":
-		return d14Guidance(f, graph, opts)
-	default:
-		return "Doctor reported a non-OK check; see the validation codes reference for remediation.",
-			[]string{"see docs/validation-codes.md"}
-	}
-}
-
-const d14Explanation = "An issue is still done while its parent is already merged — a stuck " +
-	"done→merged promotion — or open/claimed work sits under a merged ancestor. " +
-	"Merged-under-cancelled parents are not this check."
 
 func enrichD14TreeConsistency(report *doctor.Report, graph promotion.Graph) {
 	if report == nil || graph == nil {
 		return
 	}
-	viol := promotion.TreeConsistencyViolations(graph)
-	if len(viol) == 0 {
-		return
-	}
-	seen := map[string]bool{}
-	var idx = -1
-	for i := range report.Checks {
-		if report.Checks[i].Check == "D14" {
-			idx = i
-			for _, item := range report.Checks[i].Items {
-				seen[item] = true
-			}
-			break
-		}
-	}
-	if idx < 0 {
-		return
-	}
-	f := &report.Checks[idx]
-	for _, v := range viol {
-		if seen[v] {
-			continue
-		}
-		f.Items = append(f.Items, v)
-		seen[v] = true
-	}
-	if len(f.Items) == 0 {
-		return
-	}
-	sort.Strings(f.Items)
-	f.Severity = doctor.SeverityWarning
-	f.Message = "Done or open/claimed work under a merged ancestor"
-}
-
-// Live-lease guidance is emitted once per doctor run, not repeated for each finding.
-func d14Guidance(f doctor.Finding, graph promotion.Graph, opts promotion.PlanOpts) (explanation string, suggested []string) {
-	explanation = d14Explanation
-	if len(f.Items) == 0 || graph == nil {
-		return explanation, []string{promotion.FallbackGuidance}
-	}
-
-	var cmds []string
-	var needsTreeRepair bool
-	seenLiveGuidance := map[string]bool{}
-	for _, item := range f.Items {
-		id := promotion.FindingID(item)
-		plan := promotion.RemediationsPlanOpts(id, graph, opts)
-		if len(plan.Guidance) > 0 {
-			needsTreeRepair = true
-		}
-		var guidance []string
-		for _, g := range plan.Guidance {
-			g = strings.TrimSpace(g)
-			if g == "" {
-				continue
-			}
-			if promotion.IsGuidanceRemediation(g) && strings.Contains(g, " lease on ") {
-				if seenLiveGuidance[g] {
-					continue
-				}
-				seenLiveGuidance[g] = true
-			}
-			guidance = append(guidance, g)
-		}
-		plan.Guidance = guidance
-		// No seenCmd for Options/MoreSteps: each finding keeps its typed plan.
-		cmds = append(cmds, promotion.RenderGroupedNextActions(item, plan)...)
-	}
-	if needsTreeRepair {
-		explanation = d14Explanation + " " + promotion.TreeRepairGuidance
-	}
-	if len(cmds) > 0 {
-		return explanation, cmds
-	}
-	return explanation, []string{promotion.FallbackGuidance}
-}
-
-func runDoctorFix(cmd *cobra.Command, appCtx *config.Context, dryRun bool) error {
-	if err := doctorFixConfigHealth(appCtx); err != nil {
-		return err
-	}
-
-	_, allIssues, err := doctor.LoadState(armIO(), appCtx.IssuesDir, appCtx.StateDir)
-	if err != nil {
-		return err
-	}
-
-	workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
-	if err != nil {
-		return err
-	}
-
-	actions := doctor.PlanFixes(armIO(), allIssues, workerID, time.Now(), appCtx.RepoPath)
-
-	format, _ := cmd.Root().PersistentFlags().GetString("format")
-
-	if dryRun {
-		renderDoctorFixPlan(cmd, format, actions)
-		return nil
-	}
-
-	state := mustState(cmd)
-	if len(actions) == 0 {
-		if err := publishLocalArmatureTipAfter(state, skipAfterIntegrate()); err != nil {
-			return err
-		}
-		renderDoctorFixPlan(cmd, format, actions)
-		return nil
-	}
-	for _, a := range actions {
-		for _, op := range a.Ops {
-			if err := appendHighStakesOp(state, logPath, op, skipAfterIntegrate()); err != nil {
-				return err
-			}
-		}
-	}
-
-	renderDoctorFixPlan(cmd, format, actions)
-	return nil
-}
-
-func renderDoctorFixPlan(cmd *cobra.Command, format string, actions []doctor.FixAction) {
-	if isStructuredFormat(format) {
-		data := marshalIndentOrNil(actions)
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
-		return
-	}
-	if len(actions) == 0 {
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No expired claims to fix.")
-	}
-	for _, a := range actions {
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", a.IssueID, a.Reason)
-	}
-}
-
-func doctorFixConfigHealth(appCtx *config.Context) error {
-	if appCtx == nil {
-		return nil
-	}
-	if err := doctor.UnhealthyConfig(appCtx.IssuesDir); err != nil {
-		return skipCommandFailure(err)
-	}
-	return nil
-}
-
-func countBySeverity(r doctor.Report, s doctor.Severity) int {
-	n := 0
-	for _, f := range r.Checks {
-		if f.Severity == s {
-			n++
-		}
-	}
-	return n
+	doctor.FoldTree(report, promotion.TreeConsistencyViolations(graph))
 }
