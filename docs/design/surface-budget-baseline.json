@@ -2463,7 +2463,7 @@
       ]
     },
     "internal/worktree": {
-      "count": 67,
+      "count": 68,
       "names": [
         "Ambiguous",
         "ApplyMitigations",
@@ -2528,6 +2528,7 @@
         "ReconcileResult.Unrecognized",
         "ReconcileWithLocalEvidence",
         "RegisteredPaths",
+        "RemoveAtPath",
         "Resolution",
         "ResolveGitDir",
         "SamePath",

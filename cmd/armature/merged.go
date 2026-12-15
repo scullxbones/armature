@@ -164,85 +164,42 @@ func removeWorktreeForIssueTracked(repoPath string, issue materialize.Issue, err
 }
 
 func removeWorktreeAtPathTracked(repoPath string, issue materialize.Issue, selectedPath string, errWriter io.Writer) (worktreeRemoveOutcome, error) {
-	items, err := worktree.List(armIO(), repoPath)
-	if err != nil {
-		return worktreeSkipped, fmt.Errorf("revalidate worktree inventory: %w", err)
-	}
-	var selected worktree.Meta
-	found := false
-	for _, item := range items {
-		if worktree.NormalizePath(item.Path) == worktree.NormalizePath(selectedPath) {
-			selected = item
-			found = true
-			break
-		}
-	}
-	if !found {
-		return worktreeSkipped, nil
-	}
-	if selected.Binding != issue.ID {
-		_, _ = fmt.Fprintf(errWriter, "Warning: worktree at %s is now bound to %s, not %s; skipping removal\n",
-			selected.Path, selected.Binding, issue.ID)
-		return worktreeSkipped, nil
-	}
-
-	gitDir, err := worktree.ResolveGitDir(selected.Path)
-	if err != nil {
-		return worktreeSkipped, fmt.Errorf("resolve selected worktree %s: %w", selected.Path, err)
-	}
-	binding, err := worktree.ReadBinding(gitDir)
-	if err != nil {
-		return worktreeSkipped, fmt.Errorf("revalidate issue binding for %s: %w", selected.Path, err)
-	}
-	if binding != issue.ID {
-		_, _ = fmt.Fprintf(errWriter, "Warning: worktree at %s is bound to %s, not %s; skipping removal\n",
-			selected.Path, binding, issue.ID)
-		return worktreeSkipped, nil
-	}
-	hasPassThroughs, err := hookLogContainsEntry(gitDir, "pass-through:")
-	if err != nil {
-		return worktreeSkipped, fmt.Errorf("read hook log for %s: %w", issue.ID, err)
-	}
-	if hasPassThroughs {
-		_, _ = fmt.Fprintf(errWriter, "Warning: %s has pass-through entries in armature-hook.log\n", issue.ID)
-	}
-
-	branchName, recorded, err := deliverygate.RecordedClaimedBranch(armIO(), selected.Path)
-	if err != nil {
-		return worktreeSkipped, fmt.Errorf("read recorded claimed branch for %s: %w", issue.ID, err)
-	}
-	if !recorded {
-		branchName = materialize.DeriveBranchName(issue.Type, issue.ID)
-	}
-	claimExclusionPattern, hasClaimExclusion, err := readClaimExclusionMarker(selected.Path)
-	if err != nil {
-		return worktreeSkipped, fmt.Errorf("read claim exclusion for %s: %w", issue.ID, err)
-	}
-	excludeFlock := gitDirFlock{}
-	if hasClaimExclusion {
-		var lockErr error
-		excludeFlock, lockErr = acquireBlockingGitExcludeFlock(repoPath)
-		if lockErr != nil {
-			return worktreeSkipped, fmt.Errorf("acquire claim exclusion lock for %s: %w", issue.ID, lockErr)
-		}
-	}
 	gitClient := adapters.New(repoPath)
-
-	if err := gitClient.RemoveWorktree(selected.Path); err != nil {
-		excludeFlock.Release()
-		return worktreeSkipped, fmt.Errorf("remove worktree for %s: %w", issue.ID, err)
+	removed, warning, err := worktree.RemoveAtPath(
+		issue.ID,
+		materialize.DeriveBranchName(issue.Type, issue.ID),
+		selectedPath,
+		func() ([]worktree.Meta, error) { return worktree.List(armIO(), repoPath) },
+		func(a, b string) bool { return worktree.NormalizePath(a) == worktree.NormalizePath(b) },
+		worktree.ResolveGitDir,
+		worktree.ReadBinding,
+		func(gitDir string) (bool, error) { return hookLogContainsEntry(gitDir, "pass-through:") },
+		func(path string) (string, bool, error) {
+			return deliverygate.RecordedClaimedBranch(armIO(), path)
+		},
+		readClaimExclusionMarker,
+		func() (func(), error) {
+			flock, lockErr := acquireBlockingGitExcludeFlock(repoPath)
+			if lockErr != nil {
+				return nil, lockErr
+			}
+			return flock.Release, nil
+		},
+		gitClient.RemoveWorktree,
+		func(branch string) error {
+			return gitClient.UnsetGitConfig(deliverygate.ParentBranchConfigKey(branch))
+		},
+		func(path, pattern string) error {
+			return removeClaimExclusionAfterWorktreeRemovalLocked(repoPath, path, pattern)
+		},
+	)
+	if warning != "" {
+		_, _ = fmt.Fprint(errWriter, warning)
 	}
-	parentKey := deliverygate.ParentBranchConfigKey(branchName)
-	_ = gitClient.UnsetGitConfig(parentKey) //nolint:errcheck
-	if hasClaimExclusion {
-		if err := removeClaimExclusionAfterWorktreeRemovalLocked(repoPath, selected.Path, claimExclusionPattern); err != nil {
-			excludeFlock.Release()
-			return worktreeRemoved, err
-		}
+	if removed {
+		return worktreeRemoved, err
 	}
-	excludeFlock.Release()
-
-	return worktreeRemoved, nil
+	return worktreeSkipped, err
 }
 
 func newMergedCmd() *cobra.Command {
