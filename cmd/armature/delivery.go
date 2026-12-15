@@ -74,7 +74,7 @@ func runDeliveryRecord(cmd *cobra.Command, issueID, base, tip string) error {
 		tip,
 		workerID,
 		appCtx.Config.IntegrationBranchOrDefault(),
-		func() int64 { return nowEpoch() },
+		nowEpoch,
 		func() error { return requirePublishedOwner(appCtx, issueID, workerID) },
 		func(payload *ops.Payload) error {
 			return writeDeliverySnapshot(appCtx.RepoPath, issueID, liveIssueType(live), payload)
