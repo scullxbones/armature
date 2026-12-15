@@ -57,21 +57,10 @@ outcome) appends as an amendment at exit 0.`,
 			if err != nil {
 				return err
 			}
-			if err = ops.RejectTransitionTarget(to, skipDeliveryGate); err != nil {
-				return presentTransitionError(issueID, err)
-			}
-			loaded, err := loadTransition(cmd, transitionRequest{
+			return runIssueTransition(cmd, transitionRequest{
 				issueID: issueID, to: to, outcome: outcome, branch: branch, pr: pr,
 				base: baseSHA, tip: tipSHA, force: force, skipDeliveryGate: skipDeliveryGate,
-			})
-			if err != nil {
-				return err
-			}
-			plan, err := ops.PlanTransition(loaded.facts)
-			if err != nil {
-				return presentTransitionError(issueID, err)
-			}
-			return applyTransitionPlan(cmd, loaded, plan, fieldFlag)
+			}, fieldFlag)
 		},
 	}
 
@@ -94,12 +83,92 @@ type transitionRequest struct {
 }
 
 type transitionLoaded struct {
-	facts    ops.TransitionFacts
-	state    *executionState
-	workerID string
-	logPath  string
-	index    materialize.Index
-	live     *materialize.Issue
+	state     *executionState
+	workerID  string
+	logPath   string
+	index     materialize.Index
+	live      *materialize.Issue
+	allOps    []ops.Op
+	replayErr error
+}
+
+func runIssueTransition(cmd *cobra.Command, req transitionRequest, fieldFlag string) error {
+	var loaded transitionLoaded
+	outTo, human, noop, amendment, err := ops.RunTransition(
+		req.issueID, req.to, req.outcome, req.branch, req.pr, req.base, req.tip,
+		req.force, req.skipDeliveryGate,
+		func() (
+			string, error, bool,
+			string, string, string, string, string, string, string,
+			[]ops.Op, string, bool, string, error,
+		) {
+			var loadErr error
+			loaded, loadErr = loadTransition(cmd, req)
+			if loadErr != nil {
+				return "", nil, false, "", "", "", "", "", "", "", nil, "", false, "", loadErr
+			}
+			integrationDefault := loaded.state.ctx.Config.IntegrationBranchOrDefault()
+			var indexStatus, indexParent string
+			var indexHit bool
+			if entry, ok := loaded.index[req.issueID]; ok {
+				indexStatus = entry.Status
+				indexHit = true
+				indexParent = entry.Parent
+			}
+			liveOK := loaded.replayErr == nil && loaded.live != nil
+			if !liveOK {
+				return integrationDefault, loaded.replayErr, false,
+					"", "", "", "", "", "", "",
+					loaded.allOps, indexStatus, indexHit, indexParent, nil
+			}
+			live := loaded.live
+			return integrationDefault, loaded.replayErr, true,
+				live.Status, live.Outcome, live.Branch, live.PR, live.Base, live.Tip, live.IntegrationBranch,
+				loaded.allOps, indexStatus, indexHit, indexParent, nil
+		},
+		func() (bool, error) {
+			_, found, worktreeErr := boundWorktreeForDelivery(loaded.state.ctx.RepoPath, req.issueID)
+			return found, worktreeErr
+		},
+		func() (string, bool) {
+			current, branchErr := adapters.New(loaded.state.ctx.RepoPath).CurrentBranch()
+			if branchErr != nil {
+				return "", false
+			}
+			return current, true
+		},
+		func() bool { return isIssueUncited(req.issueID, loaded.state.ctx) },
+		func(id string) (string, string, []string, bool) {
+			entry, ok := loaded.index[id]
+			if !ok {
+				return "", "", nil, false
+			}
+			return entry.Status, entry.Parent, entry.Children, true
+		},
+		transitionNote(cmd),
+		func() error { return requirePublishedOwner(loaded.state.ctx, req.issueID, loaded.workerID) },
+		func(recheck func() error) error { return publishTransitionTip(loaded, recheck) },
+		func(from, to string) error {
+			return runTransitionPre(loaded.state.ctx, req.issueID, loaded.workerID, from, to)
+		},
+		func() error { return runLoadedDeliveryGate(cmd, loaded, req.issueID) },
+		func(payload ops.Payload) (ops.Payload, error) {
+			return recordTransitionSnapshot(loaded.state.ctx, req.issueID, loaded.live, payload)
+		},
+		func() { runTransitionIdempotencyHook(cmd) },
+		func(payload ops.Payload, recheck func() error) (bool, error) {
+			return appendTransitionOp(loaded, req.issueID, payload, recheck)
+		},
+	)
+	if err != nil {
+		return presentTransitionError(req.issueID, err)
+	}
+	if noop {
+		writeTransitionNoOp(cmd, req.issueID, outTo, fieldFlag, human)
+		return nil
+	}
+	writeTransitionOutcome(cmd, req.issueID, outTo, fieldFlag, amendment, human)
+	return nil
 }
 
 func loadTransition(cmd *cobra.Command, req transitionRequest) (transitionLoaded, error) {
@@ -115,53 +184,9 @@ func loadTransition(cmd *cobra.Command, req transitionRequest) (transitionLoaded
 		index = make(materialize.Index)
 	}
 	live, allOps, replayErr := replayIssueOps(appCtx.IssuesDir, req.issueID)
-	facts := ops.TransitionFacts{
-		IssueID:            req.issueID,
-		To:                 req.to,
-		Outcome:            req.outcome,
-		Branch:             req.branch,
-		PR:                 req.pr,
-		Base:               req.base,
-		Tip:                req.tip,
-		Force:              req.force,
-		SkipDeliveryGate:   req.skipDeliveryGate,
-		IntegrationDefault: appCtx.Config.IntegrationBranchOrDefault(),
-		ReplayErr:          replayErr,
-		Ops:                allOps,
-	}
-	if entry, ok := index[req.issueID]; ok {
-		facts.IndexStatus = entry.Status
-		facts.IndexHit = true
-		facts.IndexParent = entry.Parent
-	}
-	if replayErr == nil && live != nil {
-		facts.Live = &ops.TransitionLive{
-			Status:            live.Status,
-			Outcome:           live.Outcome,
-			Branch:            live.Branch,
-			PR:                live.PR,
-			Base:              live.Base,
-			Tip:               live.Tip,
-			IntegrationBranch: live.IntegrationBranch,
-		}
-	}
-	if ops.TransitionNeedsWorktree(facts) {
-		_, found, worktreeErr := boundWorktreeForDelivery(appCtx.RepoPath, req.issueID)
-		facts.WorktreeFound = found
-		facts.WorktreeErr = worktreeErr
-	}
-	if ops.TransitionNeedsBranchGuard(facts) {
-		currentBranch, branchErr := adapters.New(appCtx.RepoPath).CurrentBranch()
-		if branchErr == nil {
-			facts.BranchKnown = true
-			facts.CurrentBranch = currentBranch
-		}
-	}
-	if ops.TransitionNeedsUncitedWarning(facts) {
-		facts.Uncited = isIssueUncited(req.issueID, appCtx)
-	}
 	return transitionLoaded{
-		facts: facts, state: state, workerID: workerID, logPath: logPath, index: index, live: live,
+		state: state, workerID: workerID, logPath: logPath, index: index, live: live,
+		allOps: allOps, replayErr: replayErr,
 	}, nil
 }
 
@@ -175,35 +200,6 @@ func presentTransitionError(issueID string, err error) error {
 		return &delivery.MissingSnapshotError{IssueID: absent.IssueID}
 	}
 	return err
-}
-
-func applyTransitionPlan(cmd *cobra.Command, loaded transitionLoaded, plan ops.TransitionPlan, fieldFlag string) error {
-	appCtx := loaded.state.ctx
-	issueID := loaded.facts.IssueID
-	result, err := ops.ApplyTransition(
-		plan,
-		issueID,
-		transitionIndex(loaded.index),
-		transitionNote(cmd),
-		func() error { return requirePublishedOwner(appCtx, issueID, loaded.workerID) },
-		func(recheck func() error) error { return publishTransitionTip(loaded, recheck) },
-		func(from, to string) error {
-			return runTransitionPre(appCtx, issueID, loaded.workerID, from, to)
-		},
-		func() error { return runLoadedDeliveryGate(cmd, loaded) },
-		func(payload ops.Payload) (ops.Payload, error) {
-			return recordTransitionSnapshot(appCtx, issueID, loaded.live, payload)
-		},
-		func() { runTransitionIdempotencyHook(cmd) },
-		func(payload ops.Payload, recheck func() error) (bool, error) {
-			return appendTransitionOp(loaded, issueID, payload, recheck)
-		},
-	)
-	if err != nil {
-		return err
-	}
-	writeTransitionResult(cmd, issueID, fieldFlag, result)
-	return nil
 }
 
 func transitionNote(cmd *cobra.Command) func(string) {
@@ -251,14 +247,6 @@ func appendTransitionOp(loaded transitionLoaded, issueID string, payload ops.Pay
 	}, runAfterIntegrate(recheck))
 }
 
-func transitionIndex(index materialize.Index) map[string]ops.TransitionIndexEntry {
-	plain := make(map[string]ops.TransitionIndexEntry, len(index))
-	for id, entry := range index {
-		plain[id] = ops.TransitionIndexEntry{Status: entry.Status, Parent: entry.Parent, Children: entry.Children}
-	}
-	return plain
-}
-
 func transitionStillWrites(issuesDir, issueID string, payload ops.Payload) (bool, error) {
 	live, all, replayErr := replayIssueOps(issuesDir, issueID)
 	if replayErr != nil || live == nil {
@@ -270,9 +258,8 @@ func transitionStillWrites(issuesDir, issueID string, payload ops.Payload) (bool
 	return true, nil
 }
 
-func runLoadedDeliveryGate(cmd *cobra.Command, loaded transitionLoaded) error {
+func runLoadedDeliveryGate(cmd *cobra.Command, loaded transitionLoaded, issueID string) error {
 	appCtx := loaded.state.ctx
-	issueID := loaded.facts.IssueID
 	gateIssue, _, err := replayIssueOps(appCtx.IssuesDir, issueID)
 	if err != nil {
 		return fmt.Errorf("determine current issue state for delivery gate %s: %w. Use --skip-delivery-gate to bypass", issueID, err)
@@ -299,14 +286,6 @@ func writeTransitionNoOp(cmd *cobra.Command, issueID, to, fieldFlag, human strin
 		return
 	}
 	writeCommandResult(cmd, map[string]any{"issue": issueID, "status": to, "noop": true}, "%s", human)
-}
-
-func writeTransitionResult(cmd *cobra.Command, issueID, fieldFlag string, result ops.TransitionResult) {
-	if result.NoOp {
-		writeTransitionNoOp(cmd, issueID, result.To, fieldFlag, result.Human)
-		return
-	}
-	writeTransitionOutcome(cmd, issueID, result.To, fieldFlag, result.Amendment, result.Human)
 }
 
 func writeTransitionOutcome(cmd *cobra.Command, issueID, to, fieldFlag string, amendment bool, human string) {

@@ -22,7 +22,7 @@ type NoTracker struct{}
 
 func (NoTracker) Increment() (int, error) { return 0, nil }
 func (NoTracker) Reset() error            { return nil }
-func (NoTracker) Count() (int, error)     { return 0, nil }
+func (NoTracker) count() (int, error)     { return 0, nil }
 
 type filePushTracker struct {
 	fs   ports.FS

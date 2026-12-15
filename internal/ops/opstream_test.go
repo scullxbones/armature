@@ -108,12 +108,12 @@ func TestValidatedOpStream_ReturnsOffsets(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Len(t, items, 2)
-	assert.Greater(t, items[0].Offset, int64(0))
-	assert.Greater(t, items[1].Offset, items[0].Offset)
+	assert.Greater(t, items[0].offset, int64(0))
+	assert.Greater(t, items[1].offset, items[0].offset)
 
 	info, err := os.Stat(logPath)
 	require.NoError(t, err)
-	assert.Equal(t, info.Size(), items[1].Offset)
+	assert.Equal(t, info.Size(), items[1].offset)
 	assert.Equal(t, info.Size(), loaded.PhysicalEOF[filepath.Base(logPath)])
 }
 
@@ -163,8 +163,8 @@ func TestValidatedOpStream_NewerSchemaFailsLoud_REQ_TOPTIER_S6_T2(t *testing.T) 
 	assert.Empty(t, got.PhysicalEOF, "must not persist EOF past a rejected newer-schema record")
 	var newerErr *NewerSchemaVersionError
 	require.ErrorAs(t, err, &newerErr)
-	assert.Equal(t, newer, newerErr.Seen)
-	assert.Equal(t, CurrentSchemaVersion, newerErr.Supported)
+	assert.Equal(t, newer, newerErr.seen)
+	assert.Equal(t, CurrentSchemaVersion, newerErr.supported)
 	assert.NotContains(t, err.Error(), "corrupt")
 }
 
@@ -451,7 +451,7 @@ func TestLoadFromDirValidated_AcceptedOpsFollowedByTrailingRejected(t *testing.T
 	fileSize := fileInfo.Size()
 
 	assert.Equal(t, fileSize, got.PhysicalEOF[logName])
-	assert.Greater(t, got.PhysicalEOF[logName], got.Items[0].Offset)
+	assert.Greater(t, got.PhysicalEOF[logName], got.Items[0].offset)
 }
 
 func TestLoadFromDirValidated_AcceptedOpsFollowedByTrailingCorrupt(t *testing.T) {
