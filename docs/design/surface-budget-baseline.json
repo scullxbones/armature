@@ -206,6 +206,7 @@
         "Drive.At",
         "Drive.Len",
         "Drive.Status",
+        "ExecStep",
         "Flatten",
         "Guard",
         "HarnessArtifactResult",
@@ -223,11 +224,13 @@
         "Plan.Target",
         "Platform",
         "PrepareHarness",
+        "RunHarness",
         "Scaffold",
         "StatusError",
         "StatusOK",
         "StatusSkipped",
-        "StatusUnsupported"
+        "StatusUnsupported",
+        "UntrackLocalOnly"
       ]
     },
     "internal/claim": {

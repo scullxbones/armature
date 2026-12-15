@@ -281,43 +281,20 @@ func (st *repoSetup) observeLegacyLoad() int {
 }
 
 func (st *repoSetup) execStep(kind, scope, msg, source string, stage []string) error {
-	switch kind {
-	case "prepare-dirs":
-		return st.prepareDirs(stage)
-	case "warn-legacy-config":
-		st.warnLegacyConfig()
-		return nil
-	case "note-backups":
-		st.noteBackups(msg)
-		return nil
-	case "print-status":
-		st.printStatus()
-		return nil
-	case "copy-legacy":
-		return st.copyLegacy(msg)
-	case "write-config", "write-init-config":
-		return st.writePlannedConfig(source)
-	case "commit-migrated", "commit-init-config":
-		return st.commitStep(kind, scope, msg, stage)
-	case "write-gitignore":
-		return st.writeGitignore()
-	case "write-schema":
-		return st.writeSchema()
-	case "write-hook-templates":
-		return st.writeHookTemplates()
-	case "install-hooks":
-		return st.installManagedHooks()
-	case "commit-obsolete-hooks":
-		return commitObsoleteHookTemplateRemovals(st.env, st.worktreePath, st.collapsed)
-	case "ensure-worker":
-		return st.ensureWorker()
-	case "chain-collapse":
-		return st.chainCollapse()
-	case "commit-scaffolding":
-		return commitOpsScaffolding(st.env, st.worktreePath, st.collapsed)
-	default:
-		return fmt.Errorf("unknown repo setup step %s", kind)
-	}
+	return bootstrap.ExecStep(kind, scope, msg, source, stage,
+		st.prepareDirs, st.warnLegacyConfig, st.noteBackups, st.printStatus,
+		st.copyLegacy, st.writePlannedConfig, st.commitStep,
+		st.writeGitignore, st.writeSchema, st.writeHookTemplates, st.installManagedHooks,
+		st.commitObsolete, st.ensureWorker, st.chainCollapse, st.commitScaffold,
+	)
+}
+
+func (st *repoSetup) commitObsolete() error {
+	return commitObsoleteHookTemplateRemovals(st.env, st.worktreePath, st.collapsed)
+}
+
+func (st *repoSetup) commitScaffold() error {
+	return commitOpsScaffolding(st.env, st.worktreePath, st.collapsed)
 }
 
 func (st *repoSetup) prepareDirs(stage []string) error {
