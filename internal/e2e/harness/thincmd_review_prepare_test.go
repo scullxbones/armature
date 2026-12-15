@@ -43,8 +43,11 @@ func TestReviewPrepareWritesBundleAndRejectsBadInput_REQ_THINCMD(t *testing.T) {
 		"--issue", "THIN-PREPARE", "--base", "nosuchrev", "--head", "HEAD")
 	requireExit(t, unreachable, 1)
 	require.Empty(t, unreachable.Stderr)
-	require.Equal(t, "Error [TRACEABILITY-1]: prepare review bundle: failed to resolve base revision nosuchrev: failed to resolve revision nosuchrev: exit status 128\n"+
-		"Try: arm review prepare --issue <issue-id> --base <reachable-ref> --head <reachable-ref>\n", unreachable.Stdout)
+	wantUnreachable := "Error [TRACEABILITY-1]: prepare review bundle: " +
+		"failed to resolve base revision nosuchrev: " +
+		"failed to resolve revision nosuchrev: exit status 128\n" +
+		"Try: arm review prepare --issue <issue-id> --base <reachable-ref> --head <reachable-ref>\n"
+	require.Equal(t, wantUnreachable, unreachable.Stdout)
 
 	base := gitHead(t, h.WorkDir)
 	require.NoError(t, os.WriteFile(filepath.Join(h.WorkDir, "review_prepare_target.go"), []byte("package scenario\n"), 0o600))
@@ -87,7 +90,9 @@ func TestReviewPrepareWritesBundleAndRejectsBadInput_REQ_THINCMD(t *testing.T) {
 
 	var bundle map[string]any
 	require.NoError(t, json.Unmarshal(fileBody, &bundle))
-	bundleID, _ := bundle["bundle_id"].(string)
+	rawID, isString := bundle["bundle_id"].(string)
+	require.True(t, isString)
+	bundleID := rawID
 	require.NotEmpty(t, bundleID)
 
 	envelopePath := filepath.Join(h.TempDir, "THIN-PREPARE-envelope.json")
