@@ -496,6 +496,7 @@
     },
     "internal/decompose": {
       "names": [
+        "Apply",
         "ApplyOptions",
         "ApplyOptions.GenerateIDs",
         "ApplyOptions.Root",
