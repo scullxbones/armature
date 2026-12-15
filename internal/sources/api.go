@@ -44,7 +44,7 @@ func Sync(
 			toStderr = append(toStderr, true)
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("synced %s  fp=%s", result.ID, prefix(result.Fingerprint, 8)))
+		lines = append(lines, fmt.Sprintf("synced %s  fp=%s", result.ID, prefix(result.Fingerprint)))
 		toStderr = append(toStderr, false)
 		ids = append(ids, result.ID)
 		fingerprints = append(fingerprints, result.Fingerprint)
@@ -80,7 +80,7 @@ func Verify(pio ports.IO, dir string) ([]string, error) {
 		}
 		if result.Status == verifyChanged {
 			lines = append(lines, fmt.Sprintf("%-40s  CHANGED  (stored=%s actual=%s)",
-				result.ID, prefix(result.Stored, 8), prefix(result.Current, 8)))
+				result.ID, prefix(result.Stored), prefix(result.Current)))
 		}
 	}
 	return lines, err
@@ -194,8 +194,8 @@ func StaleReview(
 	links [][]string,
 ) (message string, report []byte, sourceIDs, summaries []string, citedIDs, citedTitles [][]string, err error) {
 	cites := make([]cite, len(issueIDs))
-	for i := range issueIDs {
-		cites[i] = cite{ID: issueIDs[i], Title: issueTitles[i], Sources: links[i]}
+	for i, id := range issueIDs {
+		cites[i] = cite{ID: id, Title: issueTitles[i], Sources: links[i]}
 	}
 	results, err := openLifecycle(pio, dir).verifyAll()
 	if err != nil && results == nil {
@@ -226,12 +226,12 @@ func StaleReview(
 // stale sources. Code 1 is confirmed and code 2 is flagged.
 func StaleNotes(sourceIDs, summaries []string, citedIDs [][]string, decisions []int, workerID string, now int64) (issueIDs, messages []string) {
 	items := make([]reviewItem, len(sourceIDs))
-	for i := range sourceIDs {
+	for i, sourceID := range sourceIDs {
 		var issues []cited
 		for _, id := range citedIDs[i] {
 			issues = append(issues, cited{ID: id})
 		}
-		items[i] = reviewItem{SourceID: sourceIDs[i], Summary: summaries[i], Issues: issues}
+		items[i] = reviewItem{SourceID: sourceID, Summary: summaries[i], Issues: issues} //nolint:gosec // G602: aligned with sourceIDs
 	}
 	for _, note := range planReviewNotes(items, decisions, workerID, now) {
 		issueIDs = append(issueIDs, note.IssueID)
@@ -254,9 +254,12 @@ func staleReport(items []reviewItem) []byte {
 		}
 		rows[i] = staleSource{SourceID: item.SourceID, ChangeSummary: item.Summary, CitedIssues: ids}
 	}
-	data, _ := json.MarshalIndent(map[string]any{
+	data, err := json.MarshalIndent(map[string]any{
 		"stale_sources": rows,
 		"count":         len(rows),
 	}, "", "  ")
+	if err != nil {
+		return nil
+	}
 	return data
 }

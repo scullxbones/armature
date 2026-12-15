@@ -90,7 +90,7 @@ func changeSummary(result verifyResult) string {
 	switch result.Status {
 	case verifyChanged:
 		return fmt.Sprintf("fingerprint changed (stored: %s, current: %s)",
-			prefix(result.Stored, 8), prefix(result.Current, 8))
+			prefix(result.Stored), prefix(result.Current))
 	case verifyMissing:
 		return "no cache found"
 	case verifyStale:
@@ -100,9 +100,10 @@ func changeSummary(result verifyResult) string {
 	}
 }
 
-// prefix is the same leading-byte cut as ops.TruncateWorkerID. sources does
+// prefix is the same 8-byte cut as ops.TruncateWorkerID. sources does
 // not import ops; the review sentence is owned here.
-func prefix(id string, n int) string {
+func prefix(id string) string {
+	const n = 8
 	out := make([]byte, 0, len(id))
 	for _, b := range []byte(id) {
 		if len(out) >= n {

@@ -52,7 +52,11 @@ func TestAddLookupCountAndKnownIDs(t *testing.T) {
 	require.Error(t, Put(pio, blocked, "id", "", "", "", "", false, nil))
 	readonly := t.TempDir()
 	require.NoError(t, os.Chmod(readonly, 0o555))
-	t.Cleanup(func() { _ = os.Chmod(readonly, 0o755) })
+	t.Cleanup(func() {
+		if chmodErr := os.Chmod(readonly, 0o755); chmodErr != nil {
+			t.Errorf("restore %s permissions: %v", readonly, chmodErr)
+		}
+	})
 	require.Error(t, Put(pio, readonly, "id", "", "", "", "", false, []byte("x")))
 	_, err = Count(pio, blocked)
 	require.Error(t, err)
@@ -148,7 +152,7 @@ func TestSyncAndVerifyLines(t *testing.T) {
 	require.Equal(t, []string{"id-1"}, ids)
 	require.Equal(t, []string{fp}, fps)
 	require.Equal(t, []string{"filesystem"}, providers)
-	require.Equal(t, []string{"synced id-1  fp=" + prefix(fp, 8)}, lines)
+	require.Equal(t, []string{"synced id-1  fp=" + prefix(fp)}, lines)
 
 	verifyLines, err := Verify(pio, manifestDir)
 	require.NoError(t, err)
@@ -187,7 +191,7 @@ func TestVerifyStatusLines(t *testing.T) {
 	require.NoError(t, Put(pio, changed, "src", "", "", "123456789abcdef", "", false, body))
 	lines, err := Verify(pio, changed)
 	require.Error(t, err)
-	require.Equal(t, []string{fmt.Sprintf("%-40s  CHANGED  (stored=%s actual=%s)", "src", "12345678", prefix(fingerprint(body), 8))}, lines)
+	require.Equal(t, []string{fmt.Sprintf("%-40s  CHANGED  (stored=%s actual=%s)", "src", "12345678", prefix(fingerprint(body)))}, lines)
 
 	missing := t.TempDir()
 	require.NoError(t, Put(pio, missing, "src", "", "", "fp", "", false, nil))
