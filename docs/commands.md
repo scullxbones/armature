@@ -1137,7 +1137,7 @@ may still be rendered.
 
 ## reopen
 
-Reopen a done or blocked issue.
+Reopen a done, blocked, claimed, cancelled, or merged issue.
 
 **Synopsis:**
 `arm reopen [issue-id] [flags]`

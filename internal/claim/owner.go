@@ -173,6 +173,11 @@ func applyHeartbeat(held Lease, op ops.Op) Lease {
 }
 
 func applyTransition(held Lease, op ops.Op) Lease {
+	to, ok := ops.ReplayStatus(op.Payload.To)
+	if !ok {
+		return held
+	}
+	op.Payload.To = to
 	if op.Payload.IfClaimToken != "" && !heldByExactWorkerAndClaimToken(held, op.WorkerID, op.Payload.IfClaimToken) {
 		return held
 	}
@@ -185,9 +190,7 @@ func applyTransition(held Lease, op ops.Op) Lease {
 	if wasClaimant && op.Timestamp > held.LastActivity {
 		held.LastActivity = op.Timestamp
 	}
-	if op.Payload.To != "" {
-		held.Status = op.Payload.To
-	}
+	held.Status = op.Payload.To
 	held.WorktreePath = ops.DecodeWorktreeRestore(op.Payload).Apply(held.WorktreePath)
 	if op.Payload.RestoreClaim {
 		held.Holder = op.Payload.RestoreClaimedBy

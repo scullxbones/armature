@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/attestation"
+	"github.com/scullxbones/armature/internal/claim"
 	"github.com/scullxbones/armature/internal/ops"
 	"github.com/scullxbones/armature/internal/portfake"
 
@@ -259,8 +260,9 @@ func TestApplyTransition_RestoresCompleteClaimSnapshot_REQ_LNGHZN_S5_T1(t *testi
 	assert.Equal(t, before.ClaimedBy, after.ClaimedBy)
 	assert.Equal(t, before.ClaimedAt, after.ClaimedAt)
 	assert.Equal(t, before.ClaimTTL, after.ClaimTTL)
-	assert.Equal(t, before.LastHeartbeat, after.LastHeartbeat)
-	assert.Equal(t, before.LastClaimingWorkerActivity, after.LastClaimingWorkerActivity)
+	// Lease clocks are the claim fold's single LastActivity, the max of the restored clocks.
+	assert.Equal(t, int64(250), after.LastHeartbeat)
+	assert.Equal(t, int64(250), after.LastClaimingWorkerActivity)
 	assert.Equal(t, before.WorktreePath, after.WorktreePath)
 }
 
@@ -334,6 +336,76 @@ func TestApplyTransitionOp_NonClaimantTransitionDoesNotBumpLastClaimingWorkerAct
 	issue := state.Issues["task-01"]
 	assert.Equal(t, int64(200), issue.LastClaimingWorkerActivity,
 		"non-claimant transition must not bump LastClaimingWorkerActivity")
+}
+
+// historicalInProgressPrefix is the first eight records of
+// ops/936c1188-4116-403f-a5ca-5ed7d9c6bf2b.log at b20fa979.
+// Line 8 records {"to":"in_progress"} for E2-001.
+const historicalInProgressPrefix = `["create","E2-001",1773604016,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"title":"Implement multi-branch mode","type":"story"}]
+["create","E2-002",1773604016,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"title":"Branch isolation","type":"story"}]
+["create","E2-003",1773604016,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"title":"Cross-branch merge","type":"story"}]
+["create","E2-004",1773604016,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"title":"PR-based workflow","type":"story"}]
+["link","E2-002",1773604028,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"dep":"E2-001","rel":"blocked_by"}]
+["link","E2-003",1773604028,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"dep":"E2-001","rel":"blocked_by"}]
+["link","E2-004",1773604028,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"dep":"E2-001","rel":"blocked_by"}]
+["transition","E2-001",1773604104,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"to":"in_progress"}]
+`
+
+func TestReplayHistoricalInProgressSpelling_REQ_STATUSMACHINE(t *testing.T) {
+	t.Parallel()
+	var log []ops.Op
+	for line := range strings.SplitSeq(strings.TrimSpace(historicalInProgressPrefix), "\n") {
+		op, err := ops.ParseLine([]byte(line))
+		require.NoError(t, err)
+		log = append(log, op)
+	}
+	state := NewState()
+	require.NoError(t, ApplyOpsSorted(state, log))
+	require.Equal(t, ops.StatusInProgress, state.Issues["E2-001"].Status)
+	require.Equal(t, ops.StatusInProgress, claim.Owner(log, "E2-001").Status)
+}
+
+func TestApplyTransition_RecordsPRAndKeepsIt_REQ_STATUSMACHINE(t *testing.T) {
+	t.Parallel()
+	state := NewState()
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100,
+		WorkerID: "w1", Payload: ops.Payload{Title: "T", NodeType: "task"}}))
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpTransition, TargetID: "task-01", Timestamp: 200,
+		WorkerID: "w1", Payload: ops.Payload{To: ops.StatusInProgress, PR: "9"}}))
+	assert.Equal(t, "9", state.Issues["task-01"].PR)
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpTransition, TargetID: "task-01", Timestamp: 300,
+		WorkerID: "w1", Payload: ops.Payload{To: ops.StatusDone}}))
+	assert.Equal(t, "9", state.Issues["task-01"].PR)
+}
+
+func TestApplyTransition_UnknownStatusDoesNotLand_REQ_STATUSMACHINE(t *testing.T) {
+	t.Parallel()
+	state := NewState()
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100,
+		WorkerID: "w1", Payload: ops.Payload{Title: "T", NodeType: "task"}}))
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpClaim, TargetID: "task-01", Timestamp: 200,
+		WorkerID: "w1", Payload: ops.Payload{TTL: 60, ClaimToken: "tok-1"}}))
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpTransition, TargetID: "task-01", Timestamp: 250,
+		WorkerID: "w1", Payload: ops.Payload{To: ops.StatusInProgress}}))
+	before := *state.Issues["task-01"]
+
+	err := state.ApplyOp(ops.Op{Type: ops.OpTransition, TargetID: "task-01", Timestamp: 260,
+		WorkerID: "w1", Payload: ops.Payload{To: ""}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown status")
+	assert.Equal(t, before, *state.Issues["task-01"])
+
+	err = state.ApplyOp(ops.Op{Type: ops.OpTransition, TargetID: "task-01", Timestamp: 261,
+		WorkerID: "w2", Payload: ops.Payload{To: "bogus"}})
+	require.Error(t, err)
+	assert.Equal(t, before, *state.Issues["task-01"])
+
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpClaim, TargetID: "task-01", Timestamp: 262,
+		WorkerID: "w2", Payload: ops.Payload{TTL: 60, ClaimToken: "tok-2"}}))
+	issue := state.Issues["task-01"]
+	assert.Equal(t, ops.StatusInProgress, issue.Status)
+	assert.Equal(t, "w1", issue.ClaimedBy)
+	assert.Equal(t, "tok-1", issue.ClaimToken)
 }
 
 func TestApplyUnknownOpType_ReturnsError(t *testing.T) {

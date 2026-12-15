@@ -739,7 +739,7 @@ arm show --issue <issue-id>
 each with ordered steps — never a flat sequence that reopens then force-cancels.
 Running either Option must clear the finding and obey the tree-consistency
 invariant (no open/claimed work under a merged ancestor; done/merged untouched
-unless that Option explicitly cancels/reopens; merged never un-merged). Shared
+unless that Option explicitly cancels/reopens; Option A reopens a merged ancestor to open with `arm reopen --issue <merged-ancestor-id>`). Shared
 with MERGED-1 / sync via `promotion.RemediationsPlanOpts`.
 ```bash
 # Options for done/open work under a merged ancestor (do not claim under merged).

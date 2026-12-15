@@ -108,6 +108,23 @@ func reportWorktreePathDrift(id, recordedPath, livePath string) FixAction {
 	}
 }
 
+func statusOf(issue *materialize.Issue) string {
+	if issue == nil {
+		return ""
+	}
+	return issue.Status
+}
+
+func doctorStatusOp(id, worker string, now int64, from, to, outcome string) (ops.Op, bool) {
+	if !ops.DoctorMove(from, to) {
+		return ops.Op{}, false
+	}
+	return ops.Op{
+		Type: ops.OpTransition, TargetID: id, Timestamp: now, WorkerID: worker,
+		Payload: ops.Payload{To: to, Outcome: outcome},
+	}, true
+}
+
 func reportAmbiguousWorktreeBinding(id string) FixAction {
 	return FixAction{
 		IssueID: id,
@@ -120,14 +137,15 @@ func releaseExpiredClaim(id string, issue *materialize.Issue, workerID string, n
 	if issue != nil {
 		claimedBy = issue.ClaimedBy
 	}
+	op, ok := doctorStatusOp(id, workerID, now, statusOf(issue), ops.StatusOpen, "Claim expired without worker transition; re-opening")
+	if !ok {
+		return FixAction{IssueID: id, Reason: "doctor: status move refused"}
+	}
 	return FixAction{
 		IssueID: id,
 		Reason:  "claimed + claim-expired: released stale claim, reset to open",
 		Ops: []ops.Op{
-			{
-				Type: ops.OpTransition, TargetID: id, Timestamp: now, WorkerID: workerID,
-				Payload: ops.Payload{To: ops.StatusOpen, Outcome: "Claim expired without worker transition; re-opening"},
-			},
+			op,
 			{
 				Type: ops.OpNote, TargetID: id, Timestamp: now, WorkerID: workerID,
 				Payload: ops.Payload{
@@ -148,14 +166,15 @@ func releaseMissingWorktreeClaim(id string, issue *materialize.Issue, workerID s
 		outcome = "In-progress task's worktree/branch no longer exists; blocked pending investigation (possible in-flight work loss)."
 		reason = "in-progress + missing-worktree: no live task branch worktree found, blocked pending investigation"
 	}
+	op, ok := doctorStatusOp(id, workerID, now, issue.Status, toStatus, outcome)
+	if !ok {
+		return FixAction{IssueID: id, Reason: "doctor: status move refused"}
+	}
 	return FixAction{
 		IssueID: id,
 		Reason:  reason,
 		Ops: []ops.Op{
-			{
-				Type: ops.OpTransition, TargetID: id, Timestamp: now, WorkerID: workerID,
-				Payload: ops.Payload{To: toStatus, Outcome: outcome},
-			},
+			op,
 			{
 				Type: ops.OpNote, TargetID: id, Timestamp: now, WorkerID: workerID,
 				Payload: ops.Payload{
@@ -168,14 +187,15 @@ func releaseMissingWorktreeClaim(id string, issue *materialize.Issue, workerID s
 }
 
 func blockStarvedInProgress(id string, issue *materialize.Issue, workerID string, now int64) FixAction {
+	op, ok := doctorStatusOp(id, workerID, now, issue.Status, ops.StatusBlocked, "Claim expired mid-work; worker unreachable. Manual investigation required.")
+	if !ok {
+		return FixAction{IssueID: id, Reason: "doctor: status move refused"}
+	}
 	return FixAction{
 		IssueID: id,
 		Reason:  "in-progress + claim-expired: transitioned to blocked pending investigation",
 		Ops: []ops.Op{
-			{
-				Type: ops.OpTransition, TargetID: id, Timestamp: now, WorkerID: workerID,
-				Payload: ops.Payload{To: ops.StatusBlocked, Outcome: "Claim expired mid-work; worker unreachable. Manual investigation required."},
-			},
+			op,
 			{
 				Type: ops.OpNote, TargetID: id, Timestamp: now, WorkerID: workerID,
 				Payload: ops.Payload{

@@ -175,7 +175,7 @@ func planPreconditions(f mergedFacts) (mergedPlan, bool) {
 	if !f.Found {
 		return mergedPlan{Err: fmt.Errorf("issue %s not found", f.IssueID)}, true
 	}
-	if f.Status != ops.StatusDone && f.Status != ops.StatusMerged {
+	if f.Status != ops.StatusMerged && !ops.MergedMove(f.Status) {
 		return mergedPlan{Err: fmt.Errorf("issue %s is in status %q; arm merged requires status=done (transition it to done first)", f.IssueID, f.Status)}, true
 	}
 	if !f.Loaded {

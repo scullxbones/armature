@@ -68,7 +68,7 @@
     "claimed_at": 1006,
     "claim_token": "fixture-claim-1",
     "claim_ttl": 60,
-    "last_heartbeat": 1007,
+    "last_heartbeat": 1008,
     "last_claiming_worker_activity": 1008,
     "worktree_path": ".worktrees/FIX-T1",
     "branch": "task/FIX-T1",
@@ -101,7 +101,7 @@
     "claimed_at": 1009,
     "claim_token": "fixture-claim-2",
     "claim_ttl": 60,
-    "last_heartbeat": 1009,
+    "last_heartbeat": 1010,
     "last_claiming_worker_activity": 1010,
     "branch": "task/FIX-T2",
     "updated": 1010

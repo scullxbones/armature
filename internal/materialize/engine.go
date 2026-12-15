@@ -152,15 +152,8 @@ func (s *State) applyClaim(op ops.Op) error {
 	if !took {
 		return nil
 	}
-	issue.Status = ops.StatusClaimed
-	issue.ClaimedBy = next.Holder
-	issue.ClaimedAt = next.Since
-	issue.ClaimToken = next.Token
-	issue.ClaimTTL = next.TTLMinutes
-	issue.WorktreePath = next.WorktreePath
-	issue.LastHeartbeat = op.Timestamp
+	writeLease(issue, next)
 	issue.Updated = op.Timestamp
-	issue.LastClaimingWorkerActivity = op.Timestamp
 	s.promoteParentToInProgress(issue.Parent)
 	return nil
 }
@@ -168,63 +161,76 @@ func (s *State) applyClaim(op ops.Op) error {
 func (s *State) applyHeartbeat(op ops.Op) error {
 	issue := s.Issues[op.TargetID]
 	issue.Updated = op.Timestamp
-	if claimpkg.ClaimantHeartbeatClocks(issue.ClaimedBy, op.WorkerID) {
-		issue.LastHeartbeat = op.Timestamp
-		issue.LastClaimingWorkerActivity = op.Timestamp
-	}
+	writeLease(issue, claimpkg.ApplyAt(issue.lease(), op, op.Timestamp))
 	return nil
 }
 
 func (s *State) applyTransition(op ops.Op) error {
+	to, ok := ops.ReplayStatus(op.Payload.To)
+	if !ok {
+		return fmt.Errorf("unknown status %q", op.Payload.To)
+	}
+	op.Payload.To = to
 	issue := s.Issues[op.TargetID]
 	if !compensationApplies(issue, op) {
 		return nil
 	}
-	newStatus := op.Payload.To
-	wasClaimant := op.WorkerID == issue.ClaimedBy
-	if newStatus == ops.StatusOpen {
-		issue.ClaimedBy = ""
-		issue.ClaimedAt = 0
-		issue.ClaimToken = ""
-		if issue.Status == ops.StatusDone && issue.Outcome != "" {
-			issue.PriorOutcomes = append(issue.PriorOutcomes, issue.Outcome)
-			issue.Outcome = ""
-		}
-	}
-	if wasClaimant {
-		issue.LastClaimingWorkerActivity = op.Timestamp
-	}
-	applyStatusAssert(issue, newStatus, op.Timestamp)
-	issue.WorktreePath = ops.DecodeWorktreeRestore(op.Payload).Apply(issue.WorktreePath)
-	restoreLeaseIfMarked(issue, op.Payload)
-	if op.Payload.Outcome != "" {
-		issue.Outcome = op.Payload.Outcome
-	}
-	if op.Payload.Branch != "" {
-		issue.Branch = op.Payload.Branch
-	}
-	if op.Payload.PR != "" {
-		issue.PR = op.Payload.PR
-	}
-	if op.Payload.Base != "" {
-		issue.Base = op.Payload.Base
-	}
-	if op.Payload.Tip != "" {
-		issue.Tip = op.Payload.Tip
-	}
-	if op.Payload.IntegrationBranch != "" {
-		issue.IntegrationBranch = op.Payload.IntegrationBranch
-	}
-	if op.Payload.TargetSHA != "" {
-		issue.TargetSHA = op.Payload.TargetSHA
-	}
-	if op.Payload.CombinedPatchID != "" {
-		issue.CombinedPatchID = op.Payload.CombinedPatchID
-	}
-	if op.Payload.MatchedCommit != "" {
-		issue.MatchedCommit = op.Payload.MatchedCommit
-	}
+	prevStatus, prevOutcome := issue.Status, issue.Outcome
+	writeLease(issue, claimpkg.ApplyAt(issue.lease(), op, op.Timestamp))
+	recordReopenOutcome(issue, prevStatus, prevOutcome, op.Payload.To)
+	issue.RollupStatusBefore = ""
+	issue.Updated = op.Timestamp
+	recordTransitionFields(issue, op.Payload)
 	return nil
+}
+
+func writeLease(issue *Issue, next claimpkg.Lease) {
+	issue.Status = next.Status
+	issue.ClaimedBy = next.Holder
+	issue.ClaimedAt = next.Since
+	issue.ClaimToken = next.Token
+	issue.ClaimTTL = next.TTLMinutes
+	issue.WorktreePath = next.WorktreePath
+	issue.LastHeartbeat = next.LastActivity
+	issue.LastClaimingWorkerActivity = next.LastActivity
+}
+
+func recordReopenOutcome(issue *Issue, prevStatus, prevOutcome, to string) {
+	if to != ops.StatusOpen || prevStatus != ops.StatusDone || prevOutcome == "" {
+		return
+	}
+	issue.PriorOutcomes = append(issue.PriorOutcomes, prevOutcome)
+	issue.Outcome = ""
+}
+
+func recordTransitionFields(issue *Issue, payload ops.Payload) {
+	if payload.Outcome != "" {
+		issue.Outcome = payload.Outcome
+	}
+	if payload.Branch != "" {
+		issue.Branch = payload.Branch
+	}
+	if payload.PR != "" {
+		issue.PR = payload.PR
+	}
+	if payload.Base != "" {
+		issue.Base = payload.Base
+	}
+	if payload.Tip != "" {
+		issue.Tip = payload.Tip
+	}
+	if payload.IntegrationBranch != "" {
+		issue.IntegrationBranch = payload.IntegrationBranch
+	}
+	if payload.TargetSHA != "" {
+		issue.TargetSHA = payload.TargetSHA
+	}
+	if payload.CombinedPatchID != "" {
+		issue.CombinedPatchID = payload.CombinedPatchID
+	}
+	if payload.MatchedCommit != "" {
+		issue.MatchedCommit = payload.MatchedCommit
+	}
 }
 
 func compensationApplies(issue *Issue, op ops.Op) bool {
@@ -232,24 +238,6 @@ func compensationApplies(issue *Issue, op ops.Op) bool {
 		return true
 	}
 	return issue.HeldByExactWorkerAndClaimToken(op.WorkerID, op.Payload.IfClaimToken)
-}
-
-func applyStatusAssert(issue *Issue, status string, timestamp int64) {
-	issue.Status = status
-	issue.RollupStatusBefore = ""
-	issue.Updated = timestamp
-}
-
-func restoreLeaseIfMarked(issue *Issue, p ops.Payload) {
-	if !p.RestoreClaim {
-		return
-	}
-	issue.ClaimedBy = p.RestoreClaimedBy
-	issue.ClaimedAt = p.RestoreClaimedAt
-	issue.ClaimTTL = p.RestoreClaimTTL
-	issue.LastHeartbeat = p.RestoreLastHeartbeat
-	issue.LastClaimingWorkerActivity = p.RestoreLastClaimingWorkerActivity
-	issue.ClaimToken = p.RestoreClaimToken
 }
 
 func (s *State) applyNote(op ops.Op) error {

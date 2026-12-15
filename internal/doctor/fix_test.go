@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/scullxbones/armature/internal/gittest"
+	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
 	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/assert"
@@ -542,4 +543,16 @@ func TestDoctorFix_REQ_TOPTIER_S4_T2(t *testing.T) {
 	assert.Equal(t, ops.StatusOpen, index["req-missing-wt-01"].Status)
 
 	assert.Empty(t, PlanFixes(portfake.IO(), allIssues2, "fixer-01", now, repoDir))
+}
+
+func TestDoctorStatusMoveRefusesUnlisted_REQ_STATUSMACHINE(t *testing.T) {
+	t.Parallel()
+	done := &materialize.Issue{Status: ops.StatusDone, ClaimedBy: "w"}
+	assert.Empty(t, releaseExpiredClaim("D", done, "doctor", 10).Ops)
+	assert.Empty(t, blockStarvedInProgress("B", &materialize.Issue{Status: ops.StatusOpen}, "doctor", 10).Ops)
+	assert.Empty(t, releaseMissingWorktreeClaim("M", done, "doctor", 10).Ops)
+
+	claimed := releaseExpiredClaim("C", &materialize.Issue{Status: ops.StatusClaimed, ClaimedBy: "w"}, "doctor", 10)
+	require.NotEmpty(t, claimed.Ops)
+	assert.Equal(t, ops.StatusOpen, claimed.Ops[0].Payload.To)
 }
