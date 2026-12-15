@@ -22,7 +22,7 @@ func TestOpsVersionRejectsNewer_REQ_TOPTIER_S6_T2(t *testing.T) {
 	assert.Contains(t, err.Error(), fmt.Sprintf("%d", newer))
 	var newerErr *NewerSchemaVersionError
 	require.ErrorAs(t, err, &newerErr)
-	assert.Equal(t, newer, newerErr.Seen)
+	assert.Equal(t, newer, newerErr.seen)
 	assert.True(t, isNewerSchemaVersion(err))
 	assert.Error(t, checkSchemaVersion(newer))
 	assert.True(t, isNewerSchemaVersion(checkSchemaVersion(newer)))
@@ -30,7 +30,7 @@ func TestOpsVersionRejectsNewer_REQ_TOPTIER_S6_T2(t *testing.T) {
 	legacy := []byte(`["create","LEGACY-1",1000,"worker-a",{"title":"legacy","type":"task"}]`)
 	op, err := ParseLine(legacy)
 	require.NoError(t, err, "pre-version 5-element ops are v1")
-	assert.Equal(t, LegacySchemaVersion, op.SchemaVersion)
+	assert.Equal(t, legacySchemaVersion, op.SchemaVersion)
 
 	current := fmt.Sprintf(
 		`["create","V1-1",1000,"worker-a",{"title":"v1","type":"task"},%d]`,

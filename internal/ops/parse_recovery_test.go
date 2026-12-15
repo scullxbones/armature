@@ -74,7 +74,7 @@ func TestNewerSchemaUpgradeMessage_REQ_AGTFND(t *testing.T) {
 	assert.Contains(t, err.Error(), "upgrade arm")
 	var newerErr *NewerSchemaVersionError
 	require.ErrorAs(t, err, &newerErr)
-	assert.Equal(t, newer, newerErr.Seen)
+	assert.Equal(t, newer, newerErr.seen)
 
 	_, readErr := ReadLogFromOffset(portfake.IO(), logPath, 0)
 	require.Error(t, readErr)
