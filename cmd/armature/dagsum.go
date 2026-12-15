@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -18,9 +16,6 @@ import (
 )
 
 func newDAGSummaryCmd() *cobra.Command {
-	var issueID string
-	var approveAll bool
-
 	cmd := &cobra.Command{
 		Use:   "summary",
 		Short: "Interactive TUI for reviewing and signing off DAG items",
@@ -39,185 +34,87 @@ mode (agents) to auto-approve all pending draft items.`,
   # Auto-approve all draft items in agent mode
   $ arm dag summary --approve-all --format json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			execState := mustState(cmd)
-			appCtx := execState.ctx
-
-			nonInteractive, _ := cmd.Flags().GetBool("non-interactive")
-			format, _ := cmd.Flags().GetString("format")
-
-			workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
-			if err != nil {
-				return fmt.Errorf("worker not initialized: %w", err)
-			}
-
-			store := newSnapshotStore(appCtx)
-			snap, err := store.Load(context.Background())
-			if err != nil {
-				return fmt.Errorf("load snapshot: %w", err)
-			}
-			state := snap.State
-			if state == nil {
-				state = &materialize.State{Issues: make(map[string]*materialize.Issue)}
-			}
-
-			tracePath := store.StatePath("traceability.json")
-			cov, _ := traceability.Read(armIO(), tracePath) //nolint:errcheck
-
-			uncitedSet := uncitedLookup(cov)
-
-			var draftIssues []*materialize.Issue
-			if issueID != "" {
-				draftIssues = collectDraftSubtree(state, issueID)
-			} else {
-				for _, issue := range state.Issues {
-					if issue.Provenance.Confidence == "draft" {
-						draftIssues = append(draftIssues, issue)
-					}
-				}
-			}
-			sort.Slice(draftIssues, func(i, j int) bool {
-				return draftIssues[i].ID < draftIssues[j].ID
-			})
-
-			if len(draftIssues) == 0 {
-				if isStructuredFormat(format) || nonInteractive {
-					data := marshalIndentOrNil(map[string]interface{}{
-						"pending_dag_confirmation": []interface{}{},
-						"count":                    0,
-						"approve_all":              approveAll,
-					})
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
-				} else {
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No draft nodes found.")
-				}
-				return nil
-			}
-
-			if isStructuredFormat(format) || nonInteractive {
-				if approveAll && len(draftIssues) > 0 {
-					approvedIDs := make([]string, 0, len(draftIssues))
-					for _, issue := range draftIssues {
-						approvedIDs = append(approvedIDs, issue.ID)
-					}
-					emitVerifiedDAGSummary(cmd, execState, logPath, workerID, draftIssues, approvedIDs, cov)
-				}
-
-				type pendingItem struct {
-					IssueID string `json:"issue_id"`
-					Title   string `json:"title"`
-					Status  string `json:"status"`
-				}
-				var pending []pendingItem
-				for _, issue := range draftIssues {
-					pending = append(pending, pendingItem{
-						IssueID: issue.ID,
-						Title:   issue.Title,
-						Status:  issue.Status,
-					})
-				}
-				data := marshalIndentOrNil(map[string]interface{}{
-					"pending_dag_confirmation": pending,
-					"count":                    len(pending),
-					"approve_all":              approveAll,
-				})
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
-				return nil
-			}
-
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(),
-
-				"Traceability: %.1f%% (%d/%d nodes cited)\n\n",
-				cov.CoveragePct, cov.CitedNodes, cov.TotalNodes)
-
-			items := make([]dagsummary.Item, len(draftIssues))
-			for i, issue := range draftIssues {
-				_, isUncited := uncitedSet[issue.ID]
-				items[i] = dagsummary.Item{
-					ID:      issue.ID,
-					Title:   issue.Title,
-					IsCited: !isUncited,
-				}
-			}
-
-			rootID := issueID
-			final, err := runDAGSummaryTUI(items, rootID)
-			if err != nil {
-				return err
-			}
-
-			if !final.Done() {
-				return nil
-			}
-
-			approvedIDs := final.ApprovedIDs()
-			emitVerifiedDAGSummary(cmd, execState, logPath, workerID, draftIssues, approvedIDs, cov)
-
-			return nil
+			return runDAGSummary(cmd)
 		},
 	}
 
-	cmd.Flags().StringVar(&issueID, "issue", "", "root issue ID of the subtree to review (default: all draft nodes)")
-	cmd.Flags().BoolVar(&approveAll, "approve-all", false, "approve all pending draft items (non-interactive only)")
+	cmd.Flags().String("issue", "", "root issue ID of the subtree to review (default: all draft nodes)")
+	cmd.Flags().Bool("approve-all", false, "approve all pending draft items (non-interactive only)")
 	return cmd
 }
 
-func runDAGSummaryTUI(items []dagsummary.Item, rootID string) (dagsummary.Model, error) {
-	m := dagsummary.New(items, rootID)
-	p := tea.NewProgram(m)
-	finalModel, err := p.Run()
+func runDAGSummary(cmd *cobra.Command) error {
+	execState := mustState(cmd)
+	nonInteractive, _ := cmd.Flags().GetBool("non-interactive")
+	format, _ := cmd.Flags().GetString("format")
+	root, _ := cmd.Flags().GetString("issue")
+	approveAll, _ := cmd.Flags().GetBool("approve-all")
+
+	workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
 	if err != nil {
-		return dagsummary.Model{}, fmt.Errorf("dag-summary TUI: %w", err)
+		return fmt.Errorf("worker not initialized: %w", err)
 	}
-	final, ok := finalModel.(dagsummary.Model)
-	if !ok {
-		return dagsummary.Model{}, fmt.Errorf("unexpected model type from TUI")
+
+	store := newSnapshotStore(execState.ctx)
+	snap, err := store.Load(context.Background())
+	if err != nil {
+		return fmt.Errorf("load snapshot: %w", err)
 	}
-	return final, nil
+	tracePath := store.StatePath("traceability.json")
+	cov, _ := traceability.Read(armIO(), tracePath) //nolint:errcheck
+
+	return materialize.Summarize(
+		cmd.OutOrStdout(),
+		snap.State,
+		cov,
+		root,
+		approveAll,
+		isStructuredFormat(format),
+		nonInteractive,
+		dagSummaryReview(root),
+		dagSummarySignOff(cmd, execState, logPath, workerID),
+	)
 }
 
-func uncitedLookup(cov traceability.Coverage) map[string]struct{} {
-	set := make(map[string]struct{}, len(cov.Uncited)+len(cov.DraftUncited))
-	for _, id := range cov.Uncited {
-		set[id] = struct{}{}
+func dagSummaryReview(root string) func([]*materialize.Issue, []bool) ([]string, bool, error) {
+	return func(drafts []*materialize.Issue, cited []bool) ([]string, bool, error) {
+		return reviewDAGSummary(root, drafts, cited)
 	}
-	for _, id := range cov.DraftUncited {
-		set[id] = struct{}{}
-	}
-	return set
 }
 
-func collectDraftSubtree(state *materialize.State, rootID string) []*materialize.Issue {
-	root, ok := state.Issues[rootID]
-	if !ok {
-		return nil
-	}
-	var result []*materialize.Issue
-	var walk func(id string)
-	walk = func(id string) {
-		issue, ok := state.Issues[id]
-		if !ok {
-			return
-		}
-		if issue.Provenance.Confidence == "draft" {
-			result = append(result, issue)
-		}
-		for _, childID := range issue.Children {
-			walk(childID)
+func reviewDAGSummary(root string, drafts []*materialize.Issue, cited []bool) ([]string, bool, error) {
+	items := make([]dagsummary.Item, len(drafts))
+	for i, issue := range drafts {
+		items[i] = dagsummary.Item{
+			ID:      issue.ID,
+			Title:   issue.Title,
+			IsCited: cited[i],
 		}
 	}
-	walk(root.ID)
-	return result
+	final, err := runDAGSummaryTUI(items, root)
+	if err != nil {
+		return nil, false, err
+	}
+	if !final.Done() {
+		return nil, false, nil
+	}
+	return final.ApprovedIDs(), true, nil
 }
 
-func emitVerifiedDAGSummary(
+func dagSummarySignOff(cmd *cobra.Command, execState *executionState, logPath, workerID string) func([]string, func(time.Time) string) {
+	return func(approved []string, artifact func(time.Time) string) {
+		signOffDAGSummary(cmd, execState, logPath, workerID, approved, artifact)
+	}
+}
+
+func signOffDAGSummary(
 	cmd *cobra.Command,
 	execState *executionState,
 	logPath, workerID string,
-	draftIssues []*materialize.Issue,
-	approvedIDs []string,
-	cov traceability.Coverage,
+	approved []string,
+	artifact func(time.Time) string,
 ) {
-	for _, id := range approvedIDs {
+	for _, id := range approved {
 		o := ops.Op{
 			Type:      ops.OpDAGTransition,
 			TargetID:  id,
@@ -232,37 +129,29 @@ func emitVerifiedDAGSummary(
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: emit dag-transition for %s: %v\n", id, err)
 		}
 	}
-	if err := writeDAGSummaryArtifact(execState.ctx.StateDir, draftIssues, approvedIDs, cov); err != nil {
+	if err := writeDAGSummaryFile(execState.ctx.StateDir, artifact(time.Now())); err != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: write dag-summary.md: %v\n", err)
 	}
 }
 
-func writeDAGSummaryArtifact(stateDir string, reviewed []*materialize.Issue,
-	approvedIDs []string, cov traceability.Coverage) error {
-
-	approvedSet := make(map[string]struct{}, len(approvedIDs))
-	for _, id := range approvedIDs {
-		approvedSet[id] = struct{}{}
-	}
-
-	var sb strings.Builder
-	sb.WriteString("# DAG Summary Review\n\n")
-	fmt.Fprintf(&sb, "**Date:** %s\n\n", time.Now().UTC().Format("2006-01-02T15:04:05Z"))
-	fmt.Fprintf(&sb, "**Traceability:** %.1f%% (%d/%d cited)\n\n",
-		cov.CoveragePct, cov.CitedNodes, cov.TotalNodes)
-	sb.WriteString("## Review Results\n\n")
-	sb.WriteString("| ID | Title | Status |\n|---|---|---|\n")
-	for _, issue := range reviewed {
-		status := "skipped/rejected"
-		if _, ok := approvedSet[issue.ID]; ok {
-			status = "approved"
-		}
-		fmt.Fprintf(&sb, "| %s | %s | %s |\n", issue.ID, issue.Title, status)
-	}
-
+func writeDAGSummaryFile(stateDir, body string) error {
 	path := filepath.Join(stateDir, "dag-summary.md")
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(sb.String()), 0o600)
+	return os.WriteFile(path, []byte(body), 0o600)
+}
+
+func runDAGSummaryTUI(items []dagsummary.Item, rootID string) (dagsummary.Model, error) {
+	m := dagsummary.New(items, rootID)
+	p := tea.NewProgram(m)
+	finalModel, err := p.Run()
+	if err != nil {
+		return dagsummary.Model{}, fmt.Errorf("dag-summary TUI: %w", err)
+	}
+	final, ok := finalModel.(dagsummary.Model)
+	if !ok {
+		return dagsummary.Model{}, fmt.Errorf("unexpected model type from TUI")
+	}
+	return final, nil
 }

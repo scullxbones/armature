@@ -927,7 +927,7 @@
       ]
     },
     "internal/materialize": {
-      "count": 128,
+      "count": 129,
       "names": [
         "ApplyOpsSorted",
         "CitationAcceptance",
@@ -1055,6 +1055,7 @@
         "State.Issues",
         "State.RetractDerivedPromotions",
         "State.RunRollup",
+        "Summarize",
         "WriteIndex",
         "WriteIssue"
       ]
