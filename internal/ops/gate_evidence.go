@@ -36,7 +36,7 @@ type GateEvidence struct {
 }
 
 // Citable reports whether the run can satisfy a gate criterion (clean tree, exit 0).
-func (e GateEvidence) Citable() bool {
+func (e GateEvidence) citable() bool {
 	return !e.Uncommitted && e.Exit == 0
 }
 
@@ -45,7 +45,7 @@ func (e GateEvidence) Citable() bool {
 // It does not consult ActionsRunID. Callers that must bind a specific
 // Actions run add that check themselves.
 func (e GateEvidence) PromotionReadyEvidence(headSHA string) bool {
-	return e.Citable() && e.CI && e.Profile == "full" && e.HeadSHA == headSHA
+	return e.citable() && e.CI && e.Profile == "full" && e.HeadSHA == headSHA
 }
 
 // AppendGateEvidence writes a gate-evidence op to the invoking worker's log.

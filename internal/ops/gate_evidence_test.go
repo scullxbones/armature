@@ -33,7 +33,7 @@ func TestAppendAndReadGateEvidence_REQ_LNGHZN_S10_T3(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, ev, got[0])
-	assert.True(t, got[0].Citable())
+	assert.True(t, got[0].citable())
 
 	raw, err := os.ReadFile(logPath)
 	require.NoError(t, err)
@@ -73,7 +73,7 @@ func TestIsTerminalStatus(t *testing.T) {
 func TestGateEvidenceDirtyNotCitable_REQ_LNGHZN_S10_T3(t *testing.T) {
 	t.Parallel()
 	ev := GateEvidence{Profile: "full", Exit: 0, Uncommitted: true}
-	assert.False(t, ev.Citable())
+	assert.False(t, ev.citable())
 }
 
 type fakeCommitter struct {

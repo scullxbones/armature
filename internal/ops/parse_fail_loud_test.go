@@ -35,8 +35,8 @@ func TestParseLineNewerSchemaFailsLoad_REQ_AGTFND(t *testing.T) {
 	assert.Empty(t, got.Items)
 	var newerErr *NewerSchemaVersionError
 	require.ErrorAs(t, err, &newerErr)
-	assert.Equal(t, newer, newerErr.Seen)
-	assert.Equal(t, CurrentSchemaVersion, newerErr.Supported)
+	assert.Equal(t, newer, newerErr.seen)
+	assert.Equal(t, CurrentSchemaVersion, newerErr.supported)
 
 	after, err := os.ReadFile(logPath)
 	require.NoError(t, err)

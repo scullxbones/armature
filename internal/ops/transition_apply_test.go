@@ -10,12 +10,12 @@ func TestApplyTransitionNoOp_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 
 	payload := Payload{To: StatusInProgress, Outcome: "Waiting on the upstream review to finish"}
-	facts := TransitionFacts{
+	facts := transitionFacts{
 		IssueID: "T-1", To: StatusInProgress, Outcome: payload.Outcome,
-		Live: &TransitionLive{Status: StatusInProgress, Outcome: payload.Outcome},
+		Live: &transitionLive{Status: StatusInProgress, Outcome: payload.Outcome},
 		Ops:  []Op{{Type: OpTransition, TargetID: "T-1", Payload: payload}},
 	}
-	plan, err := PlanTransition(facts)
+	plan, err := planTransition(facts)
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestApplyTransitionNoOp_REQ_THINCMD(t *testing.T) {
 		t.Fatalf("publish: %v", err)
 	}
 
-	open := TransitionPlan{noOp: true, payload: Payload{To: StatusOpen}, human: noOpTransitionLine()}
+	open := transitionPlan{noOp: true, payload: Payload{To: StatusOpen}, human: noOpTransitionLine()}
 	fx = &transitionFX{}
 	result, err = applyFX(open, "T-1", nil, fx)
 	if err != nil || !result.NoOp || result.Human != noOpTransitionLine() || fx.requireCalls != 0 {
@@ -64,7 +64,7 @@ func TestApplyTransitionNoOp_REQ_THINCMD(t *testing.T) {
 func TestApplyTransitionWrite_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 
-	plan := TransitionPlan{
+	plan := transitionPlan{
 		payload:         Payload{To: StatusDone, Branch: "old"},
 		fromStatus:      StatusInProgress,
 		gateOwner:       true,
@@ -74,7 +74,7 @@ func TestApplyTransitionWrite_REQ_THINCMD(t *testing.T) {
 		uncitedWarning:  "WARNING: uncited\n",
 		human:           "T-1 → done\n",
 	}
-	index := map[string]TransitionIndexEntry{
+	index := map[string]transitionIndexEntry{
 		"T-1":      {Status: StatusInProgress, Parent: "story-01"},
 		"story-01": {Status: StatusInProgress, Children: []string{"T-1"}},
 	}
@@ -90,7 +90,7 @@ func TestApplyTransitionWrite_REQ_THINCMD(t *testing.T) {
 	if strings.Join(fx.events, ",") != strings.Join(want, ",") {
 		t.Fatalf("order: %v", fx.events)
 	}
-	wantNotice, noticeErr := ParentStoryWarning("T-1", index)
+	wantNotice, noticeErr := parentStoryWarning("T-1", index)
 	if noticeErr != nil || fx.notes[0] != "WARNING: uncited\n" || fx.notes[1] != wantNotice {
 		t.Fatalf("notes: %#v err=%v", fx.notes, noticeErr)
 	}
@@ -186,7 +186,7 @@ func TestApplyTransitionParentWarning_REQ_THINCMD(t *testing.T) {
 		t.Fatalf("notes: %#v", fx.notes)
 	}
 
-	index := map[string]TransitionIndexEntry{"T-1": {Status: StatusInProgress}}
+	index := map[string]transitionIndexEntry{"T-1": {Status: StatusInProgress}}
 	fx = &transitionFX{wrote: true}
 	if _, err := applyFX(plan, "T-1", index, fx); err != nil || len(fx.notes) != 0 {
 		t.Fatalf("no parent is silent: %v notes=%v", err, fx.notes)
@@ -199,8 +199,8 @@ func TestApplyTransitionParentWarning_REQ_THINCMD(t *testing.T) {
 	}
 }
 
-func writingPlan() TransitionPlan {
-	return TransitionPlan{
+func writingPlan() transitionPlan {
+	return transitionPlan{
 		payload:         Payload{To: StatusBlocked},
 		fromStatus:      StatusOpen,
 		runDeliveryGate: true,
@@ -211,10 +211,20 @@ func writingPlan() TransitionPlan {
 	}
 }
 
-func applyFX(plan TransitionPlan, issueID string, index map[string]TransitionIndexEntry, fx *transitionFX) (TransitionResult, error) {
-	return ApplyTransition(
-		plan, issueID, index, fx.note, fx.require, fx.publish, fx.pre, fx.gate, fx.snapshot, fx.after, fx.append,
+func applyFX(plan transitionPlan, issueID string, index map[string]transitionIndexEntry, fx *transitionFX) (transitionResult, error) {
+	return applyTransition(
+		plan, issueID, indexRows(index), fx.note, fx.require, fx.publish, fx.pre, fx.gate, fx.snapshot, fx.after, fx.append,
 	)
+}
+
+func indexRows(index map[string]transitionIndexEntry) indexLookup {
+	return func(id string) (string, string, []string, bool) {
+		entry, ok := index[id]
+		if !ok {
+			return "", "", nil, false
+		}
+		return entry.Status, entry.Parent, entry.Children, true
+	}
 }
 
 type transitionFX struct {
@@ -275,6 +285,145 @@ func (fx *transitionFX) snapshot(payload Payload) (Payload, error) {
 
 func (fx *transitionFX) after() {
 	fx.events = append(fx.events, "after")
+}
+
+func TestRunTransitionEntry_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
+
+	var prepared int
+	_, _, _, _, err := RunTransition(
+		"T-1", StatusMerged, "", "", "", "", "", false, false,
+		func() (string, error, bool, string, string, string, string, string, string, string, []Op, string, bool, string, error) {
+			prepared++
+			return "", nil, false, "", "", "", "", "", "", "", nil, "", false, "", nil
+		},
+		func() (bool, error) { t.Fatal("worktree"); return false, nil },
+		func() (string, bool) { t.Fatal("branch"); return "", false },
+		func() bool { t.Fatal("uncited"); return false },
+		nil, nil, nil, nil, nil, nil, nil, nil, nil,
+	)
+	var merged MergedTransitionError
+	if !errors.As(err, &merged) || prepared != 0 {
+		t.Fatalf("reject before prepare: prepared=%d err=%v", prepared, err)
+	}
+
+	payload := Payload{To: StatusInProgress, Outcome: "Waiting on the upstream review to finish"}
+	fx := &transitionFX{}
+	outTo, human, noop, amendment, err := runPrepared(t, fx, transitionFacts{
+		IssueID: "T-1", To: StatusInProgress, Outcome: payload.Outcome,
+		Live: &transitionLive{Status: StatusInProgress, Outcome: payload.Outcome},
+		Ops:  []Op{{Type: OpTransition, TargetID: "T-1", Payload: payload}},
+	}, false)
+	if err != nil || !noop || amendment || outTo != StatusInProgress || human != noOpTransitionLine() {
+		t.Fatalf("noop entry: to=%s noop=%v amendment=%v human=%q err=%v", outTo, noop, amendment, human, err)
+	}
+	if fx.events[0] != "require" || fx.events[1] != "publish" {
+		t.Fatalf("noop effects: %v", fx.events)
+	}
+
+	fx = &transitionFX{wrote: true}
+	outTo, human, noop, amendment, err = runPrepared(t, fx, transitionFacts{
+		IssueID: "T-1", To: StatusBlocked, Outcome: "paused",
+		Live: &transitionLive{Status: StatusOpen},
+	}, false)
+	if err != nil || noop || amendment || outTo != StatusBlocked || human != "T-1 → blocked\n" {
+		t.Fatalf("write entry: to=%s noop=%v amendment=%v human=%q err=%v", outTo, noop, amendment, human, err)
+	}
+
+	var calls []string
+	_, _, _, _, err = RunTransition(
+		"T-1", StatusDone, "shipped", "", "", "", "", false, false,
+		func() (string, error, bool, string, string, string, string, string, string, string, []Op, string, bool, string, error) {
+			calls = append(calls, "prepare")
+			return "main", nil, true, StatusInProgress, "", "", "", "", "", "", nil, "", false, "", nil
+		},
+		func() (bool, error) { calls = append(calls, "worktree"); return false, nil },
+		func() (string, bool) { calls = append(calls, "branch"); return "", false },
+		func() bool { calls = append(calls, "uncited"); return false },
+		nil, nil, nil, nil, nil, nil, nil, nil, nil,
+	)
+	var absent *DeliverySnapshotAbsent
+	if !errors.As(err, &absent) || absent.IssueID != "T-1" || len(calls) != 2 || calls[0] != "prepare" || calls[1] != "worktree" {
+		t.Fatalf("done probe: calls=%v err=%v", calls, err)
+	}
+
+	loadErr := errors.New("load")
+	_, _, _, _, err = RunTransition(
+		"T-1", StatusBlocked, "", "", "", "", "", false, false,
+		func() (string, error, bool, string, string, string, string, string, string, string, []Op, string, bool, string, error) {
+			return "", nil, false, "", "", "", "", "", "", "", nil, "", false, "", loadErr
+		},
+		func() (bool, error) { t.Fatal("worktree after load error"); return false, nil },
+		func() (string, bool) { t.Fatal("branch after load error"); return "", false },
+		func() bool { t.Fatal("uncited after load error"); return false },
+		nil, nil, nil, nil, nil, nil, nil, nil, nil,
+	)
+	if !errors.Is(err, loadErr) {
+		t.Fatalf("prepare error: %v", err)
+	}
+
+	calls = nil
+	_, _, _, _, err = RunTransition(
+		"T-1", StatusDone, "shipped", "", "", "base", "tip", false, false,
+		func() (string, error, bool, string, string, string, string, string, string, string, []Op, string, bool, string, error) {
+			calls = append(calls, "prepare")
+			return "main", nil, true, StatusInProgress, "", "", "", "", "", "", nil, "", false, "", nil
+		},
+		func() (bool, error) { t.Fatal("worktree with snapshot"); return false, nil },
+		func() (string, bool) {
+			calls = append(calls, "branch")
+			return "main", true
+		},
+		func() bool { calls = append(calls, "uncited"); return true },
+		nil, nil, nil, nil, nil, nil, nil, nil, nil,
+	)
+	if err == nil || err.Error() != protectedBranchError("main").Error() || len(calls) != 2 || calls[1] != "branch" {
+		t.Fatalf("protected branch skips uncited: calls=%v err=%v", calls, err)
+	}
+
+	calls = nil
+	fx = &transitionFX{wrote: true}
+	_, _, _, _, err = RunTransition(
+		"T-1", StatusDone, "shipped", "", "", "base", "tip", false, false,
+		func() (string, error, bool, string, string, string, string, string, string, string, []Op, string, bool, string, error) {
+			return "main", nil, true, StatusInProgress, "", "", "", "", "", "", nil, "", false, "", nil
+		},
+		func() (bool, error) { t.Fatal("worktree with snapshot"); return false, nil },
+		func() (string, bool) { return "feature", true },
+		func() bool { calls = append(calls, "uncited"); return true },
+		func(string) (string, string, []string, bool) { return "", "", nil, false },
+		fx.note, fx.require, fx.publish, fx.pre, fx.gate, fx.snapshot, fx.after, fx.append,
+	)
+	if err != nil || len(calls) != 1 || calls[0] != "uncited" || len(fx.notes) != 1 {
+		t.Fatalf("uncited warning: calls=%v notes=%v err=%v", calls, fx.notes, err)
+	}
+}
+
+func runPrepared(t *testing.T, fx *transitionFX, facts transitionFacts, probe bool) (string, string, bool, bool, error) {
+	t.Helper()
+	return RunTransition(
+		facts.IssueID, facts.To, facts.Outcome, facts.Branch, facts.PR, facts.Base, facts.Tip,
+		facts.Force, facts.SkipDeliveryGate,
+		func() (string, error, bool, string, string, string, string, string, string, string, []Op, string, bool, string, error) {
+			if facts.Live == nil {
+				return facts.IntegrationDefault, facts.ReplayErr, false, "", "", "", "", "", "", "", facts.Ops, facts.IndexStatus, facts.IndexHit, facts.IndexParent, nil
+			}
+			live := facts.Live
+			return facts.IntegrationDefault, facts.ReplayErr, true,
+				live.Status, live.Outcome, live.Branch, live.PR, live.Base, live.Tip, live.IntegrationBranch,
+				facts.Ops, facts.IndexStatus, facts.IndexHit, facts.IndexParent, nil
+		},
+		func() (bool, error) {
+			if !probe {
+				t.Fatal("unexpected worktree")
+			}
+			return facts.WorktreeFound, facts.WorktreeErr
+		},
+		func() (string, bool) { return facts.CurrentBranch, facts.BranchKnown },
+		func() bool { return facts.Uncited },
+		func(id string) (string, string, []string, bool) { return "", "", nil, false },
+		fx.note, fx.require, fx.publish, fx.pre, fx.gate, fx.snapshot, fx.after, fx.append,
+	)
 }
 
 func (fx *transitionFX) append(payload Payload, recheck func() error) (bool, error) {

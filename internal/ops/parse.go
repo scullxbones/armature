@@ -27,7 +27,7 @@ func failParse(err error) parsedLine {
 // ParseLine is intentionally permissive about op type values: it accepts any string
 // to support forward-compatibility with op types introduced in later versions of the
 // software. Unknown op types are surfaced as errors when the op is applied via
-// State.ApplyOp, not at parse time. A missing schema_version is LegacySchemaVersion.
+// State.ApplyOp, not at parse time. A missing schema_version is legacySchemaVersion.
 // A version newer than CurrentSchemaVersion is rejected.
 func ParseLine(line []byte) (Op, error) {
 	return parseLine(line).value()
@@ -61,7 +61,7 @@ func parseLine(line []byte) parsedLine {
 		return failParse(fmt.Errorf("invalid payload: %w", err))
 	}
 
-	op.SchemaVersion = LegacySchemaVersion
+	op.SchemaVersion = legacySchemaVersion
 	if len(raw) >= 6 {
 		if err := json.Unmarshal(raw[5], &op.SchemaVersion); err != nil {
 			return failParse(fmt.Errorf("invalid schema_version: %w", err))

@@ -62,7 +62,7 @@ const (
 	StatusCancelled  = "cancelled"
 )
 
-func ValidTransitionTargets() map[string]bool {
+func validTransitionTargets() map[string]bool {
 	return map[string]bool{
 		StatusOpen:       true,
 		StatusInProgress: true,
