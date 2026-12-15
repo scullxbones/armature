@@ -337,6 +337,19 @@ func TestApplyTransitionOp_NonClaimantTransitionDoesNotBumpLastClaimingWorkerAct
 		"non-claimant transition must not bump LastClaimingWorkerActivity")
 }
 
+func TestApplyTransition_RecordsPRAndKeepsIt_REQ_STATUSMACHINE(t *testing.T) {
+	t.Parallel()
+	state := NewState()
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpCreate, TargetID: "task-01", Timestamp: 100,
+		WorkerID: "w1", Payload: ops.Payload{Title: "T", NodeType: "task"}}))
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpTransition, TargetID: "task-01", Timestamp: 200,
+		WorkerID: "w1", Payload: ops.Payload{To: ops.StatusInProgress, PR: "9"}}))
+	assert.Equal(t, "9", state.Issues["task-01"].PR)
+	require.NoError(t, state.ApplyOp(ops.Op{Type: ops.OpTransition, TargetID: "task-01", Timestamp: 300,
+		WorkerID: "w1", Payload: ops.Payload{To: ops.StatusDone}}))
+	assert.Equal(t, "9", state.Issues["task-01"].PR)
+}
+
 func TestApplyTransition_UnknownStatusDoesNotLand_REQ_STATUSMACHINE(t *testing.T) {
 	t.Parallel()
 	state := NewState()

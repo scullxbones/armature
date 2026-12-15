@@ -1900,6 +1900,16 @@ func TestReopenCommand(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+func TestReopenFromOpenIsRefused_REQ_STATUSMACHINE(t *testing.T) {
+	t.Parallel()
+	repo := setupRepoWithTask(t)
+	_, err := runTrls(t, repo, "worker-init")
+	require.NoError(t, err)
+	_, err = runTrls(t, repo, "reopen", "--issue", "task-01")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `cannot reopen task-01 from "open"`)
+}
+
 func TestReadyCommand_DraftTask_ExcludedFromReady(t *testing.T) {
 	t.Parallel()
 	repo := gittest.InitWithOrigin(t).Dir
