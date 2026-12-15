@@ -25,8 +25,8 @@ const (
 	kindEmptyDiff         = "empty-diff"
 	kindLegacy            = "legacy"
 	KindCheckFailed       = "check-failed"
-	KindNotLeaf           = "not-leaf"
-	KindNotDone           = "not-done"
+	kindNotLeaf           = "not-leaf"
+	kindNotDone           = "not-done"
 )
 
 // input is the borrowed snapshot evaluate needs. PriorOps is the source of
@@ -79,7 +79,7 @@ func (e *Error) RecoveryActions() []string {
 	if e == nil {
 		return []string{"arm doctor"}
 	}
-	if e.kind == KindNotLeaf {
+	if e.kind == kindNotLeaf {
 		acts := remediationsPlan(e.issueID, e.graph, e.opts).RenderNextActions()
 		if len(acts) == 0 {
 			return []string{"arm doctor"}
@@ -100,7 +100,7 @@ func recoveryArgv(issueID, kind string) string {
 		return delivery.RecordArgv(issueID)
 	case kindNotOnTarget:
 		return "arm merged --issue " + issueID
-	case KindNotLeaf:
+	case kindNotLeaf:
 		// Without a graph, fail closed — never self-referential arm merged.
 		return "arm doctor"
 	default:
@@ -112,17 +112,17 @@ func evaluate(git ports.Git, in input) Result {
 	id := in.Issue.id
 	res := Result{issueID: id, Recovery: recoveryArgv(id, KindCheckFailed)}
 	if in.Issue.status != ops.StatusDone {
-		res.Kind = KindNotDone
-		res.Recovery = recoveryArgv(id, KindNotDone)
+		res.Kind = kindNotDone
+		res.Recovery = recoveryArgv(id, kindNotDone)
 		return res
 	}
 	if len(in.Issue.children) > 0 {
-		res.Kind = KindNotLeaf
+		res.Kind = kindNotLeaf
 		acts := remediationsPlan(id, in.Graph, in.Opts).RenderNextActions()
 		res.Recovery = firstRemediation(acts)
 		res.err = &Error{
 			issueID: id,
-			kind:    KindNotLeaf,
+			kind:    kindNotLeaf,
 			msg:     "issue " + id + " is not a leaf; parents roll up when children are merged",
 			graph:   in.Graph,
 			opts:    in.Opts,

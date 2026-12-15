@@ -1739,8 +1739,6 @@
         "IssueFacts",
         "KindCheckFailed",
         "KindMissingAssessment",
-        "KindNotDone",
-        "KindNotLeaf",
         "KindPromote",
         "MergedShell",
         "MergedShell.AppendCheck",

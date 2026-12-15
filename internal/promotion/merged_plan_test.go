@@ -228,7 +228,7 @@ func TestPlanMergedPromotePath_REQ_THINCMD(t *testing.T) {
 		t.Parallel()
 		facts := base
 		facts.Evaluated = true
-		facts.Result = Result{AppendCheck: true, Kind: KindNotDone}
+		facts.Result = Result{AppendCheck: true, Kind: kindNotDone}
 		got := planMerged(facts)
 		require.Equal(t, "append-check", mergedAction(got))
 	})
@@ -253,13 +253,13 @@ func TestPlanMergedPromotePath_REQ_THINCMD(t *testing.T) {
 		facts.Evaluated = true
 		facts.Graph = graph
 		facts.Opts = opts
-		facts.Result = Result{Kind: KindNotDone}
+		facts.Result = Result{Kind: kindNotDone}
 		got := planMerged(facts)
 		require.Equal(t, "stop", mergedAction(got))
 		var promo *Error
 		require.ErrorAs(t, got.Err, &promo)
 		require.Equal(t, "T", promo.issueID)
-		require.Equal(t, KindNotDone, promo.kind)
+		require.Equal(t, kindNotDone, promo.kind)
 		require.Equal(t, "promotion check did not pass for T", promo.msg)
 		require.Equal(t, graph, promo.graph)
 		require.Equal(t, "worker-a", promo.opts.Viewer)

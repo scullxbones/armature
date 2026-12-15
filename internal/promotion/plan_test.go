@@ -343,7 +343,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		in.Issue.status = ops.StatusOpen
 		res := evaluate(git, in)
 		assert.False(t, res.Promote)
-		assert.Equal(t, KindNotDone, res.Kind)
+		assert.Equal(t, kindNotDone, res.Kind)
 	})
 
 	t.Run("not leaf", func(t *testing.T) {
@@ -358,7 +358,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		}
 		res := evaluate(git, in)
 		assert.False(t, res.Promote)
-		assert.Equal(t, KindNotLeaf, res.Kind)
+		assert.Equal(t, kindNotLeaf, res.Kind)
 		var pe *Error
 		require.ErrorAs(t, res.err, &pe)
 		acts := pe.RecoveryActions()
@@ -635,8 +635,8 @@ func TestPromotionErrorNilAndDefaultRecovery(t *testing.T) {
 	e = &Error{issueID: "x", kind: kindNotOnTarget, msg: "nope"}
 	assert.Equal(t, "nope", e.Error())
 	assert.Equal(t, "arm merged --issue x", firstRemediation(e.RecoveryActions()))
-	assert.Equal(t, "arm doctor", recoveryArgv("x", KindNotLeaf),
-		"KindNotLeaf without graph must not self-recommend arm merged")
+	assert.Equal(t, "arm doctor", recoveryArgv("x", kindNotLeaf),
+		"kindNotLeaf without graph must not self-recommend arm merged")
 	assert.Equal(t, "arm doctor", recoveryArgv("x", "other"))
 	assert.Equal(t, "promotion check for x failed", checkMessage("x", "other"))
 }

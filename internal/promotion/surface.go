@@ -19,12 +19,12 @@ func Evaluate(git ports.Git, issue IssueFacts, prior []ops.Op, integration, pr s
 
 // NotDone is the sync classification for an issue that is no longer done.
 func NotDone(id string) Result {
-	return Result{issueID: id, Kind: KindNotDone}
+	return Result{issueID: id, Kind: kindNotDone}
 }
 
 // NotLeafResult is the sync classification for a non-leaf, with the first remediation.
 func NotLeafResult(id string, graph Graph, opts PlanOpts) Result {
-	return Result{issueID: id, Kind: KindNotLeaf, Recovery: firstRemediation(Actions(id, graph, opts))}
+	return Result{issueID: id, Kind: kindNotLeaf, Recovery: firstRemediation(Actions(id, graph, opts))}
 }
 
 // Actions is the rendered next-action list for one issue.
