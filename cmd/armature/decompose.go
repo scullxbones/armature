@@ -11,10 +11,10 @@ import (
 	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/clock"
 	"github.com/scullxbones/armature/internal/decompose"
-	"github.com/scullxbones/armature/internal/issuetype"
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/output"
 	"github.com/scullxbones/armature/internal/sources"
+	"github.com/scullxbones/armature/internal/validate"
 	"github.com/spf13/cobra"
 )
 
@@ -55,206 +55,7 @@ plan, or --schema to view the JSON schema.`,
 			return cmd.Root().PersistentPreRunE(cmd, args)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if schemaFlag {
-				schema := map[string]any{
-					"$schema":  "https://json-schema.org/draft/2020-12/schema",
-					"title":    "Armature Decomposition Plan",
-					"type":     "object",
-					"required": []string{"version", "title", "issues"},
-					"properties": map[string]any{
-						"version": map[string]any{
-							"type":        "integer",
-							"description": "Schema version — must be the integer 1, not the string \"1\"",
-							"enum":        []int{1},
-						},
-						"title": map[string]any{
-							"type":        "string",
-							"description": "Human-readable title for the decomposition plan",
-						},
-						"issues": map[string]any{
-							"type":        "array",
-							"description": "Ordered list of issues to create",
-							"items": map[string]any{
-								"type":     "object",
-								"required": []string{"id", "title", "type"},
-								"properties": map[string]any{
-									"id": map[string]any{
-										"type":        "string",
-										"description": "Unique identifier for this issue within the plan",
-									},
-									"title": map[string]any{
-										"type":        "string",
-										"description": "Human-readable title of the issue",
-									},
-									"type": map[string]any{
-										"type":        "string",
-										"enum":        issuetype.All(),
-										"description": "Issue type",
-									},
-									"parent": map[string]any{
-										"type":        "string",
-										"description": "ID of the parent issue (empty for top-level issues)",
-									},
-									"scope": map[string]any{
-										"type":        "string",
-										"description": "Comma-separated file paths this issue is scoped to — stored as a single string, not an array",
-									},
-									"context_files": map[string]any{
-										"type":        []string{"array", "null"},
-										"description": "Stable reference files to render before work; does not expand write scope",
-										"items":       map[string]any{"type": "string"},
-									},
-									"acceptance": map[string]any{
-										"type":        []string{"array", "null"},
-										"description": "Array of acceptance criteria for this issue (passed to issue state as-is)",
-										"items": map[string]any{"oneOf": []map[string]any{
-											{"type": "string"},
-											{"type": "object"},
-										}},
-									},
-									"priority": map[string]any{
-										"type":        "string",
-										"description": "Issue priority (any string is accepted; the CLI does not validate priority values)",
-									},
-									"dod": map[string]any{
-										"type":        "string",
-										"description": "Definition of done — field is named 'dod', not 'definition_of_done'",
-									},
-									"blocked_by": map[string]any{
-										"type":        []string{"array", "null"},
-										"items":       map[string]any{"type": "string"},
-										"description": "List of issue IDs this issue is blocked by",
-									},
-									"notes": map[string]any{
-										"type":        []string{"array", "null"},
-										"items":       map[string]any{"type": "string"},
-										"description": "Optional free-text notes",
-									},
-									"source": map[string]any{
-										"type":        "string",
-										"description": "Source entry ID (UUID) cited for this issue; required — apply is source-atomic",
-									},
-								},
-							},
-						},
-					},
-				}
-				out, err := json.MarshalIndent(schema, "", "  ")
-				if err != nil {
-					return err
-				}
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(out))
-				return nil
-			}
-
-			if exampleFlag {
-				example := decompose.Plan{
-					Version: 1,
-					Title:   "Example Decomposition Plan",
-					Issues: []decompose.PlanIssue{
-						{
-							ID:     "STORY-001",
-							Title:  "User authentication story",
-							Type:   "story",
-							Source: "00000000-0000-0000-0000-000000000001",
-							Notes:  []string{},
-						},
-						{
-							ID:           "TASK-001",
-							Title:        "Implement login endpoint",
-							Type:         "task",
-							Parent:       "STORY-001",
-							ContextFiles: []string{"docs/auth-architecture.md"},
-							Priority:     "high",
-							DoD:          "Login endpoint returns JWT on valid credentials",
-							BlockedBy:    []string{},
-							Notes:        []string{},
-							Source:       "00000000-0000-0000-0000-000000000001",
-						},
-						{
-							ID:        "TASK-002",
-							Title:     "Write login integration tests",
-							Type:      "task",
-							Parent:    "STORY-001",
-							Priority:  "medium",
-							DoD:       "Integration tests cover happy path and error cases",
-							BlockedBy: []string{"TASK-001"},
-							Notes:     []string{},
-							Source:    "00000000-0000-0000-0000-000000000001",
-						},
-					},
-				}
-				out, err := json.MarshalIndent(example, "", "  ")
-				if err != nil {
-					return err
-				}
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(out))
-				return nil
-			}
-
-			if planPath == "" {
-				return fmt.Errorf("required flag \"plan\" not set")
-			}
-
-			appCtx := currentCtx(cmd)
-			issuesDir := appCtx.IssuesDir
-
-			plan, err := loadDecompositionPlan(planPath)
-			if err != nil {
-				return err
-			}
-
-			store := newSnapshotStore(appCtx)
-			snap, err := store.Load(context.Background())
-			if err != nil {
-				return fmt.Errorf("load snapshot: %w", err)
-			}
-			state := snap.State
-			if state == nil {
-				state = &materialize.State{Issues: make(map[string]*materialize.Issue)}
-			}
-
-			manifestData, err := adapters.ReadManifestFile(filepath.Join(issuesDir, "sources"))
-			if err != nil {
-				return fmt.Errorf("read manifest: %w", err)
-			}
-			applyOpts := decompose.ApplyOptions{
-				GenerateIDs: generateIDsFlag,
-				Root:        rootFlag,
-				Sources:     sourceSetFromManifestBytes(manifestData),
-			}
-
-			if dryRunFlag {
-				wouldCreate, err := decompose.DryRunApplyPlan(plan, state, applyOpts)
-				if err != nil {
-					return err
-				}
-				if structuredFormat(cmd) {
-					return writeDagApplyEnvelope(cmd, applyIssueRows(wouldCreate, "would_create"), true)
-				}
-				for _, entry := range wouldCreate {
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "would create: %s (%s)\n", entry.ID, entry.Title)
-				}
-				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "dry-run: %d issues would be created\n", len(wouldCreate))
-				return nil
-			}
-
-			workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
-			if err != nil {
-				return err
-			}
-
-			created, err := decompose.ApplyPlan(armIO(), plan, filepath.Dir(logPath), workerID, state, applyOpts, clock.System)
-			if err != nil {
-				return err
-			}
-
-			if structuredFormat(cmd) {
-				return writeDagApplyEnvelope(cmd, applyIssueRows(created, "created"), false)
-			}
-
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Applied %d issues from plan\n", len(created))
-			return nil
+			return runDecomposeApply(cmd, planPath, exampleFlag, schemaFlag, dryRunFlag, generateIDsFlag, rootFlag)
 		},
 	}
 
@@ -267,6 +68,7 @@ plan, or --schema to view the JSON schema.`,
 	return cmd
 }
 
+// applyIssueRow is the issues-envelope row. Tests decode command stdout into it.
 type applyIssueRow struct {
 	ID     string `json:"id"`
 	Type   string `json:"type"`
@@ -275,34 +77,54 @@ type applyIssueRow struct {
 	Action string `json:"action"`
 }
 
-func applyIssueRows(entries []decompose.DryRunEntry, action string) []applyIssueRow {
-	rows := make([]applyIssueRow, 0, len(entries))
-	for _, entry := range entries {
-		rows = append(rows, applyIssueRow{
-			ID:     entry.ID,
-			Type:   entry.Type,
-			Status: entry.Status,
-			Title:  entry.Title,
-			Action: action,
-		})
+func runDecomposeApply(cmd *cobra.Command, planPath string, example, schema, dryRun, generateIDs bool, root string) error {
+	var plan *decompose.Plan
+	var state *materialize.State
+	var sources validate.SourceSet
+	if planPath != "" && !schema && !example {
+		var err error
+		plan, state, sources, err = loadDecomposeApply(cmd, planPath)
+		if err != nil {
+			return err
+		}
 	}
-	return rows
+	text, err := decompose.Apply(
+		schema, example, planPath, plan, state, sources,
+		generateIDs, root, dryRun, structuredFormat(cmd),
+		func(plan *decompose.Plan, state *materialize.State, opts decompose.ApplyOptions) ([]decompose.DryRunEntry, error) {
+			return commitDecomposeApply(cmd, plan, state, opts)
+		},
+	)
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprint(cmd.OutOrStdout(), text)
+	return nil
 }
 
-func writeDagApplyEnvelope(cmd *cobra.Command, rows []applyIssueRow, dryRun bool) error {
-	if rows == nil {
-		rows = []applyIssueRow{}
+func loadDecomposeApply(cmd *cobra.Command, planPath string) (*decompose.Plan, *materialize.State, validate.SourceSet, error) {
+	plan, err := loadDecompositionPlan(planPath)
+	if err != nil {
+		return nil, nil, validate.SourceSet{}, err
 	}
-	help := []string{"arm list shows created issues", "arm dag transition --issue <id> promotes draft nodes"}
-	if dryRun {
-		help = []string{"dry-run: no ops were written", "arm dag apply --plan <file> writes the creates"}
-		if len(rows) == 0 {
-			help = []string{"dry-run: no issues would be created", help[1]}
-		}
-	} else if len(rows) == 0 {
-		help = []string{"no issues were created", help[0]}
+	appCtx := currentCtx(cmd)
+	snap, err := newSnapshotStore(appCtx).Load(context.Background())
+	if err != nil {
+		return nil, nil, validate.SourceSet{}, fmt.Errorf("load snapshot: %w", err)
 	}
-	return writeCommandEnvelope(cmd.OutOrStdout(), "issues", rows, help, nil)
+	manifestData, err := adapters.ReadManifestFile(filepath.Join(appCtx.IssuesDir, "sources"))
+	if err != nil {
+		return nil, nil, validate.SourceSet{}, fmt.Errorf("read manifest: %w", err)
+	}
+	return plan, snap.State, sourceSetFromManifestBytes(manifestData), nil
+}
+
+func commitDecomposeApply(cmd *cobra.Command, plan *decompose.Plan, state *materialize.State, opts decompose.ApplyOptions) ([]decompose.DryRunEntry, error) {
+	workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
+	if err != nil {
+		return nil, err
+	}
+	return decompose.ApplyPlan(armIO(), plan, filepath.Dir(logPath), workerID, state, opts, clock.System)
 }
 
 func newDecomposeRevertCmd() *cobra.Command {
