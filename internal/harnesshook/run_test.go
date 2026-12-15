@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/harnesspolicy"
+	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/portfake"
 	"github.com/stretchr/testify/require"
 )
@@ -34,6 +35,27 @@ func TestClaimIsLive_REQ_THINCMD(t *testing.T) {
 	require.False(t, claimIsLive(true, "", "worker", false))
 	require.False(t, claimIsLive(true, "claimed", "", false))
 	require.False(t, claimIsLive(true, "claimed", "worker", true))
+}
+
+func TestClaimIsLiveHonorsClaimStale_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
+	expired := &materialize.Issue{
+		Status:        "claimed",
+		ClaimedBy:     "worker-a",
+		ClaimedAt:     1000,
+		LastHeartbeat: 1100,
+		ClaimTTL:      10,
+	}
+	require.False(t, claimIsLive(true, expired.Status, expired.ClaimedBy, expired.ClaimStale(2000)))
+
+	fresh := &materialize.Issue{
+		Status:        "claimed",
+		ClaimedBy:     "worker-a",
+		ClaimedAt:     1000,
+		LastHeartbeat: 1500,
+		ClaimTTL:      10,
+	}
+	require.True(t, claimIsLive(true, fresh.Status, fresh.ClaimedBy, fresh.ClaimStale(1600)))
 }
 
 func TestPathResolvedBinding_REQ_THINCMD(t *testing.T) {
