@@ -136,6 +136,11 @@
         "WriteManifestFile"
       ]
     },
+    "internal/amend": {
+      "names": [
+        "Plan"
+      ]
+    },
     "internal/attestation": {
       "names": [
         "AssessmentAttestation",
