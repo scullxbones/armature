@@ -5,29 +5,28 @@ import "github.com/scullxbones/armature/internal/materialize"
 func queueFacts(index materialize.Index, issues map[string]*materialize.Issue, now int64) map[string]Facts {
 	out := make(map[string]Facts, len(index))
 	for id, e := range index {
-		f := Facts{
-			Type:           e.Type,
-			Status:         e.Status,
-			Parent:         e.Parent,
-			Title:          e.Title,
-			AssignedWorker: e.AssignedWorker,
-			Children:       e.Children,
-			BlockedBy:      e.BlockedBy,
-			Blocks:         e.Blocks,
-		}
+		var priority, scopeEst, confidence, claimedBy string
+		var scope []string
+		var claimedAt, lastHeartbeat, lastActivity int64
+		var claimTTL int
+		var claimStale bool
 		if issue := issues[id]; issue != nil {
-			f.Priority = issue.Priority
-			f.Scope = issue.Scope
-			f.EstComplexity = issue.EstComplexity
-			f.Confidence = issue.Provenance.Confidence
-			f.ClaimedBy = issue.ClaimedBy
-			f.ClaimedAt = issue.ClaimedAt
-			f.LastHeartbeat = issue.LastHeartbeat
-			f.ClaimTTL = issue.ClaimTTL
-			f.LastClaimingWorkerActivity = issue.LastClaimingWorkerActivity
-			f.ClaimStale = issue.ClaimStale(now)
+			priority = issue.Priority
+			scope = issue.Scope
+			scopeEst = issue.EstComplexity
+			confidence = issue.Provenance.Confidence
+			claimedBy = issue.ClaimedBy
+			claimedAt = issue.ClaimedAt
+			lastHeartbeat = issue.LastHeartbeat
+			claimTTL = issue.ClaimTTL
+			lastActivity = issue.LastClaimingWorkerActivity
+			claimStale = issue.ClaimStale(now)
 		}
-		out[id] = f
+		out[id] = NewFacts(
+			e.Type, e.Status, e.Parent, e.Title, priority, e.AssignedWorker, scopeEst, confidence, claimedBy,
+			claimedAt, lastHeartbeat, lastActivity, claimTTL, claimStale,
+			scope, e.Children, e.BlockedBy, e.Blocks,
+		)
 	}
 	return out
 }
@@ -38,16 +37,12 @@ func claimFactsFromIssues(issues map[string]*materialize.Issue, now int64) map[s
 		if issue == nil {
 			continue
 		}
-		out[id] = Facts{
-			Status:                     issue.Status,
-			Title:                      issue.Title,
-			ClaimedBy:                  issue.ClaimedBy,
-			ClaimedAt:                  issue.ClaimedAt,
-			LastHeartbeat:              issue.LastHeartbeat,
-			ClaimTTL:                   issue.ClaimTTL,
-			LastClaimingWorkerActivity: issue.LastClaimingWorkerActivity,
-			ClaimStale:                 issue.ClaimStale(now),
-		}
+		out[id] = NewFacts(
+			"", issue.Status, "", issue.Title, "", issue.AssignedWorker, "", "", issue.ClaimedBy,
+			issue.ClaimedAt, issue.LastHeartbeat, issue.LastClaimingWorkerActivity,
+			issue.ClaimTTL, issue.ClaimStale(now),
+			nil, nil, nil, nil,
+		)
 	}
 	return out
 }

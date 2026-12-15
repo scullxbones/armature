@@ -20,7 +20,7 @@ func TestReadyTask_AllRulesMet(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01"},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 1)
 	assert.Equal(t, "task-01", ready[0].Issue)
 }
@@ -35,7 +35,7 @@ func TestReadyTask_BlockerNotMerged(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01", BlockedBy: []string{"task-02"}},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 0)
 }
 
@@ -49,7 +49,7 @@ func TestReadyTask_BlockerMerged(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01", BlockedBy: []string{"task-02"}},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 1)
 }
 
@@ -62,7 +62,7 @@ func TestReadyTask_ParentClaimed_AppearsInQueue(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01"},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 1, "task should be ready when parent story is claimed")
 	assert.Equal(t, "task-01", ready[0].Issue)
 }
@@ -76,7 +76,7 @@ func TestReadyTask_ParentNotInProgress(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01"},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	found := false
 	for _, r := range ready {
 		if r.Issue == "task-01" {
@@ -95,7 +95,7 @@ func TestComputeReady_SurfacesTaskWithOpenParent(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01"},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	found := false
 	for _, r := range ready {
 		if r.Issue == "task-01" {
@@ -113,7 +113,7 @@ func TestReadyTask_NoParent(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task"},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 1)
 }
 
@@ -126,7 +126,7 @@ func TestReadyTask_InferredRequiresConfirmation(t *testing.T) {
 		"task-01": {ID: "task-01", Status: "open", Type: "task",
 			Provenance: materialize.Provenance{Confidence: "inferred"}},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 1)
 	assert.True(t, ready[0].RequiresConfirmation)
 }
@@ -139,7 +139,7 @@ func TestReadyStory_NoParent_AppearsInQueue(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"story-01": {ID: "story-01", Status: "open", Type: "story"},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 1)
 	assert.Equal(t, "story-01", ready[0].Issue)
 }
@@ -153,7 +153,7 @@ func TestReadyStory_ParentInProgress_AppearsInQueue(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"story-01": {ID: "story-01", Status: "open", Type: "story", Parent: "epic-01"},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 1)
 	assert.Equal(t, "story-01", ready[0].Issue)
 }
@@ -168,7 +168,7 @@ func TestReadyTask_PrioritySort(t *testing.T) {
 		"task-a": {ID: "task-a", Status: "open", Type: "task", Priority: "medium"},
 		"task-b": {ID: "task-b", Status: "open", Type: "task", Priority: "high"},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 2)
 	assert.Equal(t, "task-b", ready[0].Issue)
 }
@@ -185,7 +185,7 @@ func TestReadyTask_AssignedToMeFirst(t *testing.T) {
 		"task-b": {ID: "task-b", Status: "open", Type: "task"},
 		"task-c": {ID: "task-c", Status: "open", Type: "task"},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "my-worker")
+	ready := computeReady(queueFacts(index, issues, 0), "my-worker")
 	assert.Len(t, ready, 3)
 	assert.Equal(t, "task-c", ready[0].Issue)
 	assert.Equal(t, "task-b", ready[1].Issue)
@@ -202,7 +202,7 @@ func TestReadyTask_NoWorkerID_NoAssignmentOrdering(t *testing.T) {
 		"task-a": {ID: "task-a", Status: "open", Type: "task"},
 		"task-b": {ID: "task-b", Status: "open", Type: "task"},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 2)
 	assert.Equal(t, "task-a", ready[0].Issue)
 	assert.Equal(t, "task-b", ready[1].Issue)
@@ -239,7 +239,7 @@ func TestExpiredClaims_ClaimingWorkerActivityPreventsExpiry(t *testing.T) {
 			ClaimTTL:                   1,
 		},
 	}
-	assert.Empty(t, ExpiredClaims(claimFactsFromIssues(issues, now.Unix())))
+	assert.Empty(t, expiredClaims(claimFactsFromIssues(issues, now.Unix())))
 }
 
 func TestReadyTask_DraftConfidence_ExcludedFromReady(t *testing.T) {
@@ -251,7 +251,7 @@ func TestReadyTask_DraftConfidence_ExcludedFromReady(t *testing.T) {
 		"task-01": {ID: "task-01", Status: "open", Type: "task",
 			Provenance: materialize.Provenance{Confidence: "draft"}},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 0, "draft task should be excluded from ready queue")
 }
 
@@ -264,7 +264,7 @@ func TestReadyTask_VerifiedConfidence_IncludedInReady(t *testing.T) {
 		"task-01": {ID: "task-01", Status: "open", Type: "task",
 			Provenance: materialize.Provenance{Confidence: "verified"}},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 1, "verified task should appear in ready queue")
 	assert.Equal(t, "task-01", ready[0].Issue)
 }
@@ -278,7 +278,7 @@ func TestReadyTask_NoConfidenceField_DefaultsToVerified(t *testing.T) {
 		"task-01": {ID: "task-01", Status: "open", Type: "task",
 			Provenance: materialize.Provenance{Confidence: ""}},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 1, "task with no confidence field should default to verified and appear in ready queue")
 	assert.Equal(t, "task-01", ready[0].Issue)
 }
@@ -291,7 +291,7 @@ func TestFilterByAssignedTo_ReturnsMatchingEntries(t *testing.T) {
 		{Issue: "task-c", AssignedWorker: "worker-x"},
 		{Issue: "task-d", AssignedWorker: ""},
 	}
-	result := FilterByAssignedTo(entries, "worker-x")
+	result := filterByAssignedTo(entries, "worker-x")
 	assert.Len(t, result, 2)
 	ids := []string{result[0].Issue, result[1].Issue}
 	assert.Contains(t, ids, "task-a")
@@ -304,7 +304,7 @@ func TestFilterByAssignedTo_EmptyWorkerID_ReturnsAll(t *testing.T) {
 		{Issue: "task-a", AssignedWorker: "worker-x"},
 		{Issue: "task-b", AssignedWorker: ""},
 	}
-	result := FilterByAssignedTo(entries, "")
+	result := filterByAssignedTo(entries, "")
 	assert.Len(t, result, 2)
 }
 
@@ -313,7 +313,7 @@ func TestFilterByAssignedTo_NoMatches_ReturnsEmpty(t *testing.T) {
 	entries := []ReadyEntry{
 		{Issue: "task-a", AssignedWorker: "worker-x"},
 	}
-	result := FilterByAssignedTo(entries, "worker-z")
+	result := filterByAssignedTo(entries, "worker-z")
 	assert.Len(t, result, 0)
 }
 
@@ -344,7 +344,7 @@ func TestComputeReady_AssignedWorkerFieldPopulated(t *testing.T) {
 		"task-01": {ID: "task-01", Status: "open", Type: "task"},
 		"task-02": {ID: "task-02", Status: "open", Type: "task"},
 	}
-	result := ComputeReady(queueFacts(index, issues, 0), "")
+	result := computeReady(queueFacts(index, issues, 0), "")
 	entryMap := make(map[string]ReadyEntry)
 	for _, e := range result {
 		entryMap[e.Issue] = e
@@ -359,7 +359,7 @@ func TestComputeReady_AssignedWorkerFromIndex_EvenWithNoIssueEntry(t *testing.T)
 		"task-01": {Status: "open", Type: "task", AssignedWorker: "worker-x"},
 	}
 	issues := map[string]*materialize.Issue{}
-	result := ComputeReady(queueFacts(index, issues, 0), "")
+	result := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, result, 1)
 	assert.Equal(t, "worker-x", result[0].AssignedWorker)
 }
@@ -422,7 +422,7 @@ func TestReadyTask_SortByBlocksCount(t *testing.T) {
 		"task-a": {ID: "task-a", Status: "open", Type: "task"},
 		"task-b": {ID: "task-b", Status: "open", Type: "task"},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	require.Len(t, ready, 2)
 	assert.Equal(t, "task-a", ready[0].Issue, "task with more Blocks should sort before task with fewer")
 }
@@ -437,7 +437,7 @@ func TestExplainNotReady_BlockerNotMerged(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01", BlockedBy: []string{"task-02"}},
 	}
-	result := ExplainNotReady(queueFacts(index, issues, 0))
+	result := explainNotReady(queueFacts(index, issues, 0))
 	reason, ok := result["task-01"]
 	require.True(t, ok, "task-01 should be present in explain map")
 	assert.Contains(t, reason, "task-02", "reason should mention the unmerged blocker")
@@ -452,7 +452,7 @@ func TestExplainNotReady_ParentNotActive(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01"},
 	}
-	result := ExplainNotReady(queueFacts(index, issues, 0))
+	result := explainNotReady(queueFacts(index, issues, 0))
 	reason, ok := result["task-01"]
 	require.True(t, ok, "task-01 should be present in explain map")
 	assert.Contains(t, reason, "story-01", "reason should mention the inactive parent")
@@ -468,7 +468,7 @@ func TestExplainNotReady_BlockerDone_AppendsHint(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01", BlockedBy: []string{"task-02"}},
 	}
-	result := ExplainNotReady(queueFacts(index, issues, 0))
+	result := explainNotReady(queueFacts(index, issues, 0))
 	reason, ok := result["task-01"]
 	require.True(t, ok, "task-01 should be present in explain map")
 	assert.Contains(t, reason, "task-02", "reason should mention the blocker")
@@ -484,7 +484,7 @@ func TestExplainNotReady_BlockerMissing_NoHint(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01", BlockedBy: []string{"task-missing"}},
 	}
-	result := ExplainNotReady(queueFacts(index, issues, 0))
+	result := explainNotReady(queueFacts(index, issues, 0))
 	reason, ok := result["task-01"]
 	require.True(t, ok, "task-01 should be present in explain map")
 	assert.Contains(t, reason, "task-missing", "reason should mention the blocker")
@@ -501,7 +501,7 @@ func TestExplainNotReady_BlockerCancelled_NoHint(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01", BlockedBy: []string{"task-02"}},
 	}
-	result := ExplainNotReady(queueFacts(index, issues, 0))
+	result := explainNotReady(queueFacts(index, issues, 0))
 	reason, ok := result["task-01"]
 	require.True(t, ok, "task-01 should be present in explain map")
 	assert.Contains(t, reason, "task-02", "reason should mention the blocker")
@@ -519,7 +519,7 @@ func TestExplainNotReady_MultipleDoneBlockers_HintForEach(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01", BlockedBy: []string{"task-02", "task-03"}},
 	}
-	result := ExplainNotReady(queueFacts(index, issues, 0))
+	result := explainNotReady(queueFacts(index, issues, 0))
 	reason, ok := result["task-01"]
 	require.True(t, ok, "task-01 should be present in explain map")
 	assert.Contains(t, reason, "run: arm merged --issue task-02", "hint for task-02")
@@ -537,7 +537,7 @@ func TestExplainNotReady_MixedBlockers_HintOnlyForDone(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open", Type: "task", Parent: "story-01", BlockedBy: []string{"task-done", "task-missing", "task-cancelled"}},
 	}
-	result := ExplainNotReady(queueFacts(index, issues, 0))
+	result := explainNotReady(queueFacts(index, issues, 0))
 	reason, ok := result["task-01"]
 	require.True(t, ok, "task-01 should be present in explain map")
 	assert.Contains(t, reason, "run: arm merged --issue task-done", "hint only for done blockers")
@@ -562,10 +562,10 @@ func TestFilterByParent_IncludesDescendantsOnly(t *testing.T) {
 		"task-c":     {ID: "task-c", Status: "open", Type: "task"},
 	}
 
-	ready := ComputeReady(queueFacts(index, issues, 0), "")
+	ready := computeReady(queueFacts(index, issues, 0), "")
 	assert.Len(t, ready, 4, "should have 4 ready tasks before filtering")
 
-	descendants := CollectDescendants("story-01", queueFacts(index, nil, 0))
+	descendants := collectDescendants("story-01", queueFacts(index, nil, 0))
 	filtered := ready[:0]
 	for _, e := range ready {
 		if descendants[e.Issue] {
@@ -594,7 +594,7 @@ func TestCollectDescendants_IncludesNestedChildren(t *testing.T) {
 		"grandchild1b": {Status: "open", Type: "task", Parent: "child1", Children: []string{}},
 	}
 
-	descendants := CollectDescendants("root", queueFacts(index, nil, 0))
+	descendants := collectDescendants("root", queueFacts(index, nil, 0))
 
 	assert.Len(t, descendants, 4, "should have 4 descendants")
 	assert.True(t, descendants["child1"], "child1 should be a descendant")
@@ -610,7 +610,7 @@ func TestCollectDescendants_EmptyForLeaf(t *testing.T) {
 		"leaf": {Status: "open", Type: "task", Children: []string{}},
 	}
 
-	descendants := CollectDescendants("leaf", queueFacts(index, nil, 0))
+	descendants := collectDescendants("leaf", queueFacts(index, nil, 0))
 	assert.Len(t, descendants, 0, "leaf node should have no descendants")
 }
 
@@ -620,7 +620,7 @@ func TestCollectDescendants_MissingRoot(t *testing.T) {
 		"child": {Status: "open", Type: "task", Parent: "missing-root"},
 	}
 
-	descendants := CollectDescendants("missing-root", queueFacts(index, nil, 0))
+	descendants := collectDescendants("missing-root", queueFacts(index, nil, 0))
 	assert.Len(t, descendants, 0, "missing root should return empty set")
 }
 
@@ -640,9 +640,9 @@ func TestExplainNotReady_WithInjectedTime_StaleClaimExcluded(t *testing.T) {
 			ClaimTTL:      1,
 		},
 	}
-	result := ExplainNotReady(queueFacts(index, issues, 61))
+	result := explainNotReady(queueFacts(index, issues, 61))
 	_, ok := result["task-01"]
-	assert.False(t, ok, "stale claimed task should not appear in ExplainNotReady output")
+	assert.False(t, ok, "stale claimed task should not appear in explainNotReady output")
 }
 
 func TestExplainNotReady_WithInjectedTime_FreshClaimIncluded(t *testing.T) {
@@ -661,9 +661,9 @@ func TestExplainNotReady_WithInjectedTime_FreshClaimIncluded(t *testing.T) {
 			ClaimTTL:      1,
 		},
 	}
-	result := ExplainNotReady(queueFacts(index, issues, 30))
+	result := explainNotReady(queueFacts(index, issues, 30))
 	_, ok := result["task-01"]
-	assert.False(t, ok, "fresh claimed task should not appear in ExplainNotReady output")
+	assert.False(t, ok, "fresh claimed task should not appear in explainNotReady output")
 }
 
 func TestExpiredClaims_ClaimedPastTTL_Surfaced(t *testing.T) {
@@ -674,7 +674,7 @@ func TestExpiredClaims_ClaimedPastTTL_Surfaced(t *testing.T) {
 			ClaimedBy: "worker-a", ClaimedAt: 0, ClaimTTL: 1,
 		},
 	}
-	entries := ExpiredClaims(claimFactsFromIssues(issues, 61))
+	entries := expiredClaims(claimFactsFromIssues(issues, 61))
 	require.Len(t, entries, 1)
 	assert.Equal(t, "task-01", entries[0].Issue)
 	assert.Equal(t, "worker-a", entries[0].ClaimedBy)
@@ -693,7 +693,7 @@ func TestExpiredClaims_MultipleEntries_SortedByIssueID(t *testing.T) {
 			ClaimedBy: "worker-b", ClaimedAt: 0, ClaimTTL: 1,
 		},
 	}
-	entries := ExpiredClaims(claimFactsFromIssues(issues, 61))
+	entries := expiredClaims(claimFactsFromIssues(issues, 61))
 	require.Len(t, entries, 2)
 	assert.Equal(t, "task-alpha", entries[0].Issue)
 	assert.Equal(t, "task-zebra", entries[1].Issue)
@@ -707,7 +707,7 @@ func TestExpiredClaims_InProgressPastTTL_Surfaced(t *testing.T) {
 			ClaimedBy: "worker-a", ClaimedAt: 0, ClaimTTL: 1,
 		},
 	}
-	entries := ExpiredClaims(claimFactsFromIssues(issues, 61))
+	entries := expiredClaims(claimFactsFromIssues(issues, 61))
 	require.Len(t, entries, 1)
 	assert.Equal(t, "in-progress", entries[0].Status)
 }
@@ -719,7 +719,7 @@ func TestExpiredClaims_ActiveClaim_NotSurfaced(t *testing.T) {
 			ID: "task-01", Status: "claimed", ClaimedBy: "worker-a", ClaimedAt: 0, ClaimTTL: 60,
 		},
 	}
-	entries := ExpiredClaims(claimFactsFromIssues(issues, 30))
+	entries := expiredClaims(claimFactsFromIssues(issues, 30))
 	assert.Empty(t, entries, "a claim within its TTL must not be surfaced as expired")
 }
 
@@ -728,7 +728,7 @@ func TestExpiredClaims_OpenIssue_NotSurfaced(t *testing.T) {
 	issues := map[string]*materialize.Issue{
 		"task-01": {ID: "task-01", Status: "open"},
 	}
-	entries := ExpiredClaims(claimFactsFromIssues(issues, 1_000_000))
+	entries := expiredClaims(claimFactsFromIssues(issues, 1_000_000))
 	assert.Empty(t, entries, "an unclaimed open issue is never an expired claim")
 }
 
@@ -743,10 +743,10 @@ func TestExpiredClaims_DoesNotOverlapReadyQueue(t *testing.T) {
 			ClaimedBy: "worker-a", ClaimedAt: 0, ClaimTTL: 1,
 		},
 	}
-	ready := ComputeReady(queueFacts(index, issues, 61), "")
+	ready := computeReady(queueFacts(index, issues, 61), "")
 	assert.Empty(t, ready, "claimed issues never appear in the ready queue, expired or not")
 
-	expired := ExpiredClaims(claimFactsFromIssues(issues, 61))
+	expired := expiredClaims(claimFactsFromIssues(issues, 61))
 	require.Len(t, expired, 1)
 	assert.Equal(t, "task-01", expired[0].Issue)
 }

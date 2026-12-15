@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/scullxbones/armature/internal/output"
-	"github.com/scullxbones/armature/internal/ready"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -173,8 +172,7 @@ func TestMeasureReadyPassesFrozenClockToComputeReady(t *testing.T) {
 	got, err := measureReady(index, state, now)
 	require.NoError(t, err)
 
-	entries := ready.ComputeReady(readyQueueFacts(index, state.Issues, now.Unix()), "")
-	expired := ready.ExpiredClaims(readyClaimFacts(state.Issues, now.Unix()))
+	entries, expired := planReady(index, state.Issues, now.Unix())
 	var want bytes.Buffer
 	require.NoError(t, output.WriteReadyEnvelope(&want, readyOutputIssues(entries), nil, false, readyOutputExpired(expired), "", ""))
 	assert.Equal(t, want.Bytes(), got)
