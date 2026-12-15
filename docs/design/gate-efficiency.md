@@ -55,6 +55,8 @@ A routing script computes changed files against `merge-base HEAD origin/main`
 | `internal/**/*.go`, `docs/design/surface-budget-baseline.json` | surface-budget-check |
 | docs only | adr-principles lint only |
 
+`docs/design/surface-budget-baseline.json` stores each internal package's exported names, one per line, and no per-package count. `surface-budget-check` derives the count as the length of that list and fails when the code exports a name the list does not contain.
+
 Acceptance anchors: a documentation-only remediation runs no mutation,
 coverage, or crosscompile; a CLI flag change runs census plus `cmd` package
 tests.

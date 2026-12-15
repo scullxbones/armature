@@ -1,7 +1,6 @@
 {
   "packages": {
     "internal/adapters": {
-      "count": 132,
       "names": [
         "AppendLog",
         "AppendLog.Append",
@@ -138,7 +137,6 @@
       ]
     },
     "internal/attestation": {
-      "count": 33,
       "names": [
         "AssessmentAttestation",
         "AssessmentAttestation.ActivityDigest",
@@ -176,7 +174,6 @@
       ]
     },
     "internal/audit": {
-      "count": 11,
       "names": [
         "Entry",
         "Entry.LostRace",
@@ -192,7 +189,6 @@
       ]
     },
     "internal/bootstrap": {
-      "count": 38,
       "names": [
         "ActionInstall",
         "ActionKind",
@@ -203,8 +199,15 @@
         "ArtifactPluginMetadata",
         "ArtifactSkills",
         "ArtifactStatus",
-        "BuildPlan",
-        "DefaultPlatforms",
+        "Collapse",
+        "ConfigError",
+        "Context",
+        "Drive",
+        "Drive.At",
+        "Drive.Len",
+        "Drive.Status",
+        "Flatten",
+        "Guard",
         "HarnessArtifactResult",
         "HarnessArtifactResult.Action",
         "HarnessArtifactResult.Artifact",
@@ -212,30 +215,22 @@
         "HarnessArtifactResult.Note",
         "HarnessArtifactResult.Platform",
         "HarnessArtifactResult.Status",
-        "ParsePlatform",
+        "HumanLine",
+        "Layout",
+        "Legacy",
         "Plan",
         "Plan.Rows",
         "Plan.Target",
-        "PlanRequest",
-        "PlanRequest.Platforms",
-        "PlanRequest.Target",
-        "PlanRequest.WithHooks",
         "Platform",
-        "PlatformAntigravity",
-        "PlatformClaude",
-        "PlatformCodex",
-        "PlatformDevin",
+        "PrepareHarness",
+        "Scaffold",
         "StatusError",
         "StatusOK",
         "StatusSkipped",
-        "StatusUnsupported",
-        "Target",
-        "TargetGlobal",
-        "TargetLocal"
+        "StatusUnsupported"
       ]
     },
     "internal/claim": {
-      "count": 119,
       "names": [
         "AcceptAt",
         "AdoptDestOccupied",
@@ -359,20 +354,17 @@
       ]
     },
     "internal/clock": {
-      "count": 2,
       "names": [
         "Clock",
         "System"
       ]
     },
     "internal/commitref": {
-      "count": 1,
       "names": [
         "IsValidReference"
       ]
     },
     "internal/config": {
-      "count": 47,
       "names": [
         "Config",
         "Config.DefaultTTL",
@@ -424,7 +416,6 @@
       ]
     },
     "internal/context": {
-      "count": 38,
       "names": [
         "DecisionFact",
         "DecisionFact.Choice",
@@ -467,7 +458,6 @@
       ]
     },
     "internal/contextreport": {
-      "count": 8,
       "names": [
         "Collect",
         "RenderHuman",
@@ -480,7 +470,6 @@
       ]
     },
     "internal/dag": {
-      "count": 16,
       "names": [
         "FromIndex",
         "Graph",
@@ -501,7 +490,6 @@
       ]
     },
     "internal/decompose": {
-      "count": 50,
       "names": [
         "ApplyOptions",
         "ApplyOptions.GenerateIDs",
@@ -556,7 +544,6 @@
       ]
     },
     "internal/delivery": {
-      "count": 17,
       "names": [
         "ComputeFromWorktree",
         "IsRecordError",
@@ -578,7 +565,6 @@
       ]
     },
     "internal/deliverygate": {
-      "count": 9,
       "names": [
         "BaseCommitFileName",
         "ClaimedBranchFileName",
@@ -592,7 +578,6 @@
       ]
     },
     "internal/doctor": {
-      "count": 31,
       "names": [
         "CheckIDsDocRelPath",
         "CheckReservation",
@@ -628,13 +613,11 @@
       ]
     },
     "internal/docvalidate": {
-      "count": 1,
       "names": [
         "Validate"
       ]
     },
     "internal/e2e/harness": {
-      "count": 11,
       "names": [
         "Harness",
         "Harness.ArmBinPath",
@@ -650,7 +633,6 @@
       ]
     },
     "internal/errors": {
-      "count": 16,
       "names": [
         "CodeGeneral1",
         "CodeIO",
@@ -671,7 +653,6 @@
       ]
     },
     "internal/exitcodes": {
-      "count": 9,
       "names": [
         "Code",
         "Code.Int",
@@ -685,7 +666,6 @@
       ]
     },
     "internal/externalref": {
-      "count": 14,
       "names": [
         "CreateGitHubIssue",
         "CreatedIssue",
@@ -704,7 +684,6 @@
       ]
     },
     "internal/filelock": {
-      "count": 3,
       "names": [
         "Lock",
         "TryLock",
@@ -712,7 +691,6 @@
       ]
     },
     "internal/gitoid": {
-      "count": 6,
       "names": [
         "LenSHA1",
         "LenSHA256",
@@ -723,7 +701,6 @@
       ]
     },
     "internal/gittest": {
-      "count": 65,
       "names": [
         "CloneFixture",
         "CloneFixtureTo",
@@ -793,7 +770,6 @@
       ]
     },
     "internal/harnesshook": {
-      "count": 50,
       "names": [
         "AbsolutizePaths",
         "AppendActivity",
@@ -848,7 +824,6 @@
       ]
     },
     "internal/harnesspolicy": {
-      "count": 29,
       "names": [
         "CheckScope",
         "CitationAcceptanceFact",
@@ -882,7 +857,6 @@
       ]
     },
     "internal/importbf": {
-      "count": 13,
       "names": [
         "ImportedIssue",
         "ImportedIssue.ID",
@@ -900,13 +874,11 @@
       ]
     },
     "internal/issueid": {
-      "count": 1,
       "names": [
         "Validate"
       ]
     },
     "internal/issueref": {
-      "count": 5,
       "names": [
         "IssueRef",
         "IssueRef.CitationAcceptanceCount",
@@ -916,7 +888,6 @@
       ]
     },
     "internal/issuetype": {
-      "count": 5,
       "names": [
         "All",
         "IsLegalHierarchy",
@@ -926,7 +897,6 @@
       ]
     },
     "internal/materialize": {
-      "count": 128,
       "names": [
         "ApplyOpsSorted",
         "CitationAcceptance",
@@ -1059,7 +1029,6 @@
       ]
     },
     "internal/mcpsession": {
-      "count": 13,
       "names": [
         "Call",
         "Call.Args",
@@ -1077,7 +1046,6 @@
       ]
     },
     "internal/oporder": {
-      "count": 22,
       "names": [
         "CutoverConfigKey",
         "DefaultPublishedRef",
@@ -1104,7 +1072,6 @@
       ]
     },
     "internal/ops": {
-      "count": 284,
       "names": [
         "AffectsValidity",
         "AppendAndCommit",
@@ -1393,7 +1360,6 @@
       ]
     },
     "internal/opsbackup": {
-      "count": 12,
       "names": [
         "AdvertisedRef",
         "AsideRef",
@@ -1410,7 +1376,6 @@
       ]
     },
     "internal/output": {
-      "count": 167,
       "names": [
         "ArtifactCitationKey",
         "ArtifactMode",
@@ -1582,7 +1547,6 @@
       ]
     },
     "internal/portfake": {
-      "count": 27,
       "names": [
         "Disk",
         "Disk.Append",
@@ -1614,7 +1578,6 @@
       ]
     },
     "internal/ports": {
-      "count": 120,
       "names": [
         "AppendMetaDirName",
         "BlobBatch",
@@ -1739,7 +1702,6 @@
       ]
     },
     "internal/promotion": {
-      "count": 152,
       "names": [
         "ActiveStops",
         "Alternative",
@@ -1896,7 +1858,6 @@
       ]
     },
     "internal/ready": {
-      "count": 66,
       "names": [
         "CollectDescendants",
         "ComputeReady",
@@ -1967,13 +1928,11 @@
       ]
     },
     "internal/redact": {
-      "count": 1,
       "names": [
         "Secrets"
       ]
     },
     "internal/review": {
-      "count": 84,
       "names": [
         "AnnotateValidateError",
         "AttachGateEvidence",
@@ -2062,7 +2021,6 @@
       ]
     },
     "internal/scopematch": {
-      "count": 6,
       "names": [
         "Allows",
         "CleanRepoPath",
@@ -2073,13 +2031,11 @@
       ]
     },
     "internal/skillsembed": {
-      "count": 1,
       "names": [
         "SkillsFS"
       ]
     },
     "internal/snapshot": {
-      "count": 18,
       "names": [
         "NewStore",
         "Snapshot",
@@ -2102,7 +2058,6 @@
       ]
     },
     "internal/sources": {
-      "count": 57,
       "names": [
         "Cite",
         "Cite.ID",
@@ -2164,7 +2119,6 @@
       ]
     },
     "internal/stats": {
-      "count": 16,
       "names": [
         "DefaultRatesFile",
         "Estimate",
@@ -2185,13 +2139,11 @@
       ]
     },
     "internal/strictjson": {
-      "count": 1,
       "names": [
         "Decode"
       ]
     },
     "internal/taskcontract": {
-      "count": 14,
       "names": [
         "CheckTaskContract",
         "ClaimsDoctorRunWiring",
@@ -2210,14 +2162,12 @@
       ]
     },
     "internal/testexec": {
-      "count": 2,
       "names": [
         "ChmodDir",
         "Write"
       ]
     },
     "internal/traceability": {
-      "count": 29,
       "names": [
         "CitationSatisfied",
         "Compute",
@@ -2251,7 +2201,6 @@
       ]
     },
     "internal/tui": {
-      "count": 21,
       "names": [
         "Advisory",
         "Critical",
@@ -2277,7 +2226,6 @@
       ]
     },
     "internal/tui/app": {
-      "count": 18,
       "names": [
         "Model",
         "Model.CurrentScreen",
@@ -2300,7 +2248,6 @@
       ]
     },
     "internal/tui/dagsummary": {
-      "count": 16,
       "names": [
         "Item",
         "Item.ID",
@@ -2321,13 +2268,11 @@
       ]
     },
     "internal/tui/dagtree": {
-      "count": 1,
       "names": [
         "New"
       ]
     },
     "internal/tui/ready": {
-      "count": 8,
       "names": [
         "Model",
         "Model.Cursor",
@@ -2340,13 +2285,11 @@
       ]
     },
     "internal/tui/sources": {
-      "count": 1,
       "names": [
         "New"
       ]
     },
     "internal/tui/stalereview": {
-      "count": 13,
       "names": [
         "Model",
         "Model.ConfirmedCount",
@@ -2364,20 +2307,17 @@
       ]
     },
     "internal/tui/tuivalidate": {
-      "count": 2,
       "names": [
         "New",
         "NewWithClock"
       ]
     },
     "internal/tui/workers": {
-      "count": 1,
       "names": [
         "New"
       ]
     },
     "internal/validate": {
-      "count": 51,
       "names": [
         "CIOptions",
         "CheckIntroduction",
@@ -2433,7 +2373,6 @@
       ]
     },
     "internal/worker": {
-      "count": 24,
       "names": [
         "CheckWorkerID",
         "GetWorkerID",
@@ -2462,7 +2401,6 @@
       ]
     },
     "internal/worktree": {
-      "count": 67,
       "names": [
         "Ambiguous",
         "ApplyMitigations",
