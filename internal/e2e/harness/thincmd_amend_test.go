@@ -20,7 +20,10 @@ func TestAmendUpdatesFieldsAndRejectsBadInput_REQ_THINCMD(t *testing.T) {
 
 	none := armHuman(h, h.WorkDir, "amend", "THIN-AMEND")
 	requireFail(t, none)
-	require.Equal(t, "Error [AMEND-1]: at least one of --type, --scope, --context-file, --clear-context-files, --acceptance, --dod must be provided\nTry: arm doctor\n", none.Stdout)
+	require.Equal(t,
+		"Error [AMEND-1]: at least one of --type, --scope, --context-file, "+
+			"--clear-context-files, --acceptance, --dod must be provided\nTry: arm doctor\n",
+		none.Stdout)
 
 	badType := armHuman(h, h.WorkDir, "amend", "THIN-AMEND", "--type", "nonsense")
 	requireFail(t, badType)
