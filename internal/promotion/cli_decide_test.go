@@ -10,22 +10,30 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const decideAt int64 = 1_700_000_000
+
 func TestRemediationDecideIgnoresNonArmAndMissingIssue_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
-	d := promotion.RemediationDecide("me", 1_700_000_000, ownerBoom(t))
+	d := promotion.RemediationDecide("me", decideAt, ownerBoom(t))
 	g := promotion.Graph{
 		"E": {Status: ops.StatusMerged, Children: []string{"C"}},
 		"C": {Status: ops.StatusOpen, Parent: "E"},
 	}
-	for _, argv := range []string{"", "   ", "git status", "arm claim --worktree", "  not-arm claim --issue C --worktree"} {
+	ignored := []string{
+		"",
+		"   ",
+		"git status",
+		"arm claim --worktree",
+		"  not-arm claim --issue C --worktree",
+	}
+	for _, argv := range ignored {
 		require.NoError(t, d(argv, g), argv)
 	}
 }
 
 func TestRemediationDecideClaim_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
-	const now int64 = 1_700_000_000
-	d := promotion.RemediationDecide("me", now, ownerBoom(t))
+	d := promotion.RemediationDecide("me", decideAt, ownerBoom(t))
 
 	open := promotion.Graph{"C": {Status: ops.StatusOpen}}
 	require.NoError(t, d("  arm claim --issue C --worktree", open))
@@ -33,27 +41,22 @@ func TestRemediationDecideClaim_REQ_THINCMD(t *testing.T) {
 
 	underMerged := promotion.Graph{
 		"E": {Status: ops.StatusMerged, Children: []string{"C"}},
-		"C": liveClaim("other", now),
+		"C": withParent(liveClaim("other"), "E"),
 	}
-	underMerged["C"] = withParent(underMerged["C"], "E")
-	err := d("arm claim --issue C --worktree", underMerged)
-	require.EqualError(t, err, "cannot claim C: under a merged ancestor (tree consistency)")
-	require.EqualError(t, d("  arm claim --issue C --worktree", underMerged), "cannot claim C: under a merged ancestor (tree consistency)")
+	const tree = "cannot claim C: under a merged ancestor (tree consistency)"
+	require.EqualError(t, d("arm claim --issue C --worktree", underMerged), tree)
+	require.EqualError(t, d("  arm claim --issue C --worktree", underMerged), tree)
 
-	foreign := promotion.Graph{"C": liveClaim("other", now)}
-	err = d("arm claim --issue C --worktree", foreign)
-	require.EqualError(t, err, "cannot claim C: foreign live lease held by other (claim --force only overrides scope overlap)")
+	foreign := promotion.Graph{"C": liveClaim("other")}
+	const lease = "cannot claim C: foreign live lease held by other (claim --force only overrides scope overlap)"
+	require.EqualError(t, d("arm claim --issue C --worktree", foreign), lease)
 
-	own := promotion.Graph{"C": liveClaim("me", now)}
-	require.NoError(t, d("arm claim --issue C --worktree", own))
-
-	expired := promotion.Graph{"C": expiredClaim("other", now)}
-	require.NoError(t, d("arm claim --issue C --worktree", expired))
+	require.NoError(t, d("arm claim --issue C --worktree", promotion.Graph{"C": liveClaim("me")}))
+	require.NoError(t, d("arm claim --issue C --worktree", promotion.Graph{"C": expiredClaim("other")}))
 }
 
 func TestRemediationDecideCancel_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
-	const now int64 = 1_700_000_000
 	published := errors.New("published owner")
 	owner := func(issue string) error {
 		if issue != "C" {
@@ -61,27 +64,28 @@ func TestRemediationDecideCancel_REQ_THINCMD(t *testing.T) {
 		}
 		return published
 	}
-
-	open := promotion.Graph{"C": {Status: ops.StatusOpen, ClaimedBy: "other"}}
-	require.NoError(t, promotion.RemediationDecide("me", now, owner)("arm transition --issue C --to cancelled --force", open))
-
-	claimed := promotion.Graph{"C": liveClaim("me", now)}
-	require.ErrorIs(t, promotion.RemediationDecide("me", now, owner)("arm transition --issue C --to cancelled --force", claimed), published)
-	require.NoError(t, promotion.RemediationDecide("me", now, nil)("arm transition --issue C --to cancelled --force", claimed))
 	allow := func(string) error { return nil }
-	require.NoError(t, promotion.RemediationDecide("me", now, allow)("arm transition --issue C --to cancelled --force", promotion.Graph{"C": liveClaim("other", now)}))
 
-	inProgress := promotion.Graph{"C": liveClaim("other", now)}
-	inProgress["C"] = withStatus(inProgress["C"], ops.StatusInProgress)
-	require.ErrorIs(t, promotion.RemediationDecide("me", now, owner)("arm transition --issue C --to cancelled --force", inProgress), published)
+	open := promotion.Node{Status: ops.StatusOpen, ClaimedBy: "other"}
+	require.NoError(t, cancel("me", owner, open))
 
-	lease := promotion.RemediationDecide("me", now, nil)
-	require.ErrorIs(t, lease("arm transition --issue C --to cancelled --force", promotion.Graph{"C": liveClaim("other", now)}), claim.ErrNotClaimOwner)
-	require.ErrorIs(t, lease("arm transition --issue C --to cancelled --force", promotion.Graph{"C": expiredClaim("other", now)}), claim.ErrNotClaimOwner)
-	require.NoError(t, lease("arm transition --issue C --to cancelled --force", promotion.Graph{"C": expiredClaim("me", now)}))
-	require.NoError(t, lease("arm transition --issue C --to cancelled --force", promotion.Graph{"C": expiredClaim("", now)}))
-	require.NoError(t, promotion.RemediationDecide("", now, nil)("arm transition --issue C --to cancelled --force", promotion.Graph{"C": expiredClaim("other", now)}))
-	require.ErrorIs(t, promotion.RemediationDecide("", now, nil)("arm transition --issue C --to cancelled --force", promotion.Graph{"C": liveClaim("other", now)}), claim.ErrNotClaimOwner)
+	require.ErrorIs(t, cancel("me", owner, liveClaim("me")), published)
+	require.NoError(t, cancel("me", nil, liveClaim("me")))
+	require.NoError(t, cancel("me", allow, liveClaim("other")))
+
+	require.ErrorIs(t, cancel("me", owner, inProgress("other")), published)
+
+	require.ErrorIs(t, cancel("me", nil, liveClaim("other")), claim.ErrNotClaimOwner)
+	require.ErrorIs(t, cancel("me", nil, expiredClaim("other")), claim.ErrNotClaimOwner)
+	require.NoError(t, cancel("me", nil, expiredClaim("me")))
+	require.NoError(t, cancel("me", nil, expiredClaim("")))
+	require.NoError(t, cancel("", nil, expiredClaim("other")))
+	require.ErrorIs(t, cancel("", nil, liveClaim("other")), claim.ErrNotClaimOwner)
+}
+
+func cancel(viewer string, owner func(string) error, node promotion.Node) error {
+	d := promotion.RemediationDecide(viewer, decideAt, owner)
+	return d("arm transition --issue C --to cancelled --force", promotion.Graph{"C": node})
 }
 
 func ownerBoom(t *testing.T) func(string) error {
@@ -92,26 +96,27 @@ func ownerBoom(t *testing.T) func(string) error {
 	}
 }
 
-func liveClaim(holder string, now int64) promotion.Node {
+func liveClaim(holder string) promotion.Node {
 	return promotion.Node{
 		Status: ops.StatusClaimed, ClaimedBy: holder, ClaimToken: "tok",
-		ClaimedAt: now - 10, LastActivity: now - 10, TTLMinutes: 60,
+		ClaimedAt: decideAt - 10, LastActivity: decideAt - 10, TTLMinutes: 60,
 	}
 }
 
-func expiredClaim(holder string, now int64) promotion.Node {
+func expiredClaim(holder string) promotion.Node {
 	return promotion.Node{
 		Status: ops.StatusClaimed, ClaimedBy: holder, ClaimToken: "tok",
-		ClaimedAt: now - 4000, LastActivity: now - 4000, TTLMinutes: 1,
+		ClaimedAt: decideAt - 4000, LastActivity: decideAt - 4000, TTLMinutes: 1,
 	}
+}
+
+func inProgress(holder string) promotion.Node {
+	n := liveClaim(holder)
+	n.Status = ops.StatusInProgress
+	return n
 }
 
 func withParent(n promotion.Node, parent string) promotion.Node {
 	n.Parent = parent
-	return n
-}
-
-func withStatus(n promotion.Node, status string) promotion.Node {
-	n.Status = status
 	return n
 }
