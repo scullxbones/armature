@@ -42,33 +42,33 @@ func appendGCRows(rows []gcRow, ids []string, action string) []gcRow {
 }
 
 func gcEnvelopeHelp(rowCount int, dryRun bool) []string {
-	switch {
-	case rowCount == 0 && dryRun:
+	if rowCount == 0 && dryRun {
 		return []string{"dry-run: no worktrees would be removed", gcEnvelopeHint}
-	case rowCount == 0:
-		return []string{"no worktrees removed", gcEnvelopeHint}
-	case dryRun:
-		return []string{"dry-run: no worktrees were removed", gcEnvelopeHint}
-	default:
-		return []string{gcEnvelopeHint}
 	}
+	if rowCount == 0 {
+		return []string{"no worktrees removed", gcEnvelopeHint}
+	}
+	if dryRun {
+		return []string{"dry-run: no worktrees were removed", gcEnvelopeHint}
+	}
+	return []string{gcEnvelopeHint}
 }
 
 func gcEnvelopeAdjuncts(removed, skipped, failed, ambiguous []string, dryRun bool) map[string]any {
 	adjuncts := map[string]any{}
-	gcPutAdjunct(adjuncts, "ambiguous", ambiguous)
+	adjuncts["ambiguous"] = ambiguous
+	adjuncts["ambiguous_count"] = len(ambiguous)
 	if dryRun {
 		adjuncts["dry_run"] = true
-		gcPutAdjunct(adjuncts, "would_remove", removed)
+		adjuncts["would_remove"] = removed
+		adjuncts["would_remove_count"] = len(removed)
 		return adjuncts
 	}
-	gcPutAdjunct(adjuncts, "removed", removed)
-	gcPutAdjunct(adjuncts, "skipped", skipped)
-	gcPutAdjunct(adjuncts, "failed", failed)
+	adjuncts["removed"] = removed
+	adjuncts["removed_count"] = len(removed)
+	adjuncts["skipped"] = skipped
+	adjuncts["skipped_count"] = len(skipped)
+	adjuncts["failed"] = failed
+	adjuncts["failed_count"] = len(failed)
 	return adjuncts
-}
-
-func gcPutAdjunct(adjuncts map[string]any, key string, ids []string) {
-	adjuncts[key] = ids
-	adjuncts[key+"_count"] = len(ids)
 }
