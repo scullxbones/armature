@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -244,69 +243,21 @@ func hookDetectScopeChanges(cmd *cobra.Command, workerID, logPath string) {
 	if err != nil {
 		return
 	}
-	if index == nil {
-		index = make(materialize.Index)
-	}
 
-	ts := nowEpoch()
-
-	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		if line == "" {
+	for _, op := range materialize.ScopeChanges(string(out), index, nowEpoch(), workerID) {
+		if err := appendLowStakesOp(mustState(cmd), logPath, op); err != nil {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: failed to record %s: %v\n", op.Type, err)
 			continue
 		}
-		fields := strings.Split(line, "\t")
-		if len(fields) < 2 {
-			continue
-		}
-		status := fields[0]
-
-		if strings.HasPrefix(status, "R") && len(fields) >= 3 {
-			oldPath := fields[1]
-			newPath := fields[2]
-			for issueID, entry := range index {
-				for _, s := range entry.Scope {
-					if strings.Contains(s, oldPath) {
-						op := ops.Op{
-							Type:      ops.OpScopeRename,
-							TargetID:  issueID,
-							Timestamp: ts,
-							WorkerID:  workerID,
-							Payload: ops.Payload{
-								OldPath: oldPath,
-								NewPath: newPath,
-							},
-						}
-						if err := appendLowStakesOp(mustState(cmd), logPath, op); err != nil {
-							_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: failed to record scope-rename: %v\n", err)
-							break
-						}
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "scope-rename: %s %s -> %s\n", issueID, oldPath, newPath)
-						break
-					}
-				}
-			}
-		} else if status == "D" {
-			deletedPath := fields[1]
-			for issueID, entry := range index {
-				if slices.Contains(entry.Scope, deletedPath) {
-					op := ops.Op{
-						Type:      ops.OpScopeDelete,
-						TargetID:  issueID,
-						Timestamp: ts,
-						WorkerID:  workerID,
-						Payload: ops.Payload{
-							DeletedPath: deletedPath,
-						},
-					}
-					if err := appendLowStakesOp(mustState(cmd), logPath, op); err != nil {
-						_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: failed to record scope-delete: %v\n", err)
-						continue
-					}
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "scope-delete: %s %s\n", issueID, deletedPath)
-				}
-			}
-		}
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), scopeChangeRecordedLine(op))
 	}
+}
+
+func scopeChangeRecordedLine(op ops.Op) string {
+	if op.Type == ops.OpScopeRename {
+		return fmt.Sprintf("scope-rename: %s %s -> %s", op.TargetID, op.Payload.OldPath, op.Payload.NewPath)
+	}
+	return fmt.Sprintf("scope-delete: %s %s", op.TargetID, op.Payload.DeletedPath)
 }
 
 func runPostMergeHook(cmd *cobra.Command) {

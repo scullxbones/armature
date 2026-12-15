@@ -1028,6 +1028,7 @@
         "RegisteredOpTypes",
         "ReplayOpsTolerant",
         "Run",
+        "ScopeChanges",
         "SourceLink",
         "SourceLink.SourceEntryID",
         "SourceLink.SourceURL",
