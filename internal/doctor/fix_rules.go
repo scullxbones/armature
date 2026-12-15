@@ -81,13 +81,17 @@ func recoveryRules() []recoveryRule {
 }
 
 func planRecovery(issues map[string]*materialize.Issue, worker string, now int64, items []worktree.Meta, have bool) []FixAction {
+	ids := make([]string, 0, len(issues))
+	for id := range issues {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
 	var actions []FixAction
-	for id, issue := range issues {
-		if action, ok := recoveryAction(issue, id, worker, now, items, have); ok {
+	for _, id := range ids {
+		if action, ok := recoveryAction(issues[id], id, worker, now, items, have); ok {
 			actions = append(actions, action)
 		}
 	}
-	sort.Slice(actions, func(i, j int) bool { return actions[i].IssueID < actions[j].IssueID })
 	return actions
 }
 
