@@ -292,6 +292,140 @@ else
     fail "${OS_RESULT:-test-os assertion failed}"
 fi
 
+echo "Test 5c: mq/** pushes run the same jobs; mutation base is merge-base; land/release stay quiet..."
+
+MQ_RESULT=$(python3 - "$REPO_ROOT" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+ci = (root / ".github/workflows/ci.yml").read_text()
+release = (root / ".github/workflows/release.yml").read_text()
+land = (root / ".github/workflows/arm-land.yml").read_text()
+
+head, sep, _jobs_rest = ci.partition("\njobs:\n")
+if not sep:
+    print("FAIL: ci.yml has no jobs: block")
+    sys.exit(1)
+if re.search(r"(?m)^concurrency:", head):
+    print("FAIL: ci.yml must not set a concurrency group (mq and main would cancel each other)")
+    sys.exit(1)
+
+branches = re.search(
+    r"(?m)^  push:\n    branches:\n((?:      - .*\n)+)",
+    head,
+)
+if not branches:
+    print("FAIL: ci.yml push.branches list missing")
+    sys.exit(1)
+listed = []
+for ln in branches.group(1).splitlines():
+    if not ln.strip():
+        continue
+    listed.append(re.sub(r"^\s+- ", "", ln).strip().strip("'\""))
+if listed != ["main", "mq/**"]:
+    print(f"FAIL: push.branches want ['main', 'mq/**'], got {listed}")
+    sys.exit(1)
+
+lines = ci.splitlines()
+jobs = {}
+current = None
+buf = []
+in_jobs = False
+for line in lines:
+    if not in_jobs:
+        if line == "jobs:" or line.startswith("jobs:"):
+            in_jobs = True
+        continue
+    if line[:1] not in (" ", "\t", "") and line.strip() and not line.strip().startswith("#"):
+        break
+    m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+    if m:
+        if current is not None:
+            jobs[current] = buf
+        current = m.group(1)
+        buf = []
+        continue
+    if current is not None:
+        buf.append(line)
+if current is not None:
+    jobs[current] = buf
+
+for jid, body in jobs.items():
+    for raw in body:
+        if raw.startswith("    if:"):
+            if "os-matrix-only" not in raw or "github.ref" in raw or "mq/" in raw:
+                print(f"FAIL: job {jid} if would skip an mq push: {raw.strip()}")
+                sys.exit(1)
+
+mutate = "\n".join(jobs.get("mutate", []))
+if "git merge-base HEAD origin/main" not in mutate:
+    print("FAIL: mutate job must resolve merge-base of HEAD and origin/main on mq pushes")
+    sys.exit(1)
+if "startsWith(github.ref, 'refs/heads/mq/')" not in mutate:
+    print("FAIL: mutate job must branch on refs/heads/mq/")
+    sys.exit(1)
+if "!startsWith(github.ref, 'refs/heads/mq/')" not in mutate:
+    print("FAIL: non-mq pushes must keep the pre-push SHA path")
+    sys.exit(1)
+if "github.event.before" not in mutate:
+    print("FAIL: main pushes must still export github.event.before")
+    sys.exit(1)
+if "0000000000000000000000000000000000000000" not in mutate:
+    print("FAIL: mq mutation base must reject the all-zero before SHA")
+    sys.exit(1)
+
+steps = []
+cur = []
+for raw in jobs.get("mutate", []):
+    if re.match(r"^      - ", raw):
+        if cur:
+            steps.append(cur)
+        cur = [raw]
+    elif cur:
+        cur.append(raw)
+if cur:
+    steps.append(cur)
+saw_make = False
+for step in steps:
+    blob = "\n".join(step)
+    if not re.search(r"(?:^|\n)\s*(?:-\s*)?run:\s*make check-job JOB=mutate\b", blob):
+        continue
+    saw_make = True
+    if "ARMATURE_MUTATE_BASE" in blob:
+        print("FAIL: make mutate step must not set ARMATURE_MUTATE_BASE (it would override the mq GITHUB_ENV base)")
+        sys.exit(1)
+if not saw_make:
+    print("FAIL: mutate job missing make check-job JOB=mutate")
+    sys.exit(1)
+
+static = "\n".join(jobs.get("check-static", []))
+if "github.event_name == 'pull_request'" not in static:
+    print("FAIL: commit-subjects must stay pull_request-only (mq pushes skip the empty-range and update-branch false fail)")
+    sys.exit(1)
+
+for label, text in (("release.yml", release), ("arm-land.yml", land)):
+    if "mq/" in text:
+        print(f"FAIL: {label} must not trigger on mq branches")
+        sys.exit(1)
+if re.search(r"(?m)^    branches:", release):
+    print("FAIL: release.yml push must stay tag-only")
+    sys.exit(1)
+if re.search(r"(?m)^  push:", land):
+    print("FAIL: arm-land.yml must not run on push")
+    sys.exit(1)
+
+print("PASS")
+PY
+) && MQ_STATUS=0 || MQ_STATUS=$?
+
+if [[ $MQ_STATUS -eq 0 ]]; then
+    pass "mq/** push keeps every job, sets the mutation merge-base, and does not run land or release"
+else
+    fail "${MQ_RESULT:-mq push workflow assertion failed}"
+fi
+
 echo "Test 5b: test-os uploads go test JSON and keeps diagnose-on-failure..."
 
 JSON_RESULT=$(python3 - "$CI_YML" <<'PY'

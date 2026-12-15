@@ -1,9 +1,13 @@
 name: CI
 
+# No concurrency group. A push to mq/** must not cancel main, and two mq
+# branches must not cancel each other. Each push is its own run.
+
 on:
   push:
     branches:
       - main
+      - 'mq/**'
   pull_request:
   # github.event_name in a called workflow is the caller's event (push on
   # tags), not workflow_call — skip non-matrix jobs via this input instead.
@@ -199,6 +203,12 @@ jobs:
       # github.sha == the new tip and fetching origin/main makes
       # origin/main..HEAD empty — the empty-range check would fail every
       # main push. Subjects were already gated on the PR (lean b owner).
+      # mq/** pushes skip this step too. Queued PR commits were already
+      # gated on their PRs, and the throwaway `merge:` commits never land.
+      # Re-checking origin/main..HEAD on the mq checkout would reject a
+      # valid "Merge branch 'main' into <pr-branch>" (HEAD is mq/*, not
+      # that PR branch) and a merge-only batch. Two-parent
+      # `merge: <ISSUE-ID> <desc>` is already accepted when this step runs.
       # No --depth: checkout already used fetch-depth:0; a shallow main fetch
       # can leave origin/main short of the real branch point so
       # origin/main..HEAD includes pre-branch unscoped commits.
@@ -242,16 +252,42 @@ jobs:
       - name: Fetch PR base for changed-file mutation
         if: github.event_name == 'pull_request'
         run: git fetch --no-tags origin "${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}"
+      # Main pushes keep the pre-push SHA: origin/main is already the new tip,
+      # so diffing it would skip the push. A new mq/** branch sets
+      # github.event.before to 40 zeros. mutate-changed.sh ignores that SHA
+      # and would fall through to origin/main, which this job does not fetch
+      # on push. Export the merge-base instead so the diff covers every
+      # queued PR together. The make step must not set ARMATURE_MUTATE_BASE:
+      # a step env value, even empty, overrides GITHUB_ENV. Pull requests
+      # skip both steps and still use origin/$GITHUB_BASE_REF.
+      - name: Set mutation base from pre-push SHA
+        if: github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/mq/')
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          echo "mutate base: ${PUSH_BEFORE} (github.event.before)"
+          echo "ARMATURE_MUTATE_BASE=${PUSH_BEFORE}" >> "$GITHUB_ENV"
+      - name: Set mq mutation base to merge-base with origin/main
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/mq/')
+        run: |
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          base="$(git merge-base HEAD origin/main)"
+          echo "mutate base: ${base} (merge-base of HEAD and origin/main)"
+          if [ "$base" = "0000000000000000000000000000000000000000" ]; then
+            echo "FAIL: mq mutation base is the all-zero SHA" >&2
+            exit 1
+          fi
+          printf '%s\n' "$base" | grep -Eq '^[0-9a-f]{40}$' || {
+            echo "FAIL: mq mutation base is not a 40-hex SHA: ${base}" >&2
+            exit 1
+          }
+          echo "ARMATURE_MUTATE_BASE=${base}" >> "$GITHUB_ENV"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: ${{ env.GO_VERSION }}
       - run: make check-job JOB=mutate
         env:
           CHECK_INSTALL_TOOLS: "1"
-          # A main push fetches origin/main only after that ref is the new tip,
-          # so diffing it skips the push. Compare against the pre-push SHA.
-          # Pull requests leave this empty and use origin/$GITHUB_BASE_REF.
-          ARMATURE_MUTATE_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
 
   check-git-2-34:
     timeout-minutes: 40
