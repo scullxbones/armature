@@ -518,16 +518,12 @@ func readyClaimFacts(issues map[string]*materialize.Issue, now int64) map[string
 		if issue == nil {
 			continue
 		}
-		out[id] = ready.Facts{
-			Status:                     issue.Status,
-			Title:                      issue.Title,
-			ClaimedBy:                  issue.ClaimedBy,
-			ClaimedAt:                  issue.ClaimedAt,
-			LastHeartbeat:              issue.LastHeartbeat,
-			ClaimTTL:                   issue.ClaimTTL,
-			LastClaimingWorkerActivity: issue.LastClaimingWorkerActivity,
-			ClaimStale:                 issue.ClaimStale(now),
-		}
+		out[id] = ready.NewFacts(
+			"", issue.Status, "", issue.Title, "", "", "", "", issue.ClaimedBy,
+			issue.ClaimedAt, issue.LastHeartbeat, issue.LastClaimingWorkerActivity,
+			issue.ClaimTTL, issue.ClaimStale(now),
+			nil, nil, nil, nil,
+		)
 	}
 	return out
 }
