@@ -3,12 +3,8 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/scullxbones/armature/internal/importbf"
-	"github.com/scullxbones/armature/internal/issueid"
-	"github.com/scullxbones/armature/internal/issuetype"
 	"github.com/scullxbones/armature/internal/ops"
 	"github.com/spf13/cobra"
 )
@@ -22,108 +18,7 @@ func newImportCmd() *cobra.Command {
 		Short: "Import issues from a CSV or JSON file",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			filePath := args[0]
-
-			data, err := os.ReadFile(filePath) //nolint:gosec // G304: filePath is a user-supplied import file argument
-			if err != nil {
-				return fmt.Errorf("read file: %w", err)
-			}
-
-			ext := strings.ToLower(filepath.Ext(filePath))
-			var items []importbf.ImportedIssue
-			switch ext {
-			case ".csv":
-				items, err = importbf.ParseCSV(data)
-			case ".json":
-				items, err = importbf.ParseJSON(data)
-			default:
-				return fmt.Errorf("unsupported file extension %q: use .csv or .json", ext)
-			}
-			if err != nil {
-				return fmt.Errorf("parse file: %w", err)
-			}
-
-			for _, item := range items {
-				if err := issueid.Validate(item.ID); err != nil {
-					return fmt.Errorf("item %s: %w", item.ID, err)
-				}
-				if item.Type != "" && !issuetype.IsValid(item.Type) {
-					return fmt.Errorf("item %s: invalid type %q: valid types are %s",
-						item.ID, item.Type, strings.Join(issuetype.All(), ", "))
-				}
-			}
-
-			if dryRun {
-				format, _ := cmd.Flags().GetString("format")
-				if format == "json" {
-					ids := make([]string, len(items))
-					for i, item := range items {
-						ids[i] = item.ID
-					}
-					out := marshalOrNil(map[string]any{
-						"created":   len(items),
-						"issue_ids": ids,
-						"dry_run":   true,
-					})
-					_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(out))
-				} else {
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "dry-run: would import %d items\n", len(items))
-				}
-				return nil
-			}
-
-			state := mustState(cmd)
-			workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
-			if err != nil {
-				return err
-			}
-
-			var createdIDs []string
-			for _, item := range items {
-				createOp := ops.Op{
-					Type:      ops.OpCreate,
-					TargetID:  item.ID,
-					Timestamp: nowEpoch(),
-					WorkerID:  workerID,
-					Payload: ops.Payload{
-						Title:    item.Title,
-						NodeType: item.Type,
-						Parent:   item.Parent,
-						Scope:    item.Scope,
-					},
-				}
-				if err := appendLowStakesOp(state, logPath, createOp); err != nil {
-					return fmt.Errorf("emit create op for %s: %w", item.ID, err)
-				}
-				createdIDs = append(createdIDs, item.ID)
-
-				if source != "" {
-					sourceLinkOp := ops.Op{
-						Type:      ops.OpSourceLink,
-						TargetID:  item.ID,
-						Timestamp: nowEpoch(),
-						WorkerID:  workerID,
-						Payload: ops.Payload{
-							SourceID: source,
-						},
-					}
-					if err := appendLowStakesOp(state, logPath, sourceLinkOp); err != nil {
-						return fmt.Errorf("emit source-link op for %s: %w", item.ID, err)
-					}
-				}
-			}
-
-			format, _ := cmd.Root().PersistentFlags().GetString("format")
-			if format == "json" {
-				out := marshalOrNil(map[string]any{
-					"created":   len(createdIDs),
-					"issue_ids": createdIDs,
-				})
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(out))
-			} else {
-				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "imported %d items\n", len(createdIDs))
-			}
-			return nil
+			return runImport(cmd, args[0], source, dryRun)
 		},
 	}
 
@@ -131,4 +26,39 @@ func newImportCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be imported without writing ops")
 
 	return cmd
+}
+
+func runImport(cmd *cobra.Command, filePath, source string, dryRun bool) error {
+	data, err := os.ReadFile(filePath) //nolint:gosec // G304: filePath is a user-supplied import file argument
+	if err != nil {
+		return fmt.Errorf("read file: %w", err)
+	}
+	line, err := importbf.Run(filePath, data, source, dryRun, importFormat(cmd, dryRun), func() (int64, string, func(ops.Op) error, error) {
+		return openImportLog(cmd)
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), line)
+	return nil
+}
+
+func importFormat(cmd *cobra.Command, dryRun bool) string {
+	if dryRun {
+		format, _ := cmd.Flags().GetString("format")
+		return format
+	}
+	format, _ := cmd.Root().PersistentFlags().GetString("format")
+	return format
+}
+
+func openImportLog(cmd *cobra.Command) (int64, string, func(ops.Op) error, error) {
+	state := mustState(cmd)
+	workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	return nowEpoch(), workerID, func(op ops.Op) error {
+		return appendLowStakesOp(state, logPath, op)
+	}, nil
 }
