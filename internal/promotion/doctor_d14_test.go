@@ -14,18 +14,18 @@ func TestDoctorD14Guidance_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	expl, sug := DoctorD14Guidance(nil, nil, PlanOpts{})
 	assert.Contains(t, expl, "done→merged")
-	assert.Equal(t, []string{FallbackGuidance}, sug)
+	assert.Equal(t, []string{fallbackGuidance}, sug)
 
 	_, sug = DoctorD14Guidance([]string{"R -> P"}, nil, PlanOpts{})
-	assert.Equal(t, []string{FallbackGuidance}, sug)
+	assert.Equal(t, []string{fallbackGuidance}, sug)
 
 	// A subject the graph does not contain has an empty plan, so the
 	// explanation stays the standing text.
 	unknown := Graph{"P": {Status: ops.StatusMerged}}
 	expl, sug = DoctorD14Guidance([]string{"missing -> P"}, unknown, PlanOpts{})
 	assert.Equal(t, d14ExplanationText(), expl)
-	assert.NotContains(t, expl, TreeRepairGuidance)
-	assert.Equal(t, FindingHeaderPrefix+"missing -> P", sug[0])
+	assert.NotContains(t, expl, treeRepairGuidance)
+	assert.Equal(t, findingHeaderPrefix+"missing -> P", sug[0])
 
 	allMerged := Graph{
 		"P": {Status: "merged", Children: []string{"R"}},
@@ -34,7 +34,7 @@ func TestDoctorD14Guidance_REQ_THINCMD(t *testing.T) {
 	}
 	expl, sug = DoctorD14Guidance([]string{"R -> P"}, allMerged, PlanOpts{})
 	assert.NotContains(t, expl, "children are merged")
-	assert.Equal(t, FindingHeaderPrefix+"R -> P", sug[0])
+	assert.Equal(t, findingHeaderPrefix+"R -> P", sug[0])
 	assert.Equal(t, "arm reopen --issue P", sug[1])
 	assert.NotContains(t, sug, "Option B:")
 
@@ -44,8 +44,8 @@ func TestDoctorD14Guidance_REQ_THINCMD(t *testing.T) {
 		"O": {Status: "open", Parent: "R"},
 	}
 	expl, sug = DoctorD14Guidance([]string{"R -> E"}, repair, PlanOpts{})
-	assert.Contains(t, expl, TreeRepairGuidance)
-	assert.Equal(t, FindingHeaderPrefix+"R -> E", sug[0])
+	assert.Contains(t, expl, treeRepairGuidance)
+	assert.Equal(t, findingHeaderPrefix+"R -> E", sug[0])
 	assert.Equal(t, "arm reopen --issue E", sug[1])
 	assert.Contains(t, sug, "arm claim --issue O --worktree")
 	assert.NotContains(t, sug, "arm claim --issue R")
@@ -71,8 +71,8 @@ func TestDoctorD14GuidanceDedupesLiveLease_REQ_THINCMD(t *testing.T) {
 	_, sug := DoctorD14Guidance([]string{"C -> E", "C under merged E (claimed)"}, g, opts)
 	joined := strings.Join(sug, "\n")
 	assert.Equal(t, 1, strings.Count(joined, "live claimed lease on C held by worker-other"))
-	assert.Contains(t, joined, FindingHeaderPrefix+"C -> E")
-	assert.Contains(t, joined, FindingHeaderPrefix+"C under merged E (claimed)")
+	assert.Contains(t, joined, findingHeaderPrefix+"C -> E")
+	assert.Contains(t, joined, findingHeaderPrefix+"C under merged E (claimed)")
 }
 
 func TestDedupeLiveLease_REQ_THINCMD(t *testing.T) {

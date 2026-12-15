@@ -14,7 +14,7 @@ import (
 )
 
 // TestInvariantHelpersHaveNonTestCallers_REQ_TOPTIER_S18_T4 fails the build when
-// TreeConsistencyViolations, WouldViolateTreeConsistency, or FinishedWorkDestroyed
+// TreeConsistencyViolations, wouldViolateTreeConsistency, or FinishedWorkDestroyed
 // only appear in tests. Product must enforce them (doctor, claim, and
 // filterFinishedWorkDestroyingAlternatives).
 func TestInvariantHelpersHaveNonTestCallers_REQ_TOPTIER_S18_T4(t *testing.T) {
@@ -26,7 +26,7 @@ func TestInvariantHelpersHaveNonTestCallers_REQ_TOPTIER_S18_T4(t *testing.T) {
 	want := map[string]int{
 		"TreeConsistencyViolations":   0,
 		"FinishedWorkDestroyed":       0,
-		"WouldViolateTreeConsistency": 0,
+		"wouldViolateTreeConsistency": 0,
 	}
 
 	fset := token.NewFileSet()

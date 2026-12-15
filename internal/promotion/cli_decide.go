@@ -24,7 +24,7 @@ func remediationArgv(viewer string, now int64, owner func(issue string) error, a
 	if !strings.HasPrefix(argv, "arm ") {
 		return nil
 	}
-	issue := IssueFlag(argv)
+	issue := issueFlag(argv)
 	if issue == "" {
 		return nil
 	}
@@ -39,10 +39,10 @@ func remediationArgv(viewer string, now int64, owner func(issue string) error, a
 }
 
 func remediationClaim(issue string, g Graph, viewer string, now int64) error {
-	if WouldViolateTreeConsistency(issue, g) {
+	if wouldViolateTreeConsistency(issue, g) {
 		return fmt.Errorf("cannot claim %s: under a merged ancestor (tree consistency)", issue)
 	}
-	held := g[issue].Lease()
+	held := g[issue].lease()
 	if claim.ForeignLiveLeaseBlocks(held, viewer, now) {
 		return fmt.Errorf("cannot claim %s: foreign live lease held by %s (claim --force only overrides scope overlap)", issue, held.Holder)
 	}
@@ -55,7 +55,7 @@ func remediationCancel(issue string, node Node, viewer string, now int64, owner 
 		if owner != nil {
 			return owner(issue)
 		}
-		return remediationCancelLease(node.Lease(), viewer, now)
+		return remediationCancelLease(node.lease(), viewer, now)
 	default:
 		return nil
 	}

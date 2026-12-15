@@ -10,18 +10,28 @@ import (
 )
 
 // ReadyIssue is the borrowed contract + assessment facts CheckReady needs.
+// Callers build it with NewReadyIssue.
 type ReadyIssue struct {
-	DefinitionOfDone string
-	Acceptance       json.RawMessage
-	Assessments      []AssessmentFact
+	definitionOfDone string
+	acceptance       json.RawMessage
+	assessments      []assessmentFact
 }
 
-// ReadyInput is the verify-only promotion-ready check (ADR 0026 N1 poka-yoke).
+// NewReadyIssue copies one issue contract. baseHeads are attestation (base, head) pairs.
+func NewReadyIssue(dod string, acceptance json.RawMessage, baseHeads [][2]string) ReadyIssue {
+	issue := ReadyIssue{definitionOfDone: dod, acceptance: append(json.RawMessage(nil), acceptance...)}
+	for _, pair := range baseHeads {
+		issue.assessments = append(issue.assessments, assessmentFact{BaseSHA: pair[0], HeadSHA: pair[1]})
+	}
+	return issue
+}
+
+// readyInput is the verify-only promotion-ready check (ADR 0026 N1 poka-yoke).
 // It never authors assessments or runs a model.
 // ActionsRunID, when set, requires the R2 evidence to carry that GitHub
 // Actions run id in addition to PromotionReadyEvidence. Empty leaves the
 // predicate unchanged.
-type ReadyInput struct {
+type readyInput struct {
 	BaseSHA      string
 	HeadSHA      string // current delivery tip; stale assessments must not pass
 	IssueIDs     []string
@@ -32,8 +42,8 @@ type ReadyInput struct {
 	ActionsRunID string
 }
 
-// CheckReady verifies R2/R3/R4 for the requested scopes at HeadSHA.
-func CheckReady(in ReadyInput) error {
+// checkReady verifies R2/R3/R4 for the requested scopes at HeadSHA.
+func checkReady(in readyInput) error {
 	if in.HeadSHA == "" {
 		return fmt.Errorf("promotion-ready: head SHA is required")
 	}
@@ -57,7 +67,7 @@ func CheckReady(in ReadyInput) error {
 		if !ok {
 			return fmt.Errorf("promotion-ready: unknown scope %q", id)
 		}
-		if emptyContract(issue.DefinitionOfDone, issue.Acceptance) {
+		if emptyContract(issue.definitionOfDone, issue.acceptance) {
 			return fmt.Errorf("promotion-ready: empty contract on %s", id)
 		}
 	}
@@ -86,7 +96,7 @@ func hasDeliveryAssessment(issues map[string]ReadyIssue, ids []string, base, tip
 		if !ok {
 			continue
 		}
-		for _, att := range issue.Assessments {
+		for _, att := range issue.assessments {
 			if att.BaseSHA == base && att.HeadSHA == tip {
 				return true
 			}

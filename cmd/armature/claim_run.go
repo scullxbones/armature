@@ -192,17 +192,14 @@ func refuseMergedAncestor(cmd *cobra.Command, ctx *config.Context, store *snapsh
 	if graphErr != nil {
 		return fmt.Errorf("promotion graph: %w", graphErr)
 	}
-	if !promotion.WouldViolateTreeConsistency(issueID, graph) {
+	if promotion.ClaimRefusal(issueID, graph, promotion.PlanOpts{}) == nil {
 		return nil
 	}
 	viewer, _, viewerErr := resolveWorkerAndLogCmd(cmd)
 	if viewerErr != nil {
 		viewer = ""
 	}
-	acts := promotion.RemediationsPlanOpts(issueID, graph, planOptsForRemediation(ctx, viewer)).RenderNextActions()
-	if len(acts) == 0 {
-		acts = []string{promotion.TreeRepairGuidance, "arm doctor"}
-	}
+	acts := promotion.ClaimRefusal(issueID, graph, planOptsForRemediation(ctx, viewer))
 	return armerrors.Map(codeClaim1,
 		fmt.Sprintf("cannot claim %s: under a merged ancestor (tree consistency)", issueID),
 		acts, nil)

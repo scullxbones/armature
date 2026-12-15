@@ -12,21 +12,14 @@ import (
 )
 
 func promotionIssueFacts(issue materialize.Issue) promotion.IssueFacts {
-	f := promotion.IssueFacts{
-		ID:                issue.ID,
-		Status:            issue.Status,
-		Base:              issue.Base,
-		Tip:               issue.Tip,
-		IntegrationBranch: issue.IntegrationBranch,
-		Children:          append([]string(nil), issue.Children...),
-	}
+	var pairs [][2]string
 	for _, att := range issue.AssessmentAttestations {
-		f.AssessmentAttestations = append(f.AssessmentAttestations, promotion.AssessmentFact{
-			BaseSHA: att.BaseSHA,
-			HeadSHA: att.HeadSHA,
-		})
+		pairs = append(pairs, [2]string{att.BaseSHA, att.HeadSHA})
 	}
-	return f
+	return promotion.NewIssueFacts(
+		issue.ID, issue.Status, issue.Base, issue.Tip, issue.IntegrationBranch,
+		issue.Children, pairs,
+	)
 }
 
 func promotionGraphFromIndex(index materialize.Index) promotion.Graph {

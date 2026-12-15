@@ -1,11 +1,10 @@
-package promotion_test
+package promotion
 
 import (
 	"encoding/json"
 	"testing"
 
 	"github.com/scullxbones/armature/internal/ops"
-	"github.com/scullxbones/armature/internal/promotion"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -13,14 +12,14 @@ import (
 func TestCheckReady_EmptyContractFails_REQ_480(t *testing.T) {
 	t.Parallel()
 	base, tip := "base1", "tip1"
-	err := promotion.CheckReady(promotion.ReadyInput{
+	err := checkReady(readyInput{
 		BaseSHA: base,
 		HeadSHA: tip,
-		Issues: map[string]promotion.ReadyIssue{
+		Issues: map[string]ReadyIssue{
 			"task-empty": {
-				DefinitionOfDone: "",
-				Acceptance:       json.RawMessage(`["done"]`),
-				Assessments:      []promotion.AssessmentFact{{BaseSHA: base, HeadSHA: tip}},
+				definitionOfDone: "",
+				acceptance:       json.RawMessage(`["done"]`),
+				assessments:      []assessmentFact{{BaseSHA: base, HeadSHA: tip}},
 			},
 		},
 		IssueIDs:     []string{"task-empty"},
@@ -32,10 +31,10 @@ func TestCheckReady_EmptyContractFails_REQ_480(t *testing.T) {
 
 func TestCheckReady_UnknownScopeFails_REQ_480(t *testing.T) {
 	t.Parallel()
-	err := promotion.CheckReady(promotion.ReadyInput{
+	err := checkReady(readyInput{
 		BaseSHA:      "base1",
 		HeadSHA:      "tip1",
-		Issues:       map[string]promotion.ReadyIssue{},
+		Issues:       map[string]ReadyIssue{},
 		IssueIDs:     []string{"task-missing"},
 		GateEvidence: []ops.GateEvidence{ciFullEvidence("tip1")},
 	})
@@ -46,14 +45,14 @@ func TestCheckReady_UnknownScopeFails_REQ_480(t *testing.T) {
 func TestCheckReady_MissingCIGateEvidenceFails_REQ_480(t *testing.T) {
 	t.Parallel()
 	base, tip := "base1", "tip1"
-	err := promotion.CheckReady(promotion.ReadyInput{
+	err := checkReady(readyInput{
 		BaseSHA: base,
 		HeadSHA: tip,
-		Issues: map[string]promotion.ReadyIssue{
+		Issues: map[string]ReadyIssue{
 			"task-01": {
-				DefinitionOfDone: "ship it",
-				Acceptance:       json.RawMessage(`["ok"]`),
-				Assessments:      []promotion.AssessmentFact{{BaseSHA: base, HeadSHA: tip}},
+				definitionOfDone: "ship it",
+				acceptance:       json.RawMessage(`["ok"]`),
+				assessments:      []assessmentFact{{BaseSHA: base, HeadSHA: tip}},
 			},
 		},
 		IssueIDs: []string{"task-01"},
@@ -71,14 +70,14 @@ func TestCheckReady_MissingCIGateEvidenceFails_REQ_480(t *testing.T) {
 func TestCheckReady_StaleHeadAssessmentFails_REQ_480(t *testing.T) {
 	t.Parallel()
 	base, oldTip, newTip := "base1", "tip-old", "tip-new"
-	err := promotion.CheckReady(promotion.ReadyInput{
+	err := checkReady(readyInput{
 		BaseSHA: base,
 		HeadSHA: newTip,
-		Issues: map[string]promotion.ReadyIssue{
+		Issues: map[string]ReadyIssue{
 			"task-01": {
-				DefinitionOfDone: "ship it",
-				Acceptance:       json.RawMessage(`["ok"]`),
-				Assessments:      []promotion.AssessmentFact{{BaseSHA: base, HeadSHA: oldTip}},
+				definitionOfDone: "ship it",
+				acceptance:       json.RawMessage(`["ok"]`),
+				assessments:      []assessmentFact{{BaseSHA: base, HeadSHA: oldTip}},
 			},
 		},
 		IssueIDs:     []string{"task-01"},
@@ -91,14 +90,14 @@ func TestCheckReady_StaleHeadAssessmentFails_REQ_480(t *testing.T) {
 func TestCheckReady_FreshPass_REQ_480(t *testing.T) {
 	t.Parallel()
 	base, tip := "base1", "tip1"
-	err := promotion.CheckReady(promotion.ReadyInput{
+	err := checkReady(readyInput{
 		BaseSHA: base,
 		HeadSHA: tip,
-		Issues: map[string]promotion.ReadyIssue{
+		Issues: map[string]ReadyIssue{
 			"task-01": {
-				DefinitionOfDone: "ship it",
-				Acceptance:       json.RawMessage(`["ok"]`),
-				Assessments:      []promotion.AssessmentFact{{BaseSHA: base, HeadSHA: tip}},
+				definitionOfDone: "ship it",
+				acceptance:       json.RawMessage(`["ok"]`),
+				assessments:      []assessmentFact{{BaseSHA: base, HeadSHA: tip}},
 			},
 		},
 		IssueIDs:     []string{"task-01"},
@@ -110,19 +109,19 @@ func TestCheckReady_FreshPass_REQ_480(t *testing.T) {
 func TestCheckReady_SharedDiffOneAssessmentSeveralLeaves_REQ_480(t *testing.T) {
 	t.Parallel()
 	base, tip := "base-shared", "tip-shared"
-	err := promotion.CheckReady(promotion.ReadyInput{
+	err := checkReady(readyInput{
 		BaseSHA: base,
 		HeadSHA: tip,
-		Issues: map[string]promotion.ReadyIssue{
+		Issues: map[string]ReadyIssue{
 			"leaf-a": {
-				DefinitionOfDone: "a done",
-				Acceptance:       json.RawMessage(`["a"]`),
-				Assessments:      nil,
+				definitionOfDone: "a done",
+				acceptance:       json.RawMessage(`["a"]`),
+				assessments:      nil,
 			},
 			"leaf-b": {
-				DefinitionOfDone: "b done",
-				Acceptance:       json.RawMessage(`["b"]`),
-				Assessments:      []promotion.AssessmentFact{{BaseSHA: base, HeadSHA: tip}},
+				definitionOfDone: "b done",
+				acceptance:       json.RawMessage(`["b"]`),
+				assessments:      []assessmentFact{{BaseSHA: base, HeadSHA: tip}},
 			},
 		},
 		IssueIDs:     []string{"leaf-a", "leaf-b"},
@@ -145,24 +144,24 @@ func TestCheckReady_ActionsRunIDBindsEvidence_REQ_480(t *testing.T) {
 	base, tip := "base1", "tip1"
 	ev := ciFullEvidence(tip)
 	assert.True(t, ev.PromotionReadyEvidence(tip), "run id is not part of PromotionReadyEvidence")
-	in := promotion.ReadyInput{
+	in := readyInput{
 		BaseSHA: base, HeadSHA: tip,
-		Issues: map[string]promotion.ReadyIssue{
+		Issues: map[string]ReadyIssue{
 			"task-01": {
-				DefinitionOfDone: "done",
-				Acceptance:       []byte(`["ok"]`),
-				Assessments:      []promotion.AssessmentFact{{BaseSHA: base, HeadSHA: tip}},
+				definitionOfDone: "done",
+				acceptance:       []byte(`["ok"]`),
+				assessments:      []assessmentFact{{BaseSHA: base, HeadSHA: tip}},
 			},
 		},
 		IssueIDs:     []string{"task-01"},
 		GateEvidence: []ops.GateEvidence{ev},
 		ActionsRunID: "999",
 	}
-	err := promotion.CheckReady(in)
+	err := checkReady(in)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "actions run 999")
 
 	ev.ActionsRunID = "999"
 	in.GateEvidence = []ops.GateEvidence{ev}
-	require.NoError(t, promotion.CheckReady(in))
+	require.NoError(t, checkReady(in))
 }

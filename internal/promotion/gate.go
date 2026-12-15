@@ -13,12 +13,12 @@ type PlanOpts struct {
 
 	// Decide is the CLI decision predicate for one suggested arm argv against
 	// graph g (same refusals as claim/transition). Required in production
-	// print paths; when nil, only WouldViolateTreeConsistency gates claims.
+	// print paths; when nil, only wouldViolateTreeConsistency gates claims.
 	Decide func(argv string, g Graph) error
 }
 
-// IssueFlag returns the --issue value from an arm argv, or empty.
-func IssueFlag(argv string) string {
+// issueFlag returns the --issue value from an arm argv, or empty.
+func issueFlag(argv string) string {
 	fields := strings.Fields(argv)
 	for i := 0; i+1 < len(fields); i++ {
 		if fields[i] == "--issue" {
@@ -34,11 +34,11 @@ func defaultDecideOnlyTree() func(string, Graph) error {
 		if !strings.HasPrefix(argv, "arm ") {
 			return nil
 		}
-		issue := IssueFlag(argv)
+		issue := issueFlag(argv)
 		if issue == "" {
 			return nil
 		}
-		if strings.Contains(argv, "arm claim ") && WouldViolateTreeConsistency(issue, g) {
+		if strings.Contains(argv, "arm claim ") && wouldViolateTreeConsistency(issue, g) {
 			return fmt.Errorf("cannot claim %s: under a merged ancestor (tree consistency)", issue)
 		}
 		return nil

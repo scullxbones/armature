@@ -1,11 +1,10 @@
-package promotion_test
+package promotion
 
 import (
 	"encoding/json"
 	"testing"
 
 	"github.com/scullxbones/armature/internal/ops"
-	"github.com/scullxbones/armature/internal/promotion"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -17,7 +16,7 @@ func TestActiveStopsTripAndClear_REQ_482(t *testing.T) {
 		{Action: ops.PromotionStopClear, TreeRoot: "epic-01", NoteID: "n1", At: 2, Seq: 1},
 		{Action: ops.PromotionStopTrip, TreeRoot: "other", IssueID: "x", Kind: "check-failed", PR: "2", Step: "land:check-failed", At: 3, Seq: 2},
 	}
-	active := promotion.ActiveStops(history)
+	active := activeStops(history)
 	require.Len(t, active, 1)
 	assert.Equal(t, "other", active[0].TreeRoot)
 }
@@ -31,7 +30,7 @@ func TestActiveStops_OrdersByAtNotFilename_REQ_482(t *testing.T) {
 			{Action: ops.PromotionStopClear, TreeRoot: "t1", At: 200, Seq: 0},
 			{Action: ops.PromotionStopTrip, TreeRoot: "t1", IssueID: "t1", Kind: "missing-assessment", At: 100, Seq: 1},
 		}
-		assert.Empty(t, promotion.ActiveStops(history))
+		assert.Empty(t, activeStops(history))
 	})
 
 	t.Run("clear@200 later Seq still beats trip@100 earlier Seq", func(t *testing.T) {
@@ -40,7 +39,7 @@ func TestActiveStops_OrdersByAtNotFilename_REQ_482(t *testing.T) {
 			{Action: ops.PromotionStopTrip, TreeRoot: "t1", IssueID: "t1", Kind: "missing-assessment", At: 100, Seq: 0},
 			{Action: ops.PromotionStopClear, TreeRoot: "t1", At: 200, Seq: 1},
 		}
-		assert.Empty(t, promotion.ActiveStops(history))
+		assert.Empty(t, activeStops(history))
 	})
 
 	t.Run("same-second tie uses Seq", func(t *testing.T) {
@@ -49,13 +48,13 @@ func TestActiveStops_OrdersByAtNotFilename_REQ_482(t *testing.T) {
 			{Action: ops.PromotionStopTrip, TreeRoot: "t1", IssueID: "t1", Kind: "k", At: 50, Seq: 0},
 			{Action: ops.PromotionStopClear, TreeRoot: "t1", At: 50, Seq: 1},
 		}
-		assert.Empty(t, promotion.ActiveStops(cleared))
+		assert.Empty(t, activeStops(cleared))
 
 		armed := []ops.PromotionStop{
 			{Action: ops.PromotionStopClear, TreeRoot: "t1", At: 50, Seq: 0},
 			{Action: ops.PromotionStopTrip, TreeRoot: "t1", IssueID: "t1", Kind: "k", At: 50, Seq: 1},
 		}
-		active := promotion.ActiveStops(armed)
+		active := activeStops(armed)
 		require.Len(t, active, 1)
 		assert.Equal(t, "t1", active[0].TreeRoot)
 	})
@@ -64,12 +63,12 @@ func TestActiveStops_OrdersByAtNotFilename_REQ_482(t *testing.T) {
 func TestCheckReady_JidokaStopTreeOnly_REQ_482(t *testing.T) {
 	t.Parallel()
 	base, tip := "base1", "tip1"
-	g := promotion.Graph{
+	g := Graph{
 		"epic-01":   {Children: []string{"task-01"}},
 		"task-01":   {Parent: "epic-01"},
 		"unrelated": {},
 	}
-	stops := promotion.ActiveStops([]ops.PromotionStop{{
+	stops := activeStops([]ops.PromotionStop{{
 		Action:   ops.PromotionStopTrip,
 		TreeRoot: "epic-01",
 		IssueID:  "task-01",
@@ -77,16 +76,16 @@ func TestCheckReady_JidokaStopTreeOnly_REQ_482(t *testing.T) {
 		Step:     "land:missing-assessment",
 		Kind:     "missing-assessment",
 	}})
-	issue := promotion.ReadyIssue{
-		DefinitionOfDone: "ship",
-		Acceptance:       json.RawMessage(`["ok"]`),
-		Assessments:      []promotion.AssessmentFact{{BaseSHA: base, HeadSHA: tip}},
+	issue := ReadyIssue{
+		definitionOfDone: "ship",
+		acceptance:       json.RawMessage(`["ok"]`),
+		assessments:      []assessmentFact{{BaseSHA: base, HeadSHA: tip}},
 	}
-	err := promotion.CheckReady(promotion.ReadyInput{
+	err := checkReady(readyInput{
 		BaseSHA:  base,
 		HeadSHA:  tip,
 		IssueIDs: []string{"task-01"},
-		Issues: map[string]promotion.ReadyIssue{
+		Issues: map[string]ReadyIssue{
 			"task-01": issue,
 		},
 		GateEvidence: []ops.GateEvidence{ciFullEvidence(tip)},
@@ -97,11 +96,11 @@ func TestCheckReady_JidokaStopTreeOnly_REQ_482(t *testing.T) {
 	assert.Contains(t, err.Error(), "jidoka stop")
 	assert.Contains(t, err.Error(), "epic-01")
 
-	err = promotion.CheckReady(promotion.ReadyInput{
+	err = checkReady(readyInput{
 		BaseSHA:  base,
 		HeadSHA:  tip,
 		IssueIDs: []string{"unrelated"},
-		Issues: map[string]promotion.ReadyIssue{
+		Issues: map[string]ReadyIssue{
 			"unrelated": issue,
 		},
 		GateEvidence: []ops.GateEvidence{ciFullEvidence(tip)},
@@ -113,8 +112,8 @@ func TestCheckReady_JidokaStopTreeOnly_REQ_482(t *testing.T) {
 
 func TestPlanTrip_AndonThenDogfood_REQ_482(t *testing.T) {
 	t.Parallel()
-	g := promotion.Graph{"task-01": {}}
-	first := promotion.PlanTrip(g, nil, "task-01", "missing-assessment")
+	g := Graph{"task-01": {}}
+	first := PlanTrip(g, nil, "task-01", "missing-assessment")
 	assert.True(t, first.OpenAndon)
 	assert.False(t, first.OpenDogfood)
 
@@ -123,7 +122,7 @@ func TestPlanTrip_AndonThenDogfood_REQ_482(t *testing.T) {
 		TreeRoot: "task-01",
 		Kind:     "missing-assessment",
 	}}
-	second := promotion.PlanTrip(g, history, "task-01", "missing-assessment")
+	second := PlanTrip(g, history, "task-01", "missing-assessment")
 	assert.False(t, second.OpenAndon)
 	assert.True(t, second.OpenDogfood)
 }

@@ -27,9 +27,8 @@ func TestMutation_DropDecideFromPrintPath_Fails_REQ_TOPTIER_S18_T4(t *testing.T)
 		},
 	}
 	opts := promotion.PlanOpts{Viewer: "me", Now: now}
-	plan := promotion.RemediationsPlanOpts("P", g, opts)
 	leaked := false
-	for _, line := range plan.RenderNextActions() {
+	for _, line := range promotion.Actions("P", g, opts) {
 		if promotion.RunnableArgv(line) == "arm claim --issue C --worktree" {
 			leaked = true
 		}
@@ -45,9 +44,9 @@ func TestPrintedArgvExecuteProgress_OwnedForeignLiveExpired_REQ_TOPTIER_S18_T4(t
 	opts := planOptsForRemediation(ctx, workerID)
 	g := loadPromotionGraph(t, repo)
 
-	collectArgv := func(plan promotion.Plan) []string {
+	collectArgv := func(lines []string) []string {
 		var out []string
-		for _, line := range plan.RenderNextActions() {
+		for _, line := range lines {
 			if cmd := promotion.RunnableArgv(line); cmd != "" {
 				out = append(out, cmd)
 			}
@@ -55,9 +54,9 @@ func TestPrintedArgvExecuteProgress_OwnedForeignLiveExpired_REQ_TOPTIER_S18_T4(t
 		return out
 	}
 
-	osPlan := promotion.RemediationsPlanOpts("OS", g, opts)
-	require.Len(t, osPlan.Alternatives, 1, "live foreign hides Option B")
-	for _, cmd := range collectArgv(osPlan) {
+	osChoices := promotion.Choices("OS", g, opts)
+	require.Len(t, osChoices, 1, "live foreign hides Option B")
+	for _, cmd := range collectArgv(promotion.Actions("OS", g, opts)) {
 		assert.NotEqual(t, "arm claim --issue OS --worktree", cmd)
 		assert.NotContains(t, cmd, "arm claim --issue OS --force")
 	}
@@ -76,13 +75,13 @@ func TestPrintedArgvExecuteProgress_OwnedForeignLiveExpired_REQ_TOPTIER_S18_T4(t
 		assert.NotEqual(t, "arm claim --issue OS --force --worktree", cmd)
 	}
 
-	ownPlan := promotion.RemediationsPlanOpts("OWN", g, opts)
-	for i := range ownPlan.Alternatives {
+	ownPlan := promotion.Choices("OWN", g, opts)
+	for i := range ownPlan {
 		fresh, fw := setupOwnedForeignMergedFixture(t)
 		before := loadPromotionGraph(t, fresh)
-		plan := promotion.RemediationsPlanOpts("OWN", before,
+		plan := promotion.Choices("OWN", before,
 			planOptsForRemediation(getTestContext(t, fresh), fw))
-		require.NoError(t, applyAlternative(t, fresh, plan.Alternatives[i]), "option %c", 'A'+i)
+		require.NoError(t, applyAlternative(t, fresh, plan[i]), "option %c", 'A'+i)
 		after := loadPromotionGraph(t, fresh)
 		assert.Empty(t, filterViolations(promotion.TreeConsistencyViolations(after), subjectSubtree("OWN", before)),
 			"option %c must clear OWN under-merged (progress, not a no-op)", 'A'+i)
@@ -114,24 +113,24 @@ func TestPrintedArgvExecuteProgress_OwnedForeignLiveExpired_REQ_TOPTIER_S18_T4(t
 	}
 	assert.Contains(t, claimCF.NextActions, "arm reopen --issue G2")
 
-	p2Plan := promotion.RemediationsPlanOpts("P2", expG, expOpts)
-	require.Len(t, p2Plan.Alternatives, 1, "done P2: reopen only — never cancel done")
-	assert.Equal(t, []string{"arm reopen --issue G2"}, p2Plan.Alternatives[0].RunnableCommands())
+	p2Plan := promotion.Choices("P2", expG, expOpts)
+	require.Len(t, p2Plan, 1, "done P2: reopen only — never cancel done")
+	assert.Equal(t, []string{"arm reopen --issue G2"}, p2Plan[0])
 
-	osPlan = promotion.RemediationsPlanOpts("OS", expG, expOpts)
-	require.GreaterOrEqual(t, len(osPlan.Alternatives), 2, "expired foreign open OS must offer Option B")
-	require.NotEmpty(t, osPlan.Alternatives[1].RunnableCommands())
-	assert.Equal(t, "arm doctor --fix", osPlan.Alternatives[1].RunnableCommands()[0])
-	assert.Contains(t, osPlan.Alternatives[1].RunnableCommands(),
+	osExpired := promotion.Choices("OS", expG, expOpts)
+	require.GreaterOrEqual(t, len(osExpired), 2, "expired foreign open OS must offer Option B")
+	require.NotEmpty(t, osExpired[1])
+	assert.Equal(t, "arm doctor --fix", osExpired[1][0])
+	assert.Contains(t, osExpired[1],
 		"arm transition --issue OS --to cancelled --force")
 
-	for i := range osPlan.Alternatives {
+	for i := range osExpired {
 		fresh, fw := setupForeignExpiredMergedFixture(t)
 		before := loadPromotionGraph(t, fresh)
-		plan := promotion.RemediationsPlanOpts("OS", before,
+		plan := promotion.Choices("OS", before,
 			planOptsForRemediation(getTestContext(t, fresh), fw))
-		require.GreaterOrEqual(t, len(plan.Alternatives), 2)
-		require.NoError(t, applyAlternative(t, fresh, plan.Alternatives[i]), "expired option %c", 'A'+i)
+		require.GreaterOrEqual(t, len(plan), 2)
+		require.NoError(t, applyAlternative(t, fresh, plan[i]), "expired option %c", 'A'+i)
 		after := loadPromotionGraph(t, fresh)
 		assert.Empty(t, filterViolations(promotion.TreeConsistencyViolations(after), subjectSubtree("OS", before)),
 			"expired option %c must clear OS under-merged", 'A'+i)

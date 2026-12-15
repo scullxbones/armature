@@ -76,9 +76,8 @@ func runPromotionStopClear(cmd *cobra.Command, issueID, msg string) error {
 	if err != nil {
 		return fmt.Errorf("read promotion stops: %w", err)
 	}
-	active := promotion.ActiveStops(history)
-	stop := promotion.StopCovering(active, graph, []string{issueID})
-	if stop == nil {
+	root, coveredID, pr, step, kind, ok := promotion.CoveringStop(history, graph, []string{issueID})
+	if !ok {
 		return fmt.Errorf("no active jidoka stop covers %s", issueID)
 	}
 
@@ -90,7 +89,7 @@ func runPromotionStopClear(cmd *cobra.Command, issueID, msg string) error {
 	noteMsg := "jidoka-root-cause: " + msg
 	noteOp := ops.Op{
 		Type:      ops.OpNote,
-		TargetID:  stop.TreeRoot,
+		TargetID:  root,
 		Timestamp: nowEpoch(),
 		WorkerID:  workerID,
 		Payload:   ops.Payload{Msg: noteMsg, NoteID: noteID},
@@ -100,18 +99,18 @@ func runPromotionStopClear(cmd *cobra.Command, issueID, msg string) error {
 	}
 	if err := ops.AppendPromotionStop(armIO(), logPath, workerID, ops.PromotionStop{
 		Action:   ops.PromotionStopClear,
-		TreeRoot: stop.TreeRoot,
-		IssueID:  stop.IssueID,
-		PR:       stop.PR,
-		Step:     stop.Step,
-		Kind:     stop.Kind,
+		TreeRoot: root,
+		IssueID:  coveredID,
+		PR:       pr,
+		Step:     step,
+		Kind:     kind,
 		NoteID:   noteID,
 		At:       nowEpoch(),
 	}); err != nil {
 		return err
 	}
 
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "promotion-stop: cleared tree %s (note %s)\n", stop.TreeRoot, noteID)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "promotion-stop: cleared tree %s (note %s)\n", root, noteID)
 	return nil
 }
 

@@ -20,7 +20,7 @@ type scopeIssue struct {
 	Base        string
 	Tip         string
 	Children    []string
-	Assessments []promotion.AssessmentFact
+	Assessments [][2]string
 }
 
 type scopeInput struct {
@@ -69,14 +69,7 @@ func deriveScope(in scopeInput) (scopeResult, error) {
 func scopeIssues(in scopeInput) []promotion.IssueFacts {
 	issues := make([]promotion.IssueFacts, len(in.Issues))
 	for i, iss := range in.Issues {
-		issues[i] = promotion.IssueFacts{
-			ID:                     iss.ID,
-			Status:                 iss.Status,
-			Children:               iss.Children,
-			Base:                   iss.Base,
-			Tip:                    iss.Tip,
-			AssessmentAttestations: iss.Assessments,
-		}
+		issues[i] = promotion.NewIssueFacts(iss.ID, iss.Status, iss.Base, iss.Tip, "", iss.Children, iss.Assessments)
 	}
 	return issues
 }

@@ -131,11 +131,7 @@ func classifyDoneLeaves(git *adapters.Client, issues map[string]*materialize.Iss
 				integration = configDefault
 			}
 		}
-		res := promotion.Evaluate(git, promotion.Input{
-			Issue:       promotionIssueFacts(issue),
-			PriorOps:    allOps,
-			Integration: integration,
-		})
+		res := promotion.Evaluate(git, promotionIssueFacts(issue), allOps, integration, "", nil, promotion.PlanOpts{})
 		out = append(out, classifiedLeaf{
 			Issue:        issue,
 			Result:       res,
@@ -237,10 +233,7 @@ func refreshClassifiedLeaf(ctx *config.Context, git *adapters.Client, item *clas
 	}
 	item.Issue = *live
 	if live.Status != ops.StatusDone {
-		item.Result = promotion.Result{
-			IssueID: live.ID,
-			Kind:    promotion.KindNotDone,
-		}
+		item.Result = promotion.NotDone(live.ID)
 		return nil
 	}
 	var graph promotion.Graph
@@ -258,12 +251,7 @@ func refreshClassifiedLeaf(ctx *config.Context, git *adapters.Client, item *clas
 	}
 	planOpts := planOptsForRemediation(ctx, viewer)
 	if len(live.Children) > 0 {
-		acts := promotion.RemediationsPlanOpts(live.ID, graph, planOpts).RenderNextActions()
-		item.Result = promotion.Result{
-			IssueID:  live.ID,
-			Kind:     promotion.KindNotLeaf,
-			Recovery: promotion.FirstRemediation(acts),
-		}
+		item.Result = promotion.NotLeafResult(live.ID, graph, planOpts)
 		return nil
 	}
 	integ := item.Integration
@@ -274,14 +262,7 @@ func refreshClassifiedLeaf(ctx *config.Context, git *adapters.Client, item *clas
 		}
 		item.Integration = integ
 	}
-	item.Result = promotion.Evaluate(git, promotion.Input{
-		Issue:       promotionIssueFacts(*live),
-		PriorOps:    allOps,
-		Integration: integ,
-		PR:          item.PR,
-		Graph:       graph,
-		Opts:        planOpts,
-	})
+	item.Result = promotion.Evaluate(git, promotionIssueFacts(*live), allOps, integ, item.PR, graph, planOpts)
 	return nil
 }
 

@@ -21,7 +21,7 @@ func TestDeriveScopeRejectsBlankHeadAndBoundary_REQ_THINCMD(t *testing.T) {
 	require.EqualError(t, err, "promotion-ready: boundary SHA is required")
 
 	_, _, _, err = DeriveScope("head", "boundary", "", "", []IssueFacts{
-		{ID: "task-01", Status: ops.StatusDone, Base: "b", Tip: "t"},
+		{id: "task-01", status: ops.StatusDone, base: "b", tip: "t"},
 	}, nil)
 	require.EqualError(t, err, "promotion-ready: ancestor check is required")
 }
@@ -35,14 +35,14 @@ func TestDeriveScopeNoScopeFilters_REQ_THINCMD(t *testing.T) {
 		head + " " + head:         true,
 	}, failDescendant: boundary}
 	kind, stacked, deliveries, err := DeriveScope(head, boundary, "feat/parent", "main", []IssueFacts{
-		{ID: "on-base", Status: ops.StatusDone, Base: "older", Tip: boundary},
-		{ID: "open", Status: ops.StatusOpen, Base: "older", Tip: head},
-		{ID: "progress", Status: ops.StatusInProgress, Base: "older", Tip: head},
-		{ID: "parent", Status: ops.StatusDone, Base: "older", Tip: head, Children: []string{"child"}},
-		{ID: "no-tip", Status: ops.StatusDone, Base: "older"},
-		{ID: "blank-tip", Status: ops.StatusDone, Base: "older", Tip: "  "},
-		{ID: "", Status: ops.StatusDone, Base: "older", Tip: head},
-		{ID: "outside", Status: ops.StatusDone, Base: "older", Tip: "  tip  "},
+		{id: "on-base", status: ops.StatusDone, base: "older", tip: boundary},
+		{id: "open", status: ops.StatusOpen, base: "older", tip: head},
+		{id: "progress", status: ops.StatusInProgress, base: "older", tip: head},
+		{id: "parent", status: ops.StatusDone, base: "older", tip: head, children: []string{"child"}},
+		{id: "no-tip", status: ops.StatusDone, base: "older"},
+		{id: "blank-tip", status: ops.StatusDone, base: "older", tip: "  "},
+		{id: "", status: ops.StatusDone, base: "older", tip: head},
+		{id: "outside", status: ops.StatusDone, base: "older", tip: "  tip  "},
 	}, oracle.ancestor)
 	require.NoError(t, err)
 	require.Equal(t, scopeKindNone, kind)
@@ -55,7 +55,7 @@ func TestDeriveScopeNoScopeFilters_REQ_THINCMD(t *testing.T) {
 func TestDeriveScopeAncestorErrors_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
-	leaf := []IssueFacts{{ID: "task-01", Status: ops.StatusDone, Base: "b", Tip: "t"}}
+	leaf := []IssueFacts{{id: "task-01", status: ops.StatusDone, base: "b", tip: "t"}}
 
 	t.Run("head", func(t *testing.T) {
 		t.Parallel()
@@ -97,12 +97,12 @@ func TestDeriveScopeMissingBase_REQ_THINCMD(t *testing.T) {
 		return ancestor == "head" && descendant != "boundary", nil
 	}
 	_, _, _, err := DeriveScope(" head ", "boundary", "", "", []IssueFacts{
-		{ID: "task-01", Status: ops.StatusDone, Tip: " head "},
+		{id: "task-01", status: ops.StatusDone, tip: " head "},
 	}, ancestor)
 	require.EqualError(t, err, "promotion-ready: task-01 has tip head in boundary.. head  but no recorded delivery base")
 
 	_, _, _, err = DeriveScope("head", "boundary", "", "", []IssueFacts{
-		{ID: "task-01", Status: ops.StatusDone, Base: "  ", Tip: "head"},
+		{id: "task-01", status: ops.StatusDone, base: "  ", tip: "head"},
 	}, ancestor)
 	require.EqualError(t, err, "promotion-ready: task-01 has tip head in boundary..head but no recorded delivery base")
 }
@@ -111,8 +111,8 @@ func TestDeriveScopeMissingBasePrecedesLaterAncestorError_REQ_THINCMD(t *testing
 	t.Parallel()
 	var calls []string
 	_, _, _, err := DeriveScope("head", "boundary", "", "", []IssueFacts{
-		{ID: "first", Status: ops.StatusDone, Tip: "first-tip"},
-		{ID: "later", Status: ops.StatusDone, Tip: "later-tip", Base: "base"},
+		{id: "first", status: ops.StatusDone, tip: "first-tip"},
+		{id: "later", status: ops.StatusDone, tip: "later-tip", base: "base"},
 	}, func(ancestor, descendant string) (bool, error) {
 		calls = append(calls, ancestor+" "+descendant)
 		if ancestor == "later-tip" {
@@ -129,19 +129,19 @@ func TestDeriveScopeGroupsDeliveries_REQ_THINCMD(t *testing.T) {
 	head, boundary := "stacked-head", "parent-tip"
 	parentTip := "parent-tip"
 	kind, stacked, deliveries, err := DeriveScope(head, boundary, "feat/parent", "main", []IssueFacts{
-		{ID: "parent-leaf", Status: ops.StatusDone, Base: "main-base", Tip: parentTip},
-		{ID: "dup", Status: ops.StatusDone, Base: "first-base", Tip: head},
-		{ID: "dup", Status: ops.StatusDone, Base: "second-base", Tip: head},
+		{id: "parent-leaf", status: ops.StatusDone, base: "main-base", tip: parentTip},
+		{id: "dup", status: ops.StatusDone, base: "first-base", tip: head},
+		{id: "dup", status: ops.StatusDone, base: "second-base", tip: head},
 		{
-			ID: "stacked-leaf", Status: ops.StatusDone, Base: " parent-base ", Tip: head,
-			AssessmentAttestations: []AssessmentFact{{BaseSHA: "parent-base", HeadSHA: head}},
+			id: "stacked-leaf", status: ops.StatusDone, base: " parent-base ", tip: head,
+			assessmentAttestations: []assessmentFact{{BaseSHA: "parent-base", HeadSHA: head}},
 		},
-		{ID: "stacked-sibling", Status: ops.StatusDone, Base: "parent-base", Tip: head},
+		{id: "stacked-sibling", status: ops.StatusDone, base: "parent-base", tip: head},
 		{
-			ID: "zeta", Status: ops.StatusDone, Base: "aaa-base", Tip: head,
-			AssessmentAttestations: []AssessmentFact{{BaseSHA: "aaa-base", HeadSHA: "other-head"}},
+			id: "zeta", status: ops.StatusDone, base: "aaa-base", tip: head,
+			assessmentAttestations: []assessmentFact{{BaseSHA: "aaa-base", HeadSHA: "other-head"}},
 		},
-		{ID: "alpha", Status: ops.StatusDone, Base: "aaa-base", Tip: head},
+		{id: "alpha", status: ops.StatusDone, base: "aaa-base", tip: head},
 	}, func(ancestor, descendant string) (bool, error) {
 		ok := map[string]bool{
 			parentTip + " " + boundary: true,
@@ -163,7 +163,7 @@ func TestDeriveScopeGroupsDeliveries_REQ_THINCMD(t *testing.T) {
 
 func TestDeriveScopeStacked_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
-	leaf := []IssueFacts{{ID: "leaf", Status: ops.StatusDone, Base: "base", Tip: "head"}}
+	leaf := []IssueFacts{{id: "leaf", status: ops.StatusDone, base: "base", tip: "head"}}
 	ancestor := func(ancestor, descendant string) (bool, error) {
 		return ancestor == "head" && descendant == "head", nil
 	}

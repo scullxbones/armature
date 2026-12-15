@@ -10,7 +10,7 @@ import (
 	"github.com/scullxbones/armature/internal/ops"
 )
 
-// Node is the minimal issue-graph fact RemediationsPlanOpts needs.
+// Node is the minimal issue-graph fact remediationsPlan needs.
 type Node struct {
 	Status       string
 	Parent       string
@@ -31,13 +31,13 @@ type Graph map[string]Node
 type stepKind string
 
 const (
-	// StepCommand is a runnable arm argv.
-	StepCommand  stepKind = "command"
+	// stepCommand is a runnable arm argv.
+	stepCommand  stepKind = "command"
 	stepGuidance stepKind = "guidance"
 	// stepLegacyTemplate is a placeholder argv with no provenance (kind "legacy").
 	stepLegacyTemplate stepKind = "legacy-template"
-	// StepRequiredInput is a real gate that needs a produced artifact (not legacy).
-	StepRequiredInput stepKind = "required-input"
+	// stepRequiredInput is a real gate that needs a produced artifact (not legacy).
+	stepRequiredInput stepKind = "required-input"
 )
 
 type step struct {
@@ -46,56 +46,56 @@ type step struct {
 	Help string // template label or how-to for required-input; empty for plain commands
 }
 
-// Alternative is one mutually exclusive repair path (ordered steps).
-type Alternative struct {
+// alternative is one mutually exclusive repair path (ordered steps).
+type alternative struct {
 	Steps []step
 }
 
-// Plan is the typed repair model shared by doctor suggested and MERGED-1
+// plan is the typed repair model shared by doctor suggested and MERGED-1
 // next_actions. Alternatives are exclusive choices; MoreSteps follow after a
 // choice (typically the reopen/keep path). Never a flat ambiguous sequence.
-type Plan struct {
-	Alternatives []Alternative
+type plan struct {
+	Alternatives []alternative
 	MoreSteps    []step
 	Guidance     []string
 }
 
 const (
-	// FallbackGuidance is shape-agnostic text when no graph is available.
-	FallbackGuidance = "promote unmerged descendants first; reserve leaf remediations for leaves only"
-	// TreeRepairGuidance explains open/unfinished work under a merged ancestor.
-	TreeRepairGuidance = "tree needs repair: open work under a merged ancestor — reopen the merged ancestor chain or cancel/reparent the open child"
+	// fallbackGuidance is shape-agnostic text when no graph is available.
+	fallbackGuidance = "promote unmerged descendants first; reserve leaf remediations for leaves only"
+	// treeRepairGuidance explains open/unfinished work under a merged ancestor.
+	treeRepairGuidance = "tree needs repair: open work under a merged ancestor — reopen the merged ancestor chain or cancel/reparent the open child"
 	// moreStepsFollowGuidance marks descendant promotion steps that do not by
 	// themselves clear a done-under-merged (D14) finding.
 	moreStepsFollowGuidance = "more steps follow after tree repair to promote remaining descendants"
 	legacyTemplateGuidance  = "legacy: template argv — substitute real values; placeholders fail closed"
-	FindingHeaderPrefix     = "finding: "
+	findingHeaderPrefix     = "finding: "
 )
 
-// RemediationsPlanOpts builds then filters a Plan. Every printed command argv
+// remediationsPlan builds then filters a plan. Every printed command argv
 // (Options + MoreSteps) must pass opts.Decide before it is returned — same
 // refusals as claim/transition when Decide is the CLI predicate. MoreSteps are
 // Decide-checked against each Option's resulting graph. Pass PlanOpts{} when
 // the viewer is unknown (every ClaimedBy holder is treated as foreign until
 // Decide is wired).
-func RemediationsPlanOpts(id string, g Graph, opts PlanOpts) Plan {
+func remediationsPlan(id string, g Graph, opts PlanOpts) plan {
 	p := buildRemediationsPlan(id, g, opts)
 	p = filterDecideRefused(g, p, opts)
 	p = filterFinishedWorkDestroyingAlternatives(g, p)
 	return p
 }
 
-func buildRemediationsPlan(id string, g Graph, opts PlanOpts) Plan {
+func buildRemediationsPlan(id string, g Graph, opts PlanOpts) plan {
 	if id == "" || g == nil {
-		return Plan{}
+		return plan{}
 	}
 	node, ok := g[id]
 	if !ok {
-		return Plan{}
+		return plan{}
 	}
 	switch node.Status {
 	case ops.StatusMerged, ops.StatusCancelled:
-		return Plan{}
+		return plan{}
 	}
 
 	if chain := mergedAncestorChain(id, g); len(chain) > 0 {
@@ -104,19 +104,19 @@ func buildRemediationsPlan(id string, g Graph, opts PlanOpts) Plan {
 	return healthyPlan(id, node, g)
 }
 
-func treeRepairPlan(id string, mergedChain []string, node Node, g Graph, opts PlanOpts) Plan {
+func treeRepairPlan(id string, mergedChain []string, node Node, g Graph, opts PlanOpts) plan {
 	viewer := opts.Viewer
 	// Option A: reopen the FULL merged-ancestor chain rootward-first so nested
 	// M1→M2→item never leaves M2 open under still-merged M1.
 	var reopenSteps []step
 	for _, anc := range mergedChain {
-		reopenSteps = append(reopenSteps, step{Argv: "arm reopen --issue " + anc, Kind: StepCommand})
+		reopenSteps = append(reopenSteps, step{Argv: "arm reopen --issue " + anc, Kind: stepCommand})
 	}
-	reopen := Alternative{Steps: reopenSteps}
+	reopen := alternative{Steps: reopenSteps}
 
-	p := Plan{
-		Alternatives: []Alternative{reopen},
-		Guidance:     []string{TreeRepairGuidance},
+	p := plan{
+		Alternatives: []alternative{reopen},
+		Guidance:     []string{treeRepairGuidance},
 	}
 
 	// Option B cancels open/claimed/in-progress work only — NEVER a done node
@@ -153,9 +153,9 @@ func treeRepairPlan(id string, mergedChain []string, node Node, g Graph, opts Pl
 // Decide (CLI RequireOwner / ForeignLiveLeaseBlocks twin) is the gate: a
 // disable-mutation of RequireOwner must make cancel-other printable so the
 // real-path product test fails. Incomplete sequences are not offered.
-func buildCancelSequence(cancelTargets []string, g Graph, opts PlanOpts) (Alternative, bool) {
+func buildCancelSequence(cancelTargets []string, g Graph, opts PlanOpts) (alternative, bool) {
 	if len(cancelTargets) == 0 {
-		return Alternative{}, false
+		return alternative{}, false
 	}
 	if alt, ok := tryCancelSequence(cancelTargets, g, opts, false); ok {
 		return alt, true
@@ -168,39 +168,39 @@ func buildCancelSequence(cancelTargets []string, g Graph, opts PlanOpts) (Altern
 		}
 	}
 	if !hasExpired {
-		return Alternative{}, false
+		return alternative{}, false
 	}
 	return tryCancelSequence(cancelTargets, g, opts, true)
 }
 
-func tryCancelSequence(cancelTargets []string, g Graph, opts PlanOpts, withFix bool) (Alternative, bool) {
+func tryCancelSequence(cancelTargets []string, g Graph, opts PlanOpts, withFix bool) (alternative, bool) {
 	sim := cloneGraph(g)
 	var steps []step
 	if withFix {
 		fixArgv := "arm doctor --fix"
-		steps = append(steps, step{Argv: fixArgv, Kind: StepCommand})
+		steps = append(steps, step{Argv: fixArgv, Kind: stepCommand})
 		sim = applyArgvEffect(sim, fixArgv, opts)
 	}
 	for _, tid := range cancelTargets {
 		argv := "arm transition --issue " + tid + " --to cancelled --force"
 		if opts.Decide != nil {
 			if err := opts.Decide(argv, sim); err != nil {
-				return Alternative{}, false
+				return alternative{}, false
 			}
 		} else if looksForeignLive(sim[tid], opts.Viewer, opts.Now) {
 			// No Decide: refuse inventing cancel-other on live foreign.
-			return Alternative{}, false
+			return alternative{}, false
 		}
-		steps = append(steps, step{Argv: argv, Kind: StepCommand})
+		steps = append(steps, step{Argv: argv, Kind: stepCommand})
 		sim = applyArgvEffect(sim, argv, opts)
 	}
 	if len(steps) == 0 {
-		return Alternative{}, false
+		return alternative{}, false
 	}
-	return Alternative{Steps: steps}, true
+	return alternative{Steps: steps}, true
 }
 
-func (n Node) Lease() claim.Lease {
+func (n Node) lease() claim.Lease {
 	const claimingWorkerActivity int64 = 0
 	const worktreePath = ""
 	return claim.LeaseFromClocks(
@@ -220,7 +220,7 @@ func foreignHeld(node Node, viewer string) (claim.Lease, bool) {
 	if holder == "" || (viewer != "" && holder == viewer) {
 		return claim.Lease{}, false
 	}
-	return node.Lease(), true
+	return node.lease(), true
 }
 
 func looksForeignLive(node Node, viewer string, now int64) bool {
@@ -269,18 +269,18 @@ func foreignLeaseGuidance(ids []string, g Graph, now int64) []string {
 }
 
 // filterDecideRefused drops Alternatives / MoreSteps that fail opts.Decide as a
-// SEQUENCE: each Alternative step is checked against the graph after prior
+// SEQUENCE: each alternative step is checked against the graph after prior
 // steps' effects. MoreSteps are Decide-checked against EACH remaining Option's
 // resulting graph and kept when at least one Option's post-graph accepts them
 // (typically Option A reopen). Per-argv checks on the original graph alone are
 // insufficient (doctor --fix then cancel; reopen then claim).
-func filterDecideRefused(g Graph, p Plan, opts PlanOpts) Plan {
+func filterDecideRefused(g Graph, p plan, opts PlanOpts) plan {
 	decide := opts.Decide
 	if decide == nil {
 		decide = defaultDecideOnlyTree()
 	}
 	if len(p.Alternatives) > 0 {
-		var kept []Alternative
+		var kept []alternative
 		for _, alt := range p.Alternatives {
 			if alternativeSequenceOK(g, alt, decide, opts) {
 				kept = append(kept, alt)
@@ -301,7 +301,7 @@ func filterDecideRefused(g Graph, p Plan, opts PlanOpts) Plan {
 	}
 	var kept []step
 	for _, step := range p.MoreSteps {
-		if step.Kind != StepCommand && step.Kind != StepRequiredInput {
+		if step.Kind != stepCommand && step.Kind != stepRequiredInput {
 			kept = append(kept, step)
 			continue
 		}
@@ -309,7 +309,7 @@ func filterDecideRefused(g Graph, p Plan, opts PlanOpts) Plan {
 		// node under a merged ancestor (live or expired). Open leaves
 		// remain as more-steps-after-reopen.
 		if strings.Contains(step.Argv, "arm claim ") {
-			if issue := IssueFlag(step.Argv); issue != "" && WouldViolateTreeConsistency(issue, g) {
+			if issue := issueFlag(step.Argv); issue != "" && wouldViolateTreeConsistency(issue, g) {
 				switch g[issue].Status {
 				case ops.StatusClaimed, ops.StatusInProgress:
 					continue
@@ -331,10 +331,10 @@ func filterDecideRefused(g Graph, p Plan, opts PlanOpts) Plan {
 	return p
 }
 
-func alternativeSequenceOK(g Graph, alt Alternative, decide func(string, Graph) error, opts PlanOpts) bool {
+func alternativeSequenceOK(g Graph, alt alternative, decide func(string, Graph) error, opts PlanOpts) bool {
 	cur := cloneGraph(g)
 	for _, step := range alt.Steps {
-		if step.Kind != StepCommand && step.Kind != StepRequiredInput {
+		if step.Kind != stepCommand && step.Kind != stepRequiredInput {
 			continue
 		}
 		if err := decide(step.Argv, cur); err != nil {
@@ -357,7 +357,7 @@ func applyArgvEffect(g Graph, argv string, opts PlanOpts) Graph {
 			default:
 				continue
 			}
-			if claim.LeaseLive(n.Lease(), opts.Now) {
+			if claim.LeaseLive(n.lease(), opts.Now) {
 				continue
 			}
 			if n.Status == ops.StatusInProgress {
@@ -371,7 +371,7 @@ func applyArgvEffect(g Graph, argv string, opts PlanOpts) Graph {
 		}
 		return after
 	}
-	issue := IssueFlag(argv)
+	issue := issueFlag(argv)
 	if issue == "" {
 		return after
 	}
@@ -393,7 +393,7 @@ func applyArgvEffect(g Graph, argv string, opts PlanOpts) Graph {
 	return after
 }
 
-func graphAfterAlternative(g Graph, alt Alternative, opts PlanOpts) Graph {
+func graphAfterAlternative(g Graph, alt alternative, opts PlanOpts) Graph {
 	after := cloneGraph(g)
 	for _, cmd := range alt.RunnableCommands() {
 		after = applyArgvEffect(after, cmd, opts)
@@ -455,32 +455,32 @@ func openDescendantsUnder(id string, g Graph) []string {
 	return out
 }
 
-func healthyPlan(id string, node Node, g Graph) Plan {
+func healthyPlan(id string, node Node, g Graph) plan {
 	if len(node.Children) > 0 {
 		steps := healthyDescendantOrLeafSteps(id, node, g)
 		if len(steps) == 0 {
 			return strandedPlan(id, node, g)
 		}
-		return Plan{MoreSteps: steps}
+		return plan{MoreSteps: steps}
 	}
-	return Plan{MoreSteps: leafPromotionSteps(id, node)}
+	return plan{MoreSteps: leafPromotionSteps(id, node)}
 }
 
-func strandedPlan(id string, node Node, g Graph) Plan {
+func strandedPlan(id string, node Node, g Graph) plan {
 	if !onlyCancelledDescendants(id, g) {
-		return Plan{}
+		return plan{}
 	}
-	cancel := step{Argv: "arm transition --issue " + id + " --to cancelled --force", Kind: StepCommand}
+	cancel := step{Argv: "arm transition --issue " + id + " --to cancelled --force", Kind: stepCommand}
 	switch node.Status {
 	case ops.StatusDone, ops.StatusBlocked:
-		return Plan{
-			Alternatives: []Alternative{
+		return plan{
+			Alternatives: []alternative{
 				{Steps: []step{cancel}},
-				{Steps: []step{{Argv: "arm reopen --issue " + id, Kind: StepCommand}}},
+				{Steps: []step{{Argv: "arm reopen --issue " + id, Kind: stepCommand}}},
 			},
 		}
 	default:
-		return Plan{MoreSteps: []step{cancel}}
+		return plan{MoreSteps: []step{cancel}}
 	}
 }
 
@@ -522,7 +522,7 @@ func collectHealthyNode(id string, g Graph, seen map[string]bool, out *[]step) {
 		if len(*out) == before && onlyCancelledDescendants(id, g) {
 			*out = append(*out, step{
 				Argv: "arm transition --issue " + id + " --to cancelled --force",
-				Kind: StepCommand,
+				Kind: stepCommand,
 			})
 		}
 		return
@@ -537,7 +537,7 @@ func leafPromotionSteps(id string, node Node) []step {
 	case ops.StatusDone:
 		return doneLeafSteps(id, node)
 	default:
-		return []step{{Argv: "arm claim --issue " + id + " --worktree", Kind: StepCommand}}
+		return []step{{Argv: "arm claim --issue " + id + " --worktree", Kind: stepCommand}}
 	}
 }
 
@@ -546,10 +546,10 @@ func doneLeafSteps(id string, node Node) []step {
 	tip := strings.TrimSpace(node.Tip)
 	if base != "" && tip != "" {
 		return []step{
-			{Argv: delivery.RecordArgvFilled(id, base, tip), Kind: StepCommand},
+			{Argv: delivery.RecordArgvFilled(id, base, tip), Kind: stepCommand},
 			{
 				Argv: "arm review record --issue " + id + " --assessment <assessment.json> --bundle <bundle.json>",
-				Kind: StepRequiredInput,
+				Kind: stepRequiredInput,
 				Help: assessmentHowTo(id, base, tip),
 			},
 		}
@@ -588,7 +588,7 @@ func missingAssessmentActions(issueID, base, tip string) []string {
 	}
 	return renderStep(step{
 		Argv: "arm review record --issue " + issueID + " --assessment <assessment.json> --bundle <bundle.json>",
-		Kind: StepRequiredInput,
+		Kind: stepRequiredInput,
 		Help: assessmentHowTo(issueID, base, tip),
 	})
 }
@@ -668,11 +668,11 @@ func mergedAncestorChain(id string, g Graph) []string {
 	return out
 }
 
-// RenderNextActions flattens Plan for CommandFailure next_actions / doctor
+// RenderNextActions flattens plan for CommandFailure next_actions / doctor
 // suggested. Order: Option A/B labels on their own lines, then ordered steps,
 // then more-steps. Command lines are plain `arm …` (paste-runnable). Never
 // alpha-sorts. Template/required-input Help sits on its own line next to argv.
-func (p Plan) RenderNextActions() []string {
+func (p plan) RenderNextActions() []string {
 	var out []string
 	if len(p.Alternatives) >= 2 {
 		for i, alt := range p.Alternatives {
@@ -688,8 +688,8 @@ func (p Plan) RenderNextActions() []string {
 	}
 	for _, g := range p.Guidance {
 		g = strings.TrimSpace(g)
-		if g == "" || g == TreeRepairGuidance {
-			continue // TreeRepairGuidance is folded into doctor explanation
+		if g == "" || g == treeRepairGuidance {
+			continue // treeRepairGuidance is folded into doctor explanation
 		}
 		out = append(out, g)
 	}
@@ -704,10 +704,10 @@ func (p Plan) RenderNextActions() []string {
 	return out
 }
 
-// RenderGroupedNextActions prefixes a finding header then the typed plan.
+// renderGroupedNextActions prefixes a finding header then the typed plan.
 // Doctor uses this per item with no cross-item dedup.
-func RenderGroupedNextActions(findingItem string, p Plan) []string {
-	header := FindingHeaderPrefix + strings.TrimSpace(findingItem)
+func renderGroupedNextActions(findingItem string, p plan) []string {
+	header := findingHeaderPrefix + strings.TrimSpace(findingItem)
 	return append([]string{header}, p.RenderNextActions()...)
 }
 
@@ -728,7 +728,7 @@ func renderStep(s step) []string {
 			help = legacyTemplateGuidance
 		}
 		return []string{help, s.Argv}
-	case StepRequiredInput:
+	case stepRequiredInput:
 		var out []string
 		if s.Help != "" {
 			out = append(out, s.Help)
@@ -754,11 +754,11 @@ func isOptionLabel(s string) bool {
 	return found && strings.TrimSpace(rest) == ""
 }
 
-// RunnableArgv returns the arm command for a rendered next_actions entry.
+// runnableArgv returns the arm command for a rendered next_actions entry.
 // Option labels and guidance return empty — command lines are plain `arm …`.
 func RunnableArgv(s string) string {
 	s = strings.TrimSpace(s)
-	if isOptionLabel(s) || IsGuidanceRemediation(s) || IsLegacyTemplateRemediation(s) {
+	if isOptionLabel(s) || isGuidanceRemediation(s) || isLegacyTemplateRemediation(s) {
 		return ""
 	}
 	if strings.HasPrefix(s, "arm ") {
@@ -767,11 +767,11 @@ func RunnableArgv(s string) string {
 	return ""
 }
 
-func (a Alternative) RunnableCommands() []string {
+func (a alternative) RunnableCommands() []string {
 	var out []string
 	for _, step := range a.Steps {
 		switch step.Kind {
-		case StepCommand, StepRequiredInput:
+		case stepCommand, stepRequiredInput:
 			out = append(out, step.Argv)
 		}
 	}
@@ -779,7 +779,7 @@ func (a Alternative) RunnableCommands() []string {
 }
 
 // ExplicitlyTouchedIDs returns issue IDs an alternative reopen/cancels/claims.
-func (a Alternative) ExplicitlyTouchedIDs() map[string]bool {
+func (a alternative) ExplicitlyTouchedIDs() map[string]bool {
 	out := map[string]bool{}
 	for _, cmd := range a.RunnableCommands() {
 		fields := strings.Fields(cmd)
@@ -792,8 +792,8 @@ func (a Alternative) ExplicitlyTouchedIDs() map[string]bool {
 	return out
 }
 
-// FirstRemediation picks sync's singular next_action from a rendered list.
-func FirstRemediation(actions []string) string {
+// firstRemediation picks sync's singular next_action from a rendered list.
+func firstRemediation(actions []string) string {
 	for _, a := range actions {
 		if cmd := RunnableArgv(a); cmd != "" {
 			return cmd
@@ -802,8 +802,8 @@ func FirstRemediation(actions []string) string {
 	return "arm doctor"
 }
 
-// IsRunnableArmCommand reports whether s is a plain arm argv line.
-func IsRunnableArmCommand(s string) bool {
+// isRunnableArmCommand reports whether s is a plain arm argv line.
+func isRunnableArmCommand(s string) bool {
 	return RunnableArgv(s) != ""
 }
 
@@ -812,8 +812,8 @@ func isDeliveryRecordTemplate(cmd string) bool {
 	return strings.HasPrefix(cmd, "arm delivery record") && strings.Contains(cmd, "<sha>")
 }
 
-// IsLegacyTemplateRemediation reports placeholder recovery labeled like kind "legacy".
-func IsLegacyTemplateRemediation(cmd string) bool {
+// isLegacyTemplateRemediation reports placeholder recovery labeled like kind "legacy".
+func isLegacyTemplateRemediation(cmd string) bool {
 	cmd = strings.TrimSpace(cmd)
 	if cmd == legacyTemplateGuidance {
 		return true
@@ -821,20 +821,20 @@ func IsLegacyTemplateRemediation(cmd string) bool {
 	return isDeliveryRecordTemplate(cmd)
 }
 
-// IsRequiredInputRemediation reports a review-record assessment placeholder.
-func IsRequiredInputRemediation(cmd string) bool {
+// isRequiredInputRemediation reports a review-record assessment placeholder.
+func isRequiredInputRemediation(cmd string) bool {
 	cmd = strings.TrimSpace(cmd)
 	return strings.HasPrefix(cmd, "arm review record") &&
 		(strings.Contains(cmd, "<assessment.json>") || strings.Contains(cmd, "<bundle.json>"))
 }
 
-// IsGuidanceRemediation reports non-argv prose entries in a remediation list.
-func IsGuidanceRemediation(cmd string) bool {
+// isGuidanceRemediation reports non-argv prose entries in a remediation list.
+func isGuidanceRemediation(cmd string) bool {
 	cmd = strings.TrimSpace(cmd)
 	if isOptionLabel(cmd) {
 		return true
 	}
-	if strings.HasPrefix(cmd, FindingHeaderPrefix) {
+	if strings.HasPrefix(cmd, findingHeaderPrefix) {
 		return true
 	}
 	if strings.HasPrefix(cmd, "produce assessment.json:") {
@@ -850,7 +850,7 @@ func IsGuidanceRemediation(cmd string) bool {
 		return true
 	}
 	switch cmd {
-	case FallbackGuidance, TreeRepairGuidance, moreStepsFollowGuidance, legacyTemplateGuidance:
+	case fallbackGuidance, treeRepairGuidance, moreStepsFollowGuidance, legacyTemplateGuidance:
 		return true
 	default:
 		return false
@@ -876,10 +876,10 @@ func TreeConsistencyViolations(g Graph) []string {
 	return out
 }
 
-// WouldViolateTreeConsistency reports whether placing id into open/claimed/
+// wouldViolateTreeConsistency reports whether placing id into open/claimed/
 // in-progress under the current graph would violate the invariant (product
 // gate for claim and similar state-changing commands).
-func WouldViolateTreeConsistency(id string, g Graph) bool {
+func wouldViolateTreeConsistency(id string, g Graph) bool {
 	if id == "" || g == nil {
 		return false
 	}
@@ -916,7 +916,7 @@ func FinishedWorkDestroyed(before, after Graph, explicitlyTouched map[string]boo
 // applyReopenCancelEffects applies reopen/cancel/doctor --fix argv effects for
 // the FinishedWorkDestroyed product check. Not an option validator — Decide owns
 // that — and never invents claim-takeover success.
-func applyReopenCancelEffects(g Graph, alt Alternative) Graph {
+func applyReopenCancelEffects(g Graph, alt alternative) Graph {
 	after := cloneGraph(g)
 	for _, cmd := range alt.RunnableCommands() {
 		after = applyArgvEffect(after, cmd, PlanOpts{})
@@ -927,11 +927,11 @@ func applyReopenCancelEffects(g Graph, alt Alternative) Graph {
 // filterFinishedWorkDestroyingAlternatives drops Alternatives that would disturb
 // done/merged nodes they do not explicitly touch — product caller of
 // FinishedWorkDestroyed (paired with Decide; no claim-takeover simulation).
-func filterFinishedWorkDestroyingAlternatives(g Graph, p Plan) Plan {
+func filterFinishedWorkDestroyingAlternatives(g Graph, p plan) plan {
 	if len(p.Alternatives) == 0 {
 		return p
 	}
-	var kept []Alternative
+	var kept []alternative
 	for _, alt := range p.Alternatives {
 		after := applyReopenCancelEffects(g, alt)
 		if d := FinishedWorkDestroyed(g, after, alt.ExplicitlyTouchedIDs()); len(d) > 0 {
@@ -952,9 +952,9 @@ func cloneGraph(g Graph) Graph {
 	return out
 }
 
-// FindingID extracts the subject issue id from a doctor D14 item
+// findingID extracts the subject issue id from a doctor D14 item
 // ("R -> E" or "RC2 under merged E (open)").
-func FindingID(item string) string {
+func findingID(item string) string {
 	if id, _, ok := strings.Cut(item, " -> "); ok && id != "" {
 		return id
 	}

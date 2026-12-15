@@ -76,12 +76,11 @@ func runPromotionReady(cmd *cobra.Command, issueIDs []string, base, head, action
 			continue
 		}
 		issue := *issuePtr
-		facts := promotionIssueFacts(issue)
-		issues[id] = promotion.ReadyIssue{
-			DefinitionOfDone: issue.DefinitionOfDone,
-			Acceptance:       issue.Acceptance,
-			Assessments:      facts.AssessmentAttestations,
+		var pairs [][2]string
+		for _, att := range issue.AssessmentAttestations {
+			pairs = append(pairs, [2]string{att.BaseSHA, att.HeadSHA})
 		}
+		issues[id] = promotion.NewReadyIssue(issue.DefinitionOfDone, issue.Acceptance, pairs)
 	}
 
 	evs, err := ops.ReadAllGateEvidence(armIO(), filepath.Join(ctx.IssuesDir, "ops"))
@@ -94,16 +93,7 @@ func runPromotionReady(cmd *cobra.Command, issueIDs []string, base, head, action
 	}
 	graph := promotionGraphFromIssues(snap.Issues)
 
-	if err := promotion.CheckReady(promotion.ReadyInput{
-		BaseSHA:      base,
-		HeadSHA:      head,
-		IssueIDs:     issueIDs,
-		Issues:       issues,
-		GateEvidence: evs,
-		Stops:        promotion.ActiveStops(stopHistory),
-		Graph:        graph,
-		ActionsRunID: actionsRunID,
-	}); err != nil {
+	if err := promotion.CheckReady(base, head, actionsRunID, issueIDs, issues, evs, stopHistory, graph); err != nil {
 		return err
 	}
 
@@ -166,14 +156,17 @@ func runPromotionScope(cmd *cobra.Command, head, boundary, boundaryRef string) e
 			continue
 		}
 		issue := *issuePtr
-		facts := promotionIssueFacts(issue)
+		var pairs [][2]string
+		for _, att := range issue.AssessmentAttestations {
+			pairs = append(pairs, [2]string{att.BaseSHA, att.HeadSHA})
+		}
 		issues = append(issues, scopeIssue{
 			ID:          id,
 			Status:      issue.Status,
 			Base:        issue.Base,
 			Tip:         issue.Tip,
 			Children:    append([]string(nil), issue.Children...),
-			Assessments: facts.AssessmentAttestations,
+			Assessments: pairs,
 		})
 	}
 	in := scopeInput{
