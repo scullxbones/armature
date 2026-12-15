@@ -25,13 +25,13 @@ func (l issuePolicyLoader) Resolve(taskID string) (harnesspolicy.IssuePolicy, er
 	if err != nil {
 		return harnesspolicy.IssuePolicy{}, fmt.Errorf("task %s not found: %w", taskID, err)
 	}
-	entries, err := sources.NewLifecycle(armIO(), l.sourcesDir).ListAll()
+	ids, err := sources.KnownIDs(armIO(), l.sourcesDir)
 	if err != nil {
 		return harnesspolicy.IssuePolicy{}, fmt.Errorf("read sources: %w", err)
 	}
-	known := make(map[string]struct{}, len(entries))
-	for _, entry := range entries {
-		known[entry.ID] = struct{}{}
+	known := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		known[id] = struct{}{}
 	}
 	return harnesspolicy.PolicyFromFacts(issuePolicyFacts(issue), known), nil
 }

@@ -192,24 +192,7 @@ func mergeSourceManifestFile(destSources string, remoteBlob []byte) error {
 	if err := os.MkdirAll(destSources, 0o750); err != nil {
 		return err
 	}
-	local, err := sources.ReadManifest(armIO(), destSources)
-	if err != nil {
-		return err
-	}
-	var remote sources.Manifest
-	if err := remote.Unmarshal(remoteBlob); err != nil {
-		return fmt.Errorf("parse remote sources/manifest.json: %w", err)
-	}
-	if local.Entries == nil {
-		local.Entries = make(map[string]sources.SourceEntry)
-	}
-	for id, entry := range remote.Entries {
-		if _, exists := local.Entries[id]; exists {
-			continue
-		}
-		local.Entries[id] = entry
-	}
-	return sources.WriteManifest(armIO(), destSources, local)
+	return sources.MergeMissing(armIO(), destSources, remoteBlob)
 }
 
 func remoteOpsRefMissing(err error) bool {

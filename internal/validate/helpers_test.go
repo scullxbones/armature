@@ -12,13 +12,9 @@ func sourceSetFromJSON(t *testing.T, data []byte) SourceSet {
 	if len(data) == 0 {
 		return SourceSet{}
 	}
-	var m sources.Manifest
-	if err := m.Unmarshal(data); err != nil {
+	ids, err := sources.Membership(data)
+	if err != nil {
 		return UnreadableSources(err)
-	}
-	ids := make(map[string]struct{}, len(m.Entries))
-	for id := range m.Entries {
-		ids[id] = struct{}{}
 	}
 	return KnownSources(ids)
 }

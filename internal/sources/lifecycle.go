@@ -11,7 +11,7 @@ import (
 	"github.com/scullxbones/armature/internal/ports"
 )
 
-type Lifecycle struct {
+type lifecycle struct {
 	manifestPath  string
 	provider      providerRegistry
 	fileCommitter worktreeCommitter
@@ -20,7 +20,7 @@ type Lifecycle struct {
 	fs            ports.FS
 }
 
-func (l *Lifecycle) io() ports.IO { return ports.IO{FS: l.fs} }
+func (l *lifecycle) io() ports.IO { return ports.IO{FS: l.fs} }
 
 type providerRegistry interface {
 	ProviderForType(providerType string) (provider, error)
@@ -41,19 +41,19 @@ func (r *defaultProviderRegistry) ProviderForType(providerType string) (provider
 	}
 }
 
-// NewLifecycle creates a new source lifecycle manager.
+// openLifecycle creates a new source lifecycle manager.
 // manifestPath is the directory where manifest.json and cache files are stored.
-func NewLifecycle(pio ports.IO, manifestPath string) *Lifecycle {
+func openLifecycle(pio ports.IO, manifestPath string) *lifecycle {
 	return newLifecycle(pio.FS, manifestPath, &defaultProviderRegistry{fs: pio.FS}, "", nil)
 }
 
 // Pass worktreePath="" to disable auto-commit.
-func NewLifecycleWithCommitter(pio ports.IO, manifestPath, worktreePath string, fc worktreeCommitter) *Lifecycle {
+func openLifecycleWithCommitter(pio ports.IO, manifestPath, worktreePath string, fc worktreeCommitter) *lifecycle {
 	return newLifecycle(pio.FS, manifestPath, &defaultProviderRegistry{fs: pio.FS}, worktreePath, fc)
 }
 
-func newLifecycle(fs ports.FS, manifestPath string, registry providerRegistry, worktreePath string, fc worktreeCommitter) *Lifecycle {
-	return &Lifecycle{
+func newLifecycle(fs ports.FS, manifestPath string, registry providerRegistry, worktreePath string, fc worktreeCommitter) *lifecycle {
+	return &lifecycle{
 		manifestPath:  manifestPath,
 		provider:      registry,
 		fileCommitter: fc,
@@ -63,16 +63,16 @@ func newLifecycle(fs ports.FS, manifestPath string, registry providerRegistry, w
 	}
 }
 
-func (l *Lifecycle) Register(entry SourceEntry) (SourceEntry, error) {
-	manifest, err := ReadManifest(l.io(), l.manifestPath)
+func (l *lifecycle) register(entry record) (record, error) {
+	manifest, err := readManifest(l.io(), l.manifestPath)
 	if err != nil {
-		return SourceEntry{}, fmt.Errorf("read manifest: %w", err)
+		return record{}, fmt.Errorf("read manifest: %w", err)
 	}
 
-	manifest.Upsert(entry)
+	manifest.upsert(entry)
 
 	if err := l.writeManifest(manifest); err != nil {
-		return SourceEntry{}, fmt.Errorf("write manifest: %w", err)
+		return record{}, fmt.Errorf("write manifest: %w", err)
 	}
 
 	return entry, nil
@@ -86,8 +86,8 @@ type syncResult struct {
 	Error        error
 }
 
-func (l *Lifecycle) syncEntry(ctx context.Context, manifest *Manifest, id string) syncResult {
-	entry, ok := manifest.Get(id)
+func (l *lifecycle) syncEntry(ctx context.Context, manifest *manifest, id string) syncResult {
+	entry, ok := manifest.get(id)
 	if !ok {
 		return syncResult{
 			ID:    id,
@@ -99,7 +99,7 @@ func (l *Lifecycle) syncEntry(ctx context.Context, manifest *Manifest, id string
 	provider, err := l.provider.ProviderForType(entry.ProviderType)
 	if err != nil {
 		entry.SyncFailed = true
-		manifest.Upsert(*entry)
+		manifest.upsert(*entry)
 		return syncResult{
 			ID:           id,
 			ProviderType: providerType,
@@ -110,7 +110,7 @@ func (l *Lifecycle) syncEntry(ctx context.Context, manifest *Manifest, id string
 	data, err := provider.Fetch(ctx, *entry)
 	if err != nil {
 		entry.SyncFailed = true
-		manifest.Upsert(*entry)
+		manifest.upsert(*entry)
 		return syncResult{
 			ID:           id,
 			ProviderType: providerType,
@@ -118,11 +118,11 @@ func (l *Lifecycle) syncEntry(ctx context.Context, manifest *Manifest, id string
 		}
 	}
 
-	fp := Fingerprint(data)
+	fp := fingerprint(data)
 
 	if err := l.writeCache(id, data); err != nil {
 		entry.SyncFailed = true
-		manifest.Upsert(*entry)
+		manifest.upsert(*entry)
 		return syncResult{
 			ID:           id,
 			ProviderType: providerType,
@@ -133,7 +133,7 @@ func (l *Lifecycle) syncEntry(ctx context.Context, manifest *Manifest, id string
 	entry.Fingerprint = fp
 	entry.LastSynced = l.syncedAt()
 	entry.SyncFailed = false
-	manifest.Upsert(*entry)
+	manifest.upsert(*entry)
 
 	return syncResult{
 		ID:           id,
@@ -143,7 +143,7 @@ func (l *Lifecycle) syncEntry(ctx context.Context, manifest *Manifest, id string
 	}
 }
 
-func (l *Lifecycle) syncedAt() time.Time {
+func (l *lifecycle) syncedAt() time.Time {
 	now := l.now
 	if now == nil {
 		now = clock.System
@@ -153,8 +153,8 @@ func (l *Lifecycle) syncedAt() time.Time {
 
 // SyncAll synchronizes all sources in the manifest.
 // Returns a slice of results (one per source) and a combined error if all sources failed.
-func (l *Lifecycle) SyncAll(ctx context.Context) ([]syncResult, error) {
-	manifest, err := ReadManifest(l.io(), l.manifestPath)
+func (l *lifecycle) syncAll(ctx context.Context) ([]syncResult, error) {
+	manifest, err := readManifest(l.io(), l.manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
@@ -193,23 +193,23 @@ type verifyResult struct {
 	Error   error
 }
 
-// Callers match the exported Verify* constants.
+// verify* values are the freshness outcomes verifyAll reports.
 type verifyStatus string
 
 const (
-	VerifyOK      verifyStatus = "OK"
-	VerifyChanged verifyStatus = "CHANGED"
-	VerifyMissing verifyStatus = "MISSING"
-	VerifyStale   verifyStatus = "STALE"
-	VerifyError   verifyStatus = "ERROR"
+	verifyOK      verifyStatus = "OK"
+	verifyChanged verifyStatus = "CHANGED"
+	verifyMissing verifyStatus = "MISSING"
+	verifyStale   verifyStatus = "STALE"
+	verifyError   verifyStatus = "ERROR"
 )
 
-func (l *Lifecycle) verifyEntry(manifest *Manifest, id string) verifyResult {
-	entry, ok := manifest.Get(id)
+func (l *lifecycle) verifyEntry(manifest *manifest, id string) verifyResult {
+	entry, ok := manifest.get(id)
 	if !ok {
 		return verifyResult{
 			ID:     id,
-			Status: VerifyError,
+			Status: verifyError,
 			Error:  fmt.Errorf("source %q not found in manifest", id),
 		}
 	}
@@ -217,16 +217,16 @@ func (l *Lifecycle) verifyEntry(manifest *Manifest, id string) verifyResult {
 	if entry.SyncFailed {
 		return verifyResult{
 			ID:     id,
-			Status: VerifyStale,
+			Status: verifyStale,
 			Stored: entry.Fingerprint,
 		}
 	}
 
-	data, err := ReadCache(l.io(), l.manifestPath, id)
+	data, err := readCache(l.io(), l.manifestPath, id)
 	if err != nil {
 		return verifyResult{
 			ID:     id,
-			Status: VerifyError,
+			Status: verifyError,
 			Stored: entry.Fingerprint,
 			Error:  err,
 		}
@@ -235,16 +235,16 @@ func (l *Lifecycle) verifyEntry(manifest *Manifest, id string) verifyResult {
 	if data == nil {
 		return verifyResult{
 			ID:     id,
-			Status: VerifyMissing,
+			Status: verifyMissing,
 			Stored: entry.Fingerprint,
 		}
 	}
 
-	currentFP := Fingerprint(data)
+	currentFP := fingerprint(data)
 	if currentFP == entry.Fingerprint {
 		return verifyResult{
 			ID:      id,
-			Status:  VerifyOK,
+			Status:  verifyOK,
 			Stored:  entry.Fingerprint,
 			Current: currentFP,
 		}
@@ -252,7 +252,7 @@ func (l *Lifecycle) verifyEntry(manifest *Manifest, id string) verifyResult {
 
 	return verifyResult{
 		ID:      id,
-		Status:  VerifyChanged,
+		Status:  verifyChanged,
 		Stored:  entry.Fingerprint,
 		Current: currentFP,
 	}
@@ -260,8 +260,8 @@ func (l *Lifecycle) verifyEntry(manifest *Manifest, id string) verifyResult {
 
 // VerifyAll checks freshness of all sources in the manifest.
 // Returns a slice of results and an error if any source is not OK.
-func (l *Lifecycle) VerifyAll() ([]verifyResult, error) {
-	manifest, err := ReadManifest(l.io(), l.manifestPath)
+func (l *lifecycle) verifyAll() ([]verifyResult, error) {
+	manifest, err := readManifest(l.io(), l.manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
@@ -272,7 +272,7 @@ func (l *Lifecycle) VerifyAll() ([]verifyResult, error) {
 	for id := range manifest.Entries {
 		result := l.verifyEntry(&manifest, id)
 		results = append(results, result)
-		if result.Status != VerifyOK {
+		if result.Status != verifyOK {
 			allOK = false
 		}
 	}
@@ -284,13 +284,13 @@ func (l *Lifecycle) VerifyAll() ([]verifyResult, error) {
 	return results, nil
 }
 
-func (l *Lifecycle) ListAll() ([]SourceEntry, error) {
-	manifest, err := ReadManifest(l.io(), l.manifestPath)
+func (l *lifecycle) listAll() ([]record, error) {
+	manifest, err := readManifest(l.io(), l.manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
 
-	entries := make([]SourceEntry, 0, len(manifest.Entries))
+	entries := make([]record, 0, len(manifest.Entries))
 	for _, e := range manifest.Entries {
 		entries = append(entries, e)
 	}
@@ -300,27 +300,27 @@ func (l *Lifecycle) ListAll() ([]SourceEntry, error) {
 
 // Content returns the cached content for a source, verifying the source is
 // registered before reading its cache file. Returns nil if no cache exists.
-func (l *Lifecycle) Content(id string) ([]byte, error) {
-	if _, err := l.Get(id); err != nil {
+func (l *lifecycle) content(id string) ([]byte, error) {
+	if _, err := l.get(id); err != nil {
 		return nil, err
 	}
-	return ReadCache(l.io(), l.manifestPath, id)
+	return readCache(l.io(), l.manifestPath, id)
 }
 
-func (l *Lifecycle) Get(id string) (*SourceEntry, error) {
-	return l.entryFromManifest(func(m Manifest) (*SourceEntry, bool) {
-		return m.Get(id)
+func (l *lifecycle) get(id string) (*record, error) {
+	return l.entryFromManifest(func(m manifest) (*record, bool) {
+		return m.get(id)
 	}, fmt.Sprintf("source %q not found", id))
 }
 
-func (l *Lifecycle) GetByURL(url string) (*SourceEntry, error) {
-	return l.entryFromManifest(func(m Manifest) (*SourceEntry, bool) {
-		return m.GetByURL(url)
+func (l *lifecycle) getByURL(url string) (*record, error) {
+	return l.entryFromManifest(func(m manifest) (*record, bool) {
+		return m.getByURL(url)
 	}, fmt.Sprintf("source with URL %q not found", url))
 }
 
-func (l *Lifecycle) entryFromManifest(find func(Manifest) (*SourceEntry, bool), notFound string) (*SourceEntry, error) {
-	manifest, err := ReadManifest(l.io(), l.manifestPath)
+func (l *lifecycle) entryFromManifest(find func(manifest) (*record, bool), notFound string) (*record, error) {
+	manifest, err := readManifest(l.io(), l.manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
@@ -331,16 +331,16 @@ func (l *Lifecycle) entryFromManifest(find func(Manifest) (*SourceEntry, bool), 
 	return entry, nil
 }
 
-func (l *Lifecycle) writeManifest(manifest Manifest) error {
+func (l *lifecycle) writeManifest(manifest manifest) error {
 	if l.fileCommitter != nil && l.worktreePath != "" {
 		return writeManifestAndCommit(l.io(), l.manifestPath, l.worktreePath, manifest, l.fileCommitter)
 	}
-	return WriteManifest(l.io(), l.manifestPath, manifest)
+	return writeManifest(l.io(), l.manifestPath, manifest)
 }
 
-func (l *Lifecycle) writeCache(id string, data []byte) error {
+func (l *lifecycle) writeCache(id string, data []byte) error {
 	if l.fileCommitter != nil && l.worktreePath != "" {
 		return writeCacheAndCommit(l.io(), l.manifestPath, l.worktreePath, id, data, l.fileCommitter)
 	}
-	return WriteCache(l.io(), l.manifestPath, id, data)
+	return writeCache(l.io(), l.manifestPath, id, data)
 }

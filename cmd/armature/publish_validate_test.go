@@ -168,21 +168,17 @@ func TestPublishValidateAfterIntegrateNilWhenOverride_REQ_PUBLISH_VALIDATE(t *te
 func TestMergeSourceManifestUnionsRemoteOnlyEntries_REQ_PUBLISH_VALIDATE(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	local := sources.Manifest{}
-	local.Upsert(sources.SourceEntry{ID: "local-id", Title: "local"})
-	require.NoError(t, sources.WriteManifest(armIO(), dir, local))
-
-	remote := sources.Manifest{}
-	remote.Upsert(sources.SourceEntry{ID: "remote-id", Title: "remote"})
-	blob, err := remote.Marshal()
-	require.NoError(t, err)
+	require.NoError(t, sources.Put(armIO(), dir, "local-id", "", "local", "", "", false, nil))
+	blob := []byte(`{"entries":{"remote-id":{"id":"remote-id","title":"remote"}}}`)
 	require.NoError(t, mergeSourceManifestFile(dir, blob))
 
-	got, err := sources.ReadManifest(armIO(), dir)
+	data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
 	require.NoError(t, err)
-	_, ok := got.Get("local-id")
+	got, err := sources.Membership(data)
+	require.NoError(t, err)
+	_, ok := got["local-id"]
 	assert.True(t, ok, "local source must remain")
-	_, ok = got.Get("remote-id")
+	_, ok = got["remote-id"]
 	assert.True(t, ok, "remote-only source must be merged into the candidate graph")
 }
 
@@ -228,9 +224,7 @@ func TestPushOpsAcceptsRemoteOnlySourceCitation_REQ_PUBLISH_VALIDATE(t *testing.
 	require.NoError(t, err)
 	require.True(t, originArmatureContains(t, bareDir, "REMOTE-SRC-TASK"))
 
-	stale := sources.Manifest{}
-	stale.Upsert(sources.SourceEntry{ID: "00000000-0000-0000-0000-000000000001", Title: "stale-local"})
-	require.NoError(t, sources.WriteManifest(armIO(), filepath.Join(worktree, "sources"), stale))
+	require.NoError(t, sources.Put(armIO(), filepath.Join(worktree, "sources"), "00000000-0000-0000-0000-000000000001", "", "stale-local", "", "", false, nil))
 	require.NoError(t, os.RemoveAll(remoteLog))
 	require.NoError(t, os.RemoveAll(filepath.Join(worktree, "state")))
 

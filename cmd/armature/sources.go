@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 
@@ -19,12 +20,18 @@ func sourcesDir(ctx *config.Context) string {
 	return filepath.Join(ctx.IssuesDir, "sources")
 }
 
-func sourcesLifecycle(appCtx *config.Context, dir string) *sources.Lifecycle {
+func sourcesAdd(appCtx *config.Context, dir, id, url, title, provider string) error {
 	if appCtx.WorktreePath != "" {
-		gc := adapters.New(appCtx.WorktreePath)
-		return sources.NewLifecycleWithCommitter(armIO(), dir, appCtx.WorktreePath, gc)
+		return sources.Add(armIO(), dir, appCtx.WorktreePath, adapters.New(appCtx.WorktreePath), id, url, title, provider)
 	}
-	return sources.NewLifecycle(armIO(), dir)
+	return sources.Add(armIO(), dir, "", nil, id, url, title, provider)
+}
+
+func sourcesSync(ctx context.Context, appCtx *config.Context, dir string) ([]string, []bool, []string, []string, []string, error) {
+	if appCtx.WorktreePath != "" {
+		return sources.Sync(ctx, armIO(), dir, appCtx.WorktreePath, adapters.New(appCtx.WorktreePath))
+	}
+	return sources.Sync(ctx, armIO(), dir, "", nil)
 }
 
 func newSourcesCmd() *cobra.Command {
@@ -53,27 +60,18 @@ func newSourcesAddCmd() *cobra.Command {
 			appCtx := currentCtx(cmd)
 			dir := sourcesDir(appCtx)
 
-			lc := sourcesLifecycle(appCtx, dir)
-
-			entry := sources.SourceEntry{
-				ID:           uuid.New().String(),
-				URL:          url,
-				Title:        title,
-				ProviderType: providerType,
-			}
-
+			id := uuid.New().String()
 			if providerType == "filesystem" && !filepath.IsAbs(url) {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
 					"warning: relative filesystem path %q will be resolved from working directory at sync time; "+
 						"safe when arm sync is always run from the repo root; use an absolute path to avoid this dependency\n", url)
 			}
 
-			registered, err := lc.Register(entry)
-			if err != nil {
+			if err := sourcesAdd(appCtx, dir, id, url, title, providerType); err != nil {
 				return fmt.Errorf("register source: %w", err)
 			}
 
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "added source %s (%s)\n", registered.ID, registered.URL)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "added source %s (%s)\n", id, url)
 			return nil
 		},
 	}
@@ -95,14 +93,11 @@ func newSourcesSyncCmd() *cobra.Command {
 			appCtx := currentCtx(cmd)
 			dir := sourcesDir(appCtx)
 
-			lc := sourcesLifecycle(appCtx, dir)
-
-			entries, err := lc.ListAll()
+			n, err := sources.Count(armIO(), dir)
 			if err != nil {
 				return fmt.Errorf("list sources: %w", err)
 			}
-
-			if len(entries) == 0 {
+			if n == 0 {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "no sources in manifest")
 				return nil
 			}
@@ -112,34 +107,30 @@ func newSourcesSyncCmd() *cobra.Command {
 				return fmt.Errorf("worker not initialized: %w", err)
 			}
 
-			results, err := lc.SyncAll(cmd.Context())
-
-			for _, result := range results {
-				if result.Error != nil {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "sync %s: %v\n", result.ID, result.Error)
-				} else {
-					o := ops.Op{
-						Type:      ops.OpSourceFingerprint,
-						TargetID:  result.ID,
-						Timestamp: nowEpoch(),
-						WorkerID:  workerID,
-						Payload: ops.Payload{
-							SHA:      result.Fingerprint,
-							Provider: result.ProviderType,
-						},
-					}
-					if syncErr := appendLowStakesOp(mustState(cmd), logPath, o); syncErr != nil {
-						_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: emit source-fingerprint for %s: %v\n", result.ID, syncErr)
-					}
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "synced %s  fp=%s\n", result.ID, ops.TruncateWorkerID(result.Fingerprint, 8))
+			lines, toStderr, ids, fingerprints, providers, syncErr := sourcesSync(cmd.Context(), appCtx, dir)
+			success := 0
+			for i, line := range lines {
+				if toStderr[i] {
+					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), line)
+					continue
 				}
+				o := ops.Op{
+					Type:      ops.OpSourceFingerprint,
+					TargetID:  ids[success],
+					Timestamp: nowEpoch(),
+					WorkerID:  workerID,
+					Payload: ops.Payload{
+						SHA:      fingerprints[success],
+						Provider: providers[success],
+					},
+				}
+				if err := appendLowStakesOp(mustState(cmd), logPath, o); err != nil {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: emit source-fingerprint for %s: %v\n", ids[success], err)
+				}
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), line)
+				success++
 			}
-
-			if err != nil {
-				return err
-			}
-
-			return nil
+			return syncErr
 		},
 	}
 }
@@ -152,38 +143,19 @@ func newSourcesVerifyCmd() *cobra.Command {
 			appCtx := currentCtx(cmd)
 			dir := sourcesDir(appCtx)
 
-			lc := sources.NewLifecycle(armIO(), dir)
-
-			entries, err := lc.ListAll()
+			n, err := sources.Count(armIO(), dir)
 			if err != nil {
 				return fmt.Errorf("list sources: %w", err)
 			}
-
-			if len(entries) == 0 {
+			if n == 0 {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "no sources in manifest")
 				return nil
 			}
 
-			results, err := lc.VerifyAll()
-
-			for _, result := range results {
-				if result.Error != nil {
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%-40s  ERROR  %v\n", result.ID, result.Error)
-				} else {
-					switch result.Status {
-					case sources.VerifyOK:
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%-40s  OK\n", result.ID)
-					case sources.VerifyStale:
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%-40s  STALE  (cached content exists but last sync failed)\n", result.ID)
-					case sources.VerifyMissing:
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%-40s  MISSING\n", result.ID)
-					case sources.VerifyChanged:
-						_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%-40s  CHANGED  (stored=%s actual=%s)\n",
-							result.ID, ops.TruncateWorkerID(result.Stored, 8), ops.TruncateWorkerID(result.Current, 8))
-					}
-				}
+			lines, err := sources.Verify(armIO(), dir)
+			for _, line := range lines {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), line)
 			}
-
 			// The per-source lines above are the verify report and are already
 			// on stdout; a non-OK result is that report's payload, not a
 			// Command Failure (ADR 0020 §7). Exit non-zero on the protocol.
@@ -215,9 +187,7 @@ func newSourcesLinkCmd() *cobra.Command {
 			ctx := state.ctx
 
 			dir := sourcesDir(ctx)
-			lc := sources.NewLifecycle(armIO(), dir)
-
-			entry, err := lc.Get(sourceID)
+			sourceURL, err := sources.Lookup(armIO(), dir, sourceID)
 			if err != nil {
 				return fmt.Errorf("source-id %q not found in manifest: %w", sourceID, err)
 			}
@@ -234,14 +204,14 @@ func newSourcesLinkCmd() *cobra.Command {
 					WorkerID:  workerID,
 					Payload: ops.Payload{
 						SourceID:  sourceID,
-						SourceURL: entry.URL,
+						SourceURL: sourceURL,
 					},
 				}
 				if err := appendLowStakesOp(state, logPath, op); err != nil {
 					return err
 				}
 
-				result := map[string]string{"issue": issueID, "source_id": sourceID, "source_url": entry.URL}
+				result := map[string]string{"issue": issueID, "source_id": sourceID, "source_url": sourceURL}
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(marshalOrNil(result)))
 			}
 			return nil

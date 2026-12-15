@@ -838,13 +838,9 @@ func sourceSetFromManifestBytes(data []byte) validate.SourceSet {
 	if len(data) == 0 {
 		return validate.SourceSet{}
 	}
-	var m sources.Manifest
-	if err := m.Unmarshal(data); err != nil {
+	ids, err := sources.Membership(data)
+	if err != nil {
 		return validate.UnreadableSources(err)
-	}
-	ids := make(map[string]struct{}, len(m.Entries))
-	for id := range m.Entries {
-		ids[id] = struct{}{}
 	}
 	return validate.KnownSources(ids)
 }

@@ -310,10 +310,10 @@ func loadDecomposeSourceContent(issuesDir string, sourceIDs []string) []decompos
 	if issuesDir == "" || len(sourceIDs) == 0 {
 		return nil
 	}
-	lc := sources.NewLifecycle(armIO(), filepath.Join(issuesDir, "sources"))
+	dir := filepath.Join(issuesDir, "sources")
 	var out []decompose.SourceContent
 	for _, id := range sourceIDs {
-		data, err := lc.Content(id)
+		data, err := sources.Cache(armIO(), dir, id)
 		if err != nil || data == nil {
 			continue
 		}

@@ -28,40 +28,35 @@ func newStaleReviewCmd() *cobra.Command {
 				return fmt.Errorf("worker not initialized: %w", err)
 			}
 
-			lc := sources.NewLifecycle(armIO(), sourcesDir(appCtx))
 			store := newSnapshotStore(appCtx)
 			snap, err := store.Load(context.Background())
 			if err != nil {
 				return fmt.Errorf("load snapshot: %w", err)
 			}
 
-			verifyResults, err := lc.VerifyAll()
-			if err != nil && verifyResults == nil {
-				return fmt.Errorf("verify sources: %w", err)
-			}
-
-			plan, err := sources.PlanStaleReview(verifyResults, staleCites(snap.State))
+			issueIDs, issueTitles, links := staleCiteLists(snap.State)
+			message, report, sourceIDs, summaries, citedIDs, citedTitles, err := sources.StaleReview(
+				armIO(), sourcesDir(appCtx), issueIDs, issueTitles, links)
 			if err != nil {
 				return err
 			}
-			if len(plan.Items) == 0 {
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), plan.Message)
+			if message != "" {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), message)
 				return nil
 			}
 			if isStructuredFormat(format) || nonInteractive {
-				printStaleReview(cmd, plan)
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(report))
 				return nil
 			}
-			return applyStaleReview(cmd, execState, logPath, workerID, plan)
+			return applyStaleReview(cmd, execState, logPath, workerID, sourceIDs, summaries, citedIDs, citedTitles)
 		},
 	}
 }
 
-func staleCites(state *materialize.State) []sources.Cite {
+func staleCiteLists(state *materialize.State) (ids, titles []string, links [][]string) {
 	if state == nil {
-		return nil
+		return nil, nil, nil
 	}
-	cites := make([]sources.Cite, 0, len(state.Issues))
 	for _, issue := range state.Issues {
 		if len(issue.SourceLinks) == 0 {
 			continue
@@ -70,38 +65,21 @@ func staleCites(state *materialize.State) []sources.Cite {
 		for i, link := range issue.SourceLinks {
 			linked[i] = link.SourceEntryID
 		}
-		cites = append(cites, sources.Cite{ID: issue.ID, Title: issue.Title, Sources: linked})
+		ids = append(ids, issue.ID)
+		titles = append(titles, issue.Title)
+		links = append(links, linked)
 	}
-	return cites
+	return ids, titles, links
 }
 
-func printStaleReview(cmd *cobra.Command, plan sources.Review) {
-	type staleSource struct {
-		SourceID      string   `json:"source_id"`
-		ChangeSummary string   `json:"change_summary"`
-		CitedIssues   []string `json:"cited_issues"`
-	}
-	var staleSources []staleSource
-	for _, item := range plan.Items {
-		var ids []string
-		for _, issue := range item.Issues {
-			ids = append(ids, issue.ID)
-		}
-		staleSources = append(staleSources, staleSource{
-			SourceID:      item.SourceID,
-			ChangeSummary: item.Summary,
-			CitedIssues:   ids,
-		})
-	}
-	data := marshalIndentOrNil(map[string]any{
-		"stale_sources": staleSources,
-		"count":         len(staleSources),
-	})
-	_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
-}
-
-func applyStaleReview(cmd *cobra.Command, execState *executionState, logPath, workerID string, plan sources.Review) error {
-	final, err := runStaleReviewTUI(staleTUIItems(plan.Items), workerID)
+func applyStaleReview(
+	cmd *cobra.Command,
+	execState *executionState,
+	logPath, workerID string,
+	sourceIDs, summaries []string,
+	citedIDs, citedTitles [][]string,
+) error {
+	final, err := runStaleReviewTUI(staleTUIItems(sourceIDs, summaries, citedIDs, citedTitles), workerID)
 	if err != nil {
 		return err
 	}
@@ -111,32 +89,34 @@ func applyStaleReview(cmd *cobra.Command, execState *executionState, logPath, wo
 		codes[i] = int(raw[i])
 	}
 	// Sample after the TUI returns so a long interactive session is not backdated.
-	for _, note := range sources.PlanReviewNotes(plan.Items, codes, workerID, nowEpoch()) {
+	now := nowEpoch()
+	issueIDs, messages := sources.StaleNotes(sourceIDs, summaries, citedIDs, codes, workerID, now)
+	for i := range issueIDs {
 		op := ops.Op{
 			Type:      ops.OpNote,
-			TargetID:  note.IssueID,
-			Timestamp: note.Timestamp,
-			WorkerID:  note.WorkerID,
-			Payload:   ops.Payload{Msg: note.Message},
+			TargetID:  issueIDs[i],
+			Timestamp: now,
+			WorkerID:  workerID,
+			Payload:   ops.Payload{Msg: messages[i]},
 		}
 		if err := appendLowStakesOp(execState, logPath, op); err != nil {
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: emit note for %s: %v\n", note.IssueID, err)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: emit note for %s: %v\n", issueIDs[i], err)
 		}
 	}
 	_, _ = fmt.Fprintln(cmd.OutOrStdout(), sources.ReviewCompleteLine(final.ConfirmedCount(), final.Total()))
 	return nil
 }
 
-func staleTUIItems(items []sources.ReviewItem) []stalereview.ReviewItem {
-	out := make([]stalereview.ReviewItem, len(items))
-	for i, item := range items {
+func staleTUIItems(sourceIDs, summaries []string, citedIDs, citedTitles [][]string) []stalereview.ReviewItem {
+	out := make([]stalereview.ReviewItem, len(sourceIDs))
+	for i := range sourceIDs {
 		var cited []*materialize.Issue
-		for _, issue := range item.Issues {
-			cited = append(cited, &materialize.Issue{ID: issue.ID, Title: issue.Title})
+		for j := range citedIDs[i] {
+			cited = append(cited, &materialize.Issue{ID: citedIDs[i][j], Title: citedTitles[i][j]})
 		}
 		out[i] = stalereview.ReviewItem{
-			SourceID:      item.SourceID,
-			ChangeSummary: item.Summary,
+			SourceID:      sourceIDs[i],
+			ChangeSummary: summaries[i],
 			CitedIssues:   cited,
 		}
 	}

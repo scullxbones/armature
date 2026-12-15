@@ -11,7 +11,7 @@ func TestManifestPersistence(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "doc-1",
 		URL:          "https://example.com/doc-1",
 		Title:        "Test Document",
@@ -20,19 +20,19 @@ func TestManifestPersistence(t *testing.T) {
 		ProviderType: "github",
 	}
 
-	m := Manifest{}
-	m.Upsert(entry)
+	m := manifest{}
+	m.upsert(entry)
 
-	if err := WriteManifest(portfake.IO(), dir, m); err != nil {
-		t.Fatalf("WriteManifest: %v", err)
+	if err := writeManifest(portfake.IO(), dir, m); err != nil {
+		t.Fatalf("writeManifest: %v", err)
 	}
 
-	got, err := ReadManifest(portfake.IO(), dir)
+	got, err := readManifest(portfake.IO(), dir)
 	if err != nil {
-		t.Fatalf("ReadManifest: %v", err)
+		t.Fatalf("readManifest: %v", err)
 	}
 
-	gotEntry, ok := got.Get("doc-1")
+	gotEntry, ok := got.get("doc-1")
 	if !ok {
 		t.Fatal("expected entry 'doc-1' not found in read manifest")
 	}
@@ -62,7 +62,7 @@ func TestReadManifestMissingReturnsEmpty(t *testing.T) {
 	dir := t.TempDir()
 	nonexistent := dir + "/no-such-dir"
 
-	m, err := ReadManifest(portfake.IO(), nonexistent)
+	m, err := readManifest(portfake.IO(), nonexistent)
 	if err != nil {
 		t.Fatalf("expected no error for missing manifest, got: %v", err)
 	}

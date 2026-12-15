@@ -82,7 +82,7 @@ func newCreateCmd() *cobra.Command {
 			}
 
 			if sourceRef != "" {
-				entry, resolvedID, resolveErr := resolveCreateSource(ctx, sourceRef)
+				resolvedID, sourceURL, resolveErr := resolveCreateSource(ctx, sourceRef)
 				if resolveErr != nil {
 					return resolveErr
 				}
@@ -93,7 +93,7 @@ func newCreateCmd() *cobra.Command {
 					WorkerID:  workerID,
 					Payload: ops.Payload{
 						SourceID:  resolvedID,
-						SourceURL: entry.URL,
+						SourceURL: sourceURL,
 					},
 				}
 				if err := appendLowStakesOps(state, logPath, []ops.Op{op, slOp}); err != nil {
@@ -125,18 +125,18 @@ func newCreateCmd() *cobra.Command {
 	return cmd
 }
 
-func resolveCreateSource(ctx *config.Context, sourceRef string) (*sources.SourceEntry, string, error) {
-	lc := sources.NewLifecycle(armIO(), sourcesDir(ctx))
+func resolveCreateSource(ctx *config.Context, sourceRef string) (string, string, error) {
+	dir := sourcesDir(ctx)
 	if _, parseErr := uuid.Parse(sourceRef); parseErr == nil {
-		entry, err := lc.Get(sourceRef)
+		sourceURL, err := sources.Lookup(armIO(), dir, sourceRef)
 		if err != nil {
-			return nil, "", fmt.Errorf("source %q not found in manifest: %w", sourceRef, err)
+			return "", "", fmt.Errorf("source %q not found in manifest: %w", sourceRef, err)
 		}
-		return entry, sourceRef, nil
+		return sourceRef, sourceURL, nil
 	}
-	entry, err := lc.GetByURL(sourceRef)
+	id, sourceURL, err := sources.LookupByURL(armIO(), dir, sourceRef)
 	if err != nil {
-		return nil, "", fmt.Errorf("source %q not found in manifest", sourceRef)
+		return "", "", fmt.Errorf("source %q not found in manifest", sourceRef)
 	}
-	return entry, entry.ID, nil
+	return id, sourceURL, nil
 }
