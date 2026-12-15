@@ -6,12 +6,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	claimPkg "github.com/scullxbones/armature/internal/claim"
-	"github.com/scullxbones/armature/internal/config"
 	"github.com/scullxbones/armature/internal/harnesshook"
+	"github.com/scullxbones/armature/internal/harnesspolicy"
 	"github.com/scullxbones/armature/internal/ops"
 	"github.com/scullxbones/armature/internal/output"
 	"github.com/scullxbones/armature/internal/snapshot"
@@ -21,41 +20,8 @@ import (
 )
 
 func issueBindingFromGitDirOrEnvLookup(gitDir string, env Env) string {
-	if issueID, err := worktree.ReadBinding(gitDir); err == nil && issueID != "" {
-		return issueID
-	}
-	return envLookup(env, "ARMATURE_ISSUE_ID")
-}
-
-func logStalePassThroughScopeViolation(appCtx *config.Context, resolvedBinding harnesshook.ResolvedBinding, event harnesshook.Event, logGitDir string) {
-	if len(event.Paths) == 0 {
-		return
-	}
-	policy, err := newIssuePolicyLoader(
-		appCtx.StateDir,
-		filepath.Join(appCtx.IssuesDir, "sources"),
-	).Resolve(resolvedBinding.IssueID)
-	if err != nil {
-		return
-	}
-	normalizedPaths := harnesshook.AbsolutizePaths(event.Paths, event.Cwd, resolvedBinding.Root)
-	_, _ = harnesshook.LogPassThroughScopeViolation( //nolint:errcheck
-		logGitDir, policy.Scope, resolvedBinding.Root, normalizedPaths, "stale binding")
-}
-
-func hasNoLiveClaim(snap *snapshot.Snapshot, taskID string, now int64) bool {
-	issue, ok := snap.Issues[taskID]
-	if !ok {
-		return true
-	}
-	if issue.Status != ops.StatusClaimed && issue.Status != ops.StatusInProgress {
-		return true
-	}
-	return issue.ClaimedBy == "" || issue.ClaimStale(now)
-}
-
-func isFileWriteEvent(eventKind harnesshook.EventKind, filePath string) bool {
-	return (eventKind == harnesshook.EventPreToolUse || eventKind == harnesshook.EventPostToolUse) && filePath != ""
+	fileID, err := worktree.ReadBinding(gitDir)
+	return harnesshook.PreferIssueID(fileID, err == nil, envLookup(env, "ARMATURE_ISSUE_ID"))
 }
 
 func isKnownWorktreeGitDir(repoPath, candidateGitDir string) bool {
@@ -97,19 +63,6 @@ func resolvePathForComparison(path string) string {
 		return abs
 	}
 	return ""
-}
-
-func failOpenPassThrough(w io.Writer, gitDir, userMsg, logReason string) error {
-	fmt.Fprintf(w, "error: %s\n", userMsg)
-	_ = harnesshook.LogPassThrough(gitDir, logReason) //nolint:errcheck
-	return nil
-}
-
-func shouldCaptureShellPostToolUseEvidence(event harnesshook.Event, caps harnesshook.PlatformCapabilities, issueID string) bool {
-	return event.Kind == harnesshook.EventPostToolUse &&
-		issueID != "" &&
-		caps.PostToolUse &&
-		slices.Contains(caps.SupportedShellTools, event.Tool)
 }
 
 func writeHarnessHookRunResult(out io.Writer, result harnesshook.RunResult) error {
@@ -225,109 +178,74 @@ func newHarnessHookCmd() *cobra.Command {
 		Hidden:        true,
 		SilenceErrors: true,
 		Annotations:   output.MarkProtocolOutput(nil),
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			appCtx := currentCtx(cmd)
-			env := envFrom(cmd)
-			rawRepo := repoPathFromCmd(cmd)
-			gitDir, err := worktree.ResolveGitDir(rawRepo)
-			if err != nil {
-				gitDir = filepath.Join(appCtx.RepoPath, ".git")
-			}
-			sessionBinding := issueBindingFromGitDirOrEnvLookup(gitDir, env)
+		RunE:          runHarnessHook,
+	}
+}
 
-			inputData, err := io.ReadAll(cmd.InOrStdin())
-			if err != nil {
-				return failOpenPassThrough(cmd.ErrOrStderr(), gitDir, fmt.Sprintf("failed to read hook input: %v", err), "stdin read failed")
-			}
-
-			adapter, err := harnesshook.NewAdapterForPlatform(armIO(), envLookup(env, "ARMATURE_HOOK_PLATFORM"))
-			if err != nil {
-				return failOpenPassThrough(cmd.ErrOrStderr(), gitDir, fmt.Sprintf("failed to select hook adapter: %v", err), "adapter selection failed")
-			}
-
-			event, err := adapter.Decode(inputData)
-			if err != nil {
-				return failOpenPassThrough(cmd.ErrOrStderr(), gitDir, fmt.Sprintf("failed to decode hook event: %v", err), "event decode failed")
-			}
-
-			filePath := harnesshook.FirstPathFromToolInput(event.ToolInput)
-			resolvedBinding, err := harnesshook.ResolveBindingFromEvent(event, sessionBinding, gitDir, adapter.Capabilities().SupportedShellTools)
-			if err != nil {
-				return failOpenPassThrough(cmd.ErrOrStderr(), gitDir, fmt.Sprintf("binding resolution failed: %v", err), "binding resolution failed")
-			}
-
-			logGitDir := resolvedBinding.GitDir
-			pathResolved := resolvedBinding.ResolutionStep == "file_path" ||
-				resolvedBinding.ResolutionStep == "event_cwd" ||
-				(resolvedBinding.ResolutionStep == "" && logGitDir != gitDir)
-			if pathResolved {
-				if !isKnownWorktreeGitDir(rawRepo, logGitDir) {
-					fmt.Fprintf(cmd.ErrOrStderr(), "error: path-resolved git dir %q is not a known worktree of %q; falling back to session binding\n", logGitDir, rawRepo)
-					msg := fmt.Sprintf("path-resolved git dir %q rejected as untrusted", logGitDir)
-					_ = harnesshook.LogViolation(gitDir, msg) //nolint:errcheck
-					resolvedBinding = harnesshook.ResolvedBinding{
-						IssueID:        sessionBinding,
-						GitDir:         gitDir,
-						ResolutionStep: "session",
-					}
-					logGitDir = gitDir
-				}
-			}
-
-			if resolvedBinding.IssueID == "" {
-				if isFileWriteEvent(event.Kind, filePath) {
-					_ = harnesshook.LogViolation(logGitDir, "file write with no resolved binding") //nolint:errcheck
-				} else {
-					_ = harnesshook.LogPassThrough(logGitDir, "no issue binding found") //nolint:errcheck
-				}
-				return nil
-			}
-
-			store := snapshot.NewStore(armIO(), filepath.Join(appCtx.IssuesDir, "ops"), appCtx.StateDir).
-				WithOpsWorktree(appCtx.WorktreePath)
-			snap, err := store.Load(cmd.Context())
-			if err != nil {
-				return failOpenPassThrough(cmd.ErrOrStderr(), logGitDir, fmt.Sprintf("failed to load snapshot: %v", err), "snapshot load failed")
-			}
-			emitSnapWarnings(cmd.ErrOrStderr(), snap.Warnings)
-
-			if hasNoLiveClaim(snap, resolvedBinding.IssueID, time.Now().Unix()) {
-				logStalePassThroughScopeViolation(appCtx, resolvedBinding, event, logGitDir)
-				_ = harnesshook.LogPassThrough(logGitDir, "stale issue binding") //nolint:errcheck
-				return nil
-			}
-
-			tryEmitHeartbeatAt(appCtx.RepoPath, appCtx.IssuesDir, appCtx.WorktreePath, resolvedBinding.IssueID, event.Kind, env, tempDirFrom(cmd), cmd.ErrOrStderr())
-
-			hook := harnesshook.NewHook(armIO(), newIssuePolicyLoader(
-				appCtx.StateDir,
-				filepath.Join(appCtx.IssuesDir, "sources"),
-			))
-			root := resolvedBinding.Root
-			if root == "" {
-				root = invocationDir(cmd)
-			}
-			result, err := hook.Evaluate(cmd.Context(), harnesshook.EvaluateInput{
-				Input:    inputData,
-				Binding:  resolvedBinding.IssueID,
-				Platform: envLookup(env, "ARMATURE_HOOK_PLATFORM"),
-				Root:     root,
-			})
-			if err != nil {
-				return failOpenPassThrough(cmd.ErrOrStderr(), logGitDir, fmt.Sprintf("hook evaluation failed: %v", err), "hook evaluation failed")
-			}
-
-			blockReason := result.Decision.Message
-			_ = harnesshook.LogDecision( //nolint:errcheck
-				logGitDir, resolvedBinding.IssueID, resolvedBinding.ResolutionStep,
-				string(event.Kind), event.Tool, string(result.Decision.Action), blockReason)
-
-			if shouldCaptureShellPostToolUseEvidence(event, adapter.Capabilities(), resolvedBinding.IssueID) {
-				_ = harnesshook.AppendActivity(armIO(), //nolint:errcheck
-					logGitDir, event.Command, event.ExitCode, event.ExitCodeKnown, event.Output)
-			}
-
-			return writeHarnessHookRunResult(cmd.OutOrStdout(), result)
+func runHarnessHook(cmd *cobra.Command, _ []string) error {
+	appCtx := currentCtx(cmd)
+	env := envFrom(cmd)
+	rawRepo := repoPathFromCmd(cmd)
+	gitDir, err := worktree.ResolveGitDir(rawRepo)
+	if err != nil {
+		gitDir = filepath.Join(appCtx.RepoPath, ".git")
+	}
+	raw, readErr := io.ReadAll(cmd.InOrStdin())
+	result := harnesshook.Run(
+		cmd.Context(),
+		cmd.ErrOrStderr(),
+		armIO(),
+		raw,
+		readErr,
+		envLookup(env, "ARMATURE_HOOK_PLATFORM"),
+		rawRepo,
+		gitDir,
+		issueBindingFromGitDirOrEnvLookup(gitDir, env),
+		invocationDir(cmd),
+		time.Now().Unix(),
+		func(candidate string) bool {
+			return isKnownWorktreeGitDir(rawRepo, candidate)
 		},
+		harnessHookLive(cmd, appCtx.IssuesDir, appCtx.StateDir, appCtx.WorktreePath),
+		func(issueID string) {
+			tryEmitHeartbeatAt(
+				appCtx.RepoPath, appCtx.IssuesDir, appCtx.WorktreePath,
+				issueID, harnesshook.EventPreToolUse, env, tempDirFrom(cmd), cmd.ErrOrStderr(),
+			)
+		},
+		harnessHookPolicies(appCtx.StateDir, appCtx.IssuesDir),
+	)
+	return writeHarnessHookRunResult(cmd.OutOrStdout(), result)
+}
+
+func harnessHookPolicies(stateDir, issuesDir string) func(string) (harnesspolicy.IssuePolicy, error) {
+	loader := newIssuePolicyLoader(stateDir, filepath.Join(issuesDir, "sources"))
+	return loader.Resolve
+}
+
+func harnessHookLive(cmd *cobra.Command, issuesDir, stateDir, worktreePath string) func(string, int64) (bool, string, string, bool, error) {
+	var (
+		loaded  bool
+		snap    *snapshot.Snapshot
+		loadErr error
+	)
+	return func(issueID string, now int64) (bool, string, string, bool, error) {
+		if !loaded {
+			loaded = true
+			store := snapshot.NewStore(armIO(), filepath.Join(issuesDir, "ops"), stateDir).
+				WithOpsWorktree(worktreePath)
+			snap, loadErr = store.Load(cmd.Context())
+			if loadErr == nil {
+				emitSnapWarnings(cmd.ErrOrStderr(), snap.Warnings)
+			}
+		}
+		if loadErr != nil {
+			return false, "", "", false, loadErr
+		}
+		issue, ok := snap.Issues[issueID]
+		if !ok {
+			return false, "", "", false, nil
+		}
+		return true, issue.Status, issue.ClaimedBy, issue.ClaimStale(now), nil
 	}
 }
