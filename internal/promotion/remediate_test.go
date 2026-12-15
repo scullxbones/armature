@@ -456,3 +456,70 @@ func assertOptionOwnLines(t *testing.T, got []string, option rune, cmds ...strin
 			"argv must not carry Option prefix: %q", got[idx+1+i])
 	}
 }
+
+func TestFilterDecideKeepsGuidanceAndDropsRefusedCommands_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
+	g := Graph{"T": {Status: ops.StatusDone}}
+	p := plan{MoreSteps: []step{
+		{Kind: stepGuidance, Argv: "guidance line"},
+		{Kind: stepCommand, Argv: "arm doctor"},
+		{Kind: stepRequiredInput, Argv: "arm review record --issue T"},
+	}}
+	opts := PlanOpts{Decide: func(string, Graph) error { return fmt.Errorf("refuse") }}
+	out := filterDecideRefused(g, p, opts)
+	require.Len(t, out.MoreSteps, 1)
+	assert.Equal(t, "guidance line", out.MoreSteps[0].Argv)
+
+	alt := alternative{Steps: []step{
+		{Kind: stepGuidance, Argv: "prose"},
+		{Kind: stepCommand, Argv: "arm doctor"},
+		{Kind: stepRequiredInput, Argv: "arm review record --issue T"},
+	}}
+	ok := alternativeSequenceOK(g, alt, func(argv string, _ Graph) error {
+		if argv != "arm doctor" && argv != "arm review record --issue T" {
+			return fmt.Errorf("decided %s", argv)
+		}
+		return nil
+	}, PlanOpts{})
+	assert.True(t, ok)
+}
+
+func TestClaimMoreStepDroppedWhenDecideAllowsIt_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
+	g := Graph{
+		"E": {Status: ops.StatusMerged, Children: []string{"C"}},
+		"C": {Status: ops.StatusClaimed, Parent: "E"},
+	}
+	p := plan{MoreSteps: []step{{Kind: stepCommand, Argv: "arm claim --issue C --worktree"}}}
+	opts := PlanOpts{Decide: func(string, Graph) error { return nil }}
+	out := filterDecideRefused(g, p, opts)
+	for _, step := range out.MoreSteps {
+		assert.NotContains(t, step.Argv, "arm claim")
+	}
+}
+
+func TestClaimRefusalAndCoveringStopEdges_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
+	open := Graph{"T": {Status: ops.StatusOpen}}
+	assert.Nil(t, ClaimRefusal("T", open, PlanOpts{}))
+
+	under := Graph{
+		"E": {Status: ops.StatusMerged, Children: []string{"M"}},
+		"M": {Status: ops.StatusMerged, Parent: "E"},
+	}
+	acts := ClaimRefusal("M", under, PlanOpts{})
+	require.NotEmpty(t, acts)
+	assert.Contains(t, acts, treeRepairGuidance)
+
+	_, _, _, _, _, ok := CoveringStop(nil, nil, []string{"missing"})
+	assert.False(t, ok)
+	root, issueID, pr, step, kind, ok := CoveringStop([]ops.PromotionStop{{
+		Action: ops.PromotionStopTrip, TreeRoot: "epic", IssueID: "task", PR: "9", Step: "land", Kind: "missing-assessment",
+	}}, nil, []string{"task"})
+	require.True(t, ok)
+	assert.Equal(t, "epic", root)
+	assert.Equal(t, "task", issueID)
+	assert.Equal(t, "9", pr)
+	assert.Equal(t, "land", step)
+	assert.Equal(t, "missing-assessment", kind)
+}
