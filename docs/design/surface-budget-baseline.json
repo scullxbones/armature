@@ -2466,6 +2466,7 @@
         "ReconcileResult.Unrecognized",
         "ReconcileWithLocalEvidence",
         "RegisteredPaths",
+        "RemoveAtPath",
         "Resolution",
         "ResolveGitDir",
         "SamePath",
