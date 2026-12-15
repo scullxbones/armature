@@ -119,8 +119,10 @@ func proceedWrite(reload func() (*materialize.Issue, []ops.Op, error), issueID s
 	}
 }
 
+const identicalNoopLine = "no-op: identical payload, nothing appended\n"
+
 func noopResult(issueID string) (any, string, error) {
-	return recordBody(issueID, true), ops.NoOpTransitionLine(), nil
+	return recordBody(issueID, true), identicalNoopLine, nil
 }
 
 func recordBody(issueID string, noop bool) any {
