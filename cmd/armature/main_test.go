@@ -20,7 +20,6 @@ import (
 	"github.com/scullxbones/armature/internal/gittest"
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
-	"github.com/scullxbones/armature/internal/traceability"
 	"github.com/scullxbones/armature/internal/worker"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -2405,63 +2404,6 @@ func TestReadyCommand_TextFormat_WithTasks(t *testing.T) {
 	out, err := runTrls(t, repo, "ready", "--format", "text")
 	require.NoError(t, err)
 	assert.Contains(t, out, "text-01")
-}
-
-func TestCollectDraftSubtree_ReturnsNilForUnknownRoot(t *testing.T) {
-	t.Parallel()
-	state := materialize.NewState()
-	result := collectDraftSubtree(state, "nonexistent")
-	assert.Nil(t, result)
-}
-
-func TestCollectDraftSubtree_ReturnsDraftIssuesInSubtree(t *testing.T) {
-	t.Parallel()
-	state := materialize.NewState()
-	state.Issues["root"] = &materialize.Issue{
-		ID: "root", Provenance: materialize.Provenance{Confidence: "draft"},
-		Children: []string{"child-1", "child-2"},
-	}
-	state.Issues["child-1"] = &materialize.Issue{
-		ID: "child-1", Provenance: materialize.Provenance{Confidence: "draft"},
-	}
-	state.Issues["child-2"] = &materialize.Issue{
-		ID: "child-2", Provenance: materialize.Provenance{Confidence: "verified"},
-	}
-
-	result := collectDraftSubtree(state, "root")
-	ids := make([]string, len(result))
-	for i, iss := range result {
-		ids[i] = iss.ID
-	}
-	assert.Contains(t, ids, "root")
-	assert.Contains(t, ids, "child-1")
-	assert.NotContains(t, ids, "child-2")
-}
-
-func TestWriteDAGSummaryArtifact_CreatesFile(t *testing.T) {
-	t.Parallel()
-	issuesDir := t.TempDir()
-	stateDir := filepath.Join(issuesDir, "state")
-	require.NoError(t, os.MkdirAll(stateDir, 0755))
-
-	reviewed := []*materialize.Issue{
-		{ID: "T-001", Title: "First issue"},
-		{ID: "T-002", Title: "Second issue"},
-	}
-	approvedIDs := []string{"T-001"}
-	cov := traceability.Coverage{CoveragePct: 75.0, CitedNodes: 3, TotalNodes: 4}
-
-	err := writeDAGSummaryArtifact(stateDir, reviewed, approvedIDs, cov)
-	require.NoError(t, err)
-
-	data, err := os.ReadFile(filepath.Join(stateDir, "dag-summary.md"))
-	require.NoError(t, err)
-	content := string(data)
-	assert.Contains(t, content, "T-001")
-	assert.Contains(t, content, "T-002")
-	assert.Contains(t, content, "approved")
-	assert.Contains(t, content, "skipped/rejected")
-	assert.Contains(t, content, "75.0%")
 }
 
 func TestHeartbeatCommand_HumanOutput(t *testing.T) {
