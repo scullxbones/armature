@@ -33,13 +33,7 @@ func TestStaleReviewCmd_StaleSource_NoCacheFile(t *testing.T) {
 	srcDir := filepath.Join(issuesDir, "sources")
 	require.NoError(t, os.MkdirAll(srcDir, 0o755))
 
-	entry := sources.SourceEntry{
-		ID:          "src-001",
-		Fingerprint: "abc123def456",
-	}
-	m := sources.Manifest{}
-	m.Upsert(entry)
-	require.NoError(t, sources.WriteManifest(armIO(), srcDir, m))
+	require.NoError(t, sources.Put(armIO(), srcDir, "src-001", "", "", "abc123def456", "", false, nil))
 
 	buf := new(bytes.Buffer)
 	root := testRootCmd(t)
@@ -65,16 +59,7 @@ func TestStaleReviewCmd_StaleSource_FingerprintMismatch(t *testing.T) {
 	srcDir := filepath.Join(issuesDir, "sources")
 	require.NoError(t, os.MkdirAll(srcDir, 0o755))
 
-	originalContent := []byte("original content")
-	require.NoError(t, sources.WriteCache(armIO(), srcDir, "src-002", originalContent))
-
-	entry := sources.SourceEntry{
-		ID:          "src-002",
-		Fingerprint: "deadbeefdeadbeef",
-	}
-	m := sources.Manifest{}
-	m.Upsert(entry)
-	require.NoError(t, sources.WriteManifest(armIO(), srcDir, m))
+	require.NoError(t, sources.Put(armIO(), srcDir, "src-002", "", "", "deadbeefdeadbeef", "", false, []byte("original content")))
 
 	buf := new(bytes.Buffer)
 	root := testRootCmd(t)
@@ -100,10 +85,8 @@ func TestStaleReviewCmd_MultipleStaleSources(t *testing.T) {
 	srcDir := filepath.Join(issuesDir, "sources")
 	require.NoError(t, os.MkdirAll(srcDir, 0o755))
 
-	m := sources.Manifest{}
-	m.Upsert(sources.SourceEntry{ID: "src-a", Fingerprint: "fp-a"})
-	m.Upsert(sources.SourceEntry{ID: "src-b", Fingerprint: "fp-b"})
-	require.NoError(t, sources.WriteManifest(armIO(), srcDir, m))
+	require.NoError(t, sources.Put(armIO(), srcDir, "src-a", "", "", "fp-a", "", false, nil))
+	require.NoError(t, sources.Put(armIO(), srcDir, "src-b", "", "", "fp-b", "", false, nil))
 
 	buf := new(bytes.Buffer)
 	root := testRootCmd(t)
@@ -128,16 +111,7 @@ func TestStaleReviewCmd_StaleSource_WithCitedIssue(t *testing.T) {
 	srcDir := filepath.Join(issuesDir, "sources")
 	require.NoError(t, os.MkdirAll(srcDir, 0o755))
 
-	cacheContent := []byte("some source content")
-	require.NoError(t, sources.WriteCache(armIO(), srcDir, "src-cite-01", cacheContent))
-
-	fp := sources.Fingerprint(cacheContent)
-	m := sources.Manifest{}
-	m.Upsert(sources.SourceEntry{
-		ID:          "src-cite-01",
-		Fingerprint: fp,
-	})
-	require.NoError(t, sources.WriteManifest(armIO(), srcDir, m))
+	require.NoError(t, sources.Put(armIO(), srcDir, "src-cite-01", "", "", "matches-until-overwrite", "", false, []byte("some source content")))
 
 	_, err = runTrls(t, repo, "sources", "link",
 		"--issue", "task-01",
@@ -145,12 +119,7 @@ func TestStaleReviewCmd_StaleSource_WithCitedIssue(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	m2 := sources.Manifest{}
-	m2.Upsert(sources.SourceEntry{
-		ID:          "src-cite-01",
-		Fingerprint: "mismatched-fingerprint",
-	})
-	require.NoError(t, sources.WriteManifest(armIO(), srcDir, m2))
+	require.NoError(t, sources.Put(armIO(), srcDir, "src-cite-01", "", "", "mismatched-fingerprint", "", false, nil))
 
 	buf := new(bytes.Buffer)
 	root := testRootCmd(t)
@@ -177,14 +146,7 @@ func TestStaleReviewCmd_StaleSource_SyncFailed(t *testing.T) {
 	srcDir := filepath.Join(issuesDir, "sources")
 	require.NoError(t, os.MkdirAll(srcDir, 0o755))
 
-	entry := sources.SourceEntry{
-		ID:          "src-syncfail",
-		Fingerprint: "fp-syncfail",
-		SyncFailed:  true,
-	}
-	m := sources.Manifest{}
-	m.Upsert(entry)
-	require.NoError(t, sources.WriteManifest(armIO(), srcDir, m))
+	require.NoError(t, sources.Put(armIO(), srcDir, "src-syncfail", "", "", "fp-syncfail", "", true, nil))
 
 	buf := new(bytes.Buffer)
 	root := testRootCmd(t)

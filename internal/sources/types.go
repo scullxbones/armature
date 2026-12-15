@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-type SourceEntry struct {
+type record struct {
 	ID           string    `json:"id"`
 	URL          string    `json:"url"`
 	Title        string    `json:"title"`
@@ -18,11 +18,11 @@ type SourceEntry struct {
 	SyncFailed   bool      `json:"sync_failed"`
 }
 
-type Manifest struct {
-	Entries map[string]SourceEntry `json:"entries"`
+type manifest struct {
+	Entries map[string]record `json:"entries"`
 }
 
-func (m *Manifest) Get(id string) (*SourceEntry, bool) {
+func (m *manifest) get(id string) (*record, bool) {
 	if m.Entries == nil {
 		return nil, false
 	}
@@ -33,9 +33,9 @@ func (m *Manifest) Get(id string) (*SourceEntry, bool) {
 	return &e, true
 }
 
-// GetByURL returns the first SourceEntry whose URL matches the given value,
+// GetByURL returns the first record whose URL matches the given value,
 // along with a boolean indicating whether it was found.
-func (m *Manifest) GetByURL(url string) (*SourceEntry, bool) {
+func (m *manifest) getByURL(url string) (*record, bool) {
 	if m.Entries == nil {
 		return nil, false
 	}
@@ -48,22 +48,22 @@ func (m *Manifest) GetByURL(url string) (*SourceEntry, bool) {
 	return nil, false
 }
 
-func (m *Manifest) Upsert(entry SourceEntry) {
+func (m *manifest) upsert(entry record) {
 	if m.Entries == nil {
-		m.Entries = make(map[string]SourceEntry)
+		m.Entries = make(map[string]record)
 	}
 	m.Entries[entry.ID] = entry
 }
 
-func (m *Manifest) Marshal() ([]byte, error) {
+func (m *manifest) marshal() ([]byte, error) {
 	return json.Marshal(m)
 }
 
-func (m *Manifest) Unmarshal(data []byte) error {
+func (m *manifest) unmarshal(data []byte) error {
 	return json.Unmarshal(data, m)
 }
 
 type provider interface {
-	Fetch(ctx context.Context, entry SourceEntry) ([]byte, error)
+	Fetch(ctx context.Context, entry record) ([]byte, error)
 	Type() string
 }

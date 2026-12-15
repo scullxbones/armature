@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
@@ -35,16 +34,7 @@ func TestIssuePolicyLoaderMapsMaterializedIssueAndSources(t *testing.T) {
 	require.NoError(t, os.MkdirAll(issuesDir, 0o755))
 	require.NoError(t, os.MkdirAll(sourcesDir, 0o755))
 
-	manifest := sources.Manifest{}
-	manifest.Upsert(sources.SourceEntry{
-		ID:           "SRC-1",
-		URL:          "docs/spec.md",
-		Title:        "Spec",
-		Fingerprint:  "abc123",
-		LastSynced:   time.Unix(1, 0),
-		ProviderType: "filesystem",
-	})
-	require.NoError(t, sources.WriteManifest(armIO(), sourcesDir, manifest))
+	require.NoError(t, sources.Put(armIO(), sourcesDir, "SRC-1", "docs/spec.md", "Spec", "abc123", "filesystem", false, nil))
 
 	acceptance := json.RawMessage(`["go test ./... passes"]`)
 	require.NoError(t, materialize.WriteIssue(armIO(), issuesDir, materialize.Issue{

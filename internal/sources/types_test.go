@@ -9,17 +9,17 @@ import (
 
 func TestManifestGetByURL(t *testing.T) {
 	t.Parallel()
-	entry := SourceEntry{
+	entry := record{
 		ID:           "src-abc",
 		URL:          "https://example.com/doc",
 		Title:        "Example Document",
 		ProviderType: "github",
 	}
 
-	var m Manifest
-	m.Upsert(entry)
+	var m manifest
+	m.upsert(entry)
 
-	got, ok := m.GetByURL("https://example.com/doc")
+	got, ok := m.getByURL("https://example.com/doc")
 	if !ok {
 		t.Fatal("GetByURL: expected entry not found")
 	}
@@ -27,13 +27,13 @@ func TestManifestGetByURL(t *testing.T) {
 		t.Errorf("ID: got %q, want %q", got.ID, "src-abc")
 	}
 
-	_, ok = m.GetByURL("https://example.com/other")
+	_, ok = m.getByURL("https://example.com/other")
 	if ok {
 		t.Error("GetByURL: expected not found for unknown URL")
 	}
 
-	var empty Manifest
-	_, ok = empty.GetByURL("https://example.com/doc")
+	var empty manifest
+	_, ok = empty.getByURL("https://example.com/doc")
 	if ok {
 		t.Error("GetByURL on empty manifest: expected not found")
 	}
@@ -51,8 +51,8 @@ func TestManifestUnmarshalRejectsMalformedEntries(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var m Manifest
-			if err := m.Unmarshal([]byte(tc.raw)); err == nil {
+			var m manifest
+			if err := m.unmarshal([]byte(tc.raw)); err == nil {
 				t.Fatalf("Unmarshal(%s) succeeded; json.RawMessage would skip this", tc.name)
 			}
 		})
@@ -61,7 +61,7 @@ func TestManifestUnmarshalRejectsMalformedEntries(t *testing.T) {
 
 func TestManifestRoundTrip(t *testing.T) {
 	t.Parallel()
-	entry := SourceEntry{
+	entry := record{
 		ID:           "src-001",
 		URL:          "https://example.com/doc",
 		Title:        "Example Document",
@@ -70,20 +70,20 @@ func TestManifestRoundTrip(t *testing.T) {
 		ProviderType: "github",
 	}
 
-	var m1 Manifest
-	m1.Upsert(entry)
+	var m1 manifest
+	m1.upsert(entry)
 
-	data, err := m1.Marshal()
+	data, err := m1.marshal()
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
 
-	var m2 Manifest
-	if err := m2.Unmarshal(data); err != nil {
+	var m2 manifest
+	if err := m2.unmarshal(data); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
 
-	got, ok := m2.Get(entry.ID)
+	got, ok := m2.get(entry.ID)
 	if !ok {
 		t.Fatalf("Get(%q): entry not found after round-trip", entry.ID)
 	}

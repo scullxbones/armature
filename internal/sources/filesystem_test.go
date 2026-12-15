@@ -28,7 +28,7 @@ func TestFilesystemFetchContent(t *testing.T) {
 	}
 
 	p := &filesystemProvider{fs: portfake.Disk{}}
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-id",
 		URL:          path,
 		ProviderType: "filesystem",
@@ -44,10 +44,10 @@ func TestFilesystemFetchContent(t *testing.T) {
 	}
 }
 
-func TestFilesystemFetchFingerprint(t *testing.T) {
+func TestFilesystemFetchfingerprint(t *testing.T) {
 	t.Parallel()
 	content := []byte("hello armature filesystem provider")
-	expected := Fingerprint(content)
+	expected := fingerprint(content)
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "testfile.txt")
@@ -56,7 +56,7 @@ func TestFilesystemFetchFingerprint(t *testing.T) {
 	}
 
 	p := &filesystemProvider{fs: portfake.Disk{}}
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-fp",
 		URL:          path,
 		ProviderType: "filesystem",
@@ -67,9 +67,9 @@ func TestFilesystemFetchFingerprint(t *testing.T) {
 		t.Fatalf("Fetch() error = %v; want nil", err)
 	}
 
-	gotFP := Fingerprint(got)
+	gotFP := fingerprint(got)
 	if gotFP != expected {
-		t.Errorf("Fingerprint(Fetch()) = %q; want %q", gotFP, expected)
+		t.Errorf("fingerprint(Fetch()) = %q; want %q", gotFP, expected)
 	}
 }
 
@@ -84,7 +84,7 @@ func TestFilesystemFetchEmptyVersionID(t *testing.T) {
 	}
 
 	p := &filesystemProvider{fs: portfake.Disk{}}
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-version",
 		URL:          path,
 		ProviderType: "filesystem",
@@ -95,7 +95,7 @@ func TestFilesystemFetchEmptyVersionID(t *testing.T) {
 		t.Fatalf("Fetch() error = %v; want nil", err)
 	}
 
-	entry.Fingerprint = Fingerprint(data)
+	entry.Fingerprint = fingerprint(data)
 	if entry.Fingerprint == "" {
 		t.Error("expected non-empty fingerprint after computing from fetched content")
 	}
@@ -104,7 +104,7 @@ func TestFilesystemFetchEmptyVersionID(t *testing.T) {
 func TestFilesystemFetchMissingFile(t *testing.T) {
 	t.Parallel()
 	p := &filesystemProvider{fs: portfake.Disk{}}
-	entry := SourceEntry{
+	entry := record{
 		ID:           "missing",
 		URL:          "/nonexistent/path/does_not_exist.txt",
 		ProviderType: "filesystem",

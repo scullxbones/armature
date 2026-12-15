@@ -2120,10 +2120,7 @@ func TestLoadDecomposeSourceContent_SkipsMissingAndLoadsCache(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	sourcesDir := filepath.Join(dir, "sources")
-	require.NoError(t, sources.WriteCache(armIO(), sourcesDir, "prd", []byte("# PRD\n")))
-	m := sources.Manifest{}
-	m.Upsert(sources.SourceEntry{ID: "prd", ProviderType: "filesystem"})
-	require.NoError(t, sources.WriteManifest(armIO(), sourcesDir, m))
+	require.NoError(t, sources.Put(armIO(), sourcesDir, "prd", "", "", "", "filesystem", false, []byte("# PRD\n")))
 
 	got := loadDecomposeSourceContent(dir, []string{"prd", "missing"})
 	require.Len(t, got, 1)

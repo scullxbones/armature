@@ -231,13 +231,9 @@ func sourceSetFromJSON(t *testing.T, data []byte) validate.SourceSet {
 	if len(data) == 0 {
 		return validate.SourceSet{}
 	}
-	var m sources.Manifest
-	if err := m.Unmarshal(data); err != nil {
+	ids, err := sources.Membership(data)
+	if err != nil {
 		return validate.UnreadableSources(err)
-	}
-	ids := make(map[string]struct{}, len(m.Entries))
-	for id := range m.Entries {
-		ids[id] = struct{}{}
 	}
 	return validate.KnownSources(ids)
 }
@@ -260,8 +256,8 @@ func TestValidateSourcesAndDryRun_RejectMalformedManifestEntries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			src := sourceSetFromJSON(t, tc.manifest)
-			var decoded sources.Manifest
-			require.Error(t, decoded.Unmarshal(tc.manifest), "sources.Manifest.Unmarshal must reject a malformed source entry")
+			_, membershipErr := sources.Membership(tc.manifest)
+			require.Error(t, membershipErr, "sources.Manifest.Unmarshal must reject a malformed source entry")
 
 			err := validateSources(plan, src)
 			require.Error(t, err, "validateSources must reject a malformed source entry")

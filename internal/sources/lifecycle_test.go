@@ -13,8 +13,8 @@ import (
 	"github.com/scullxbones/armature/internal/portfake"
 )
 
-func (l *Lifecycle) syncOneFromDisk(ctx context.Context, id string) syncResult {
-	manifest, err := ReadManifest(portfake.IO(), l.manifestPath)
+func (l *lifecycle) syncOneFromDisk(ctx context.Context, id string) syncResult {
+	manifest, err := readManifest(portfake.IO(), l.manifestPath)
 	if err != nil {
 		return syncResult{ID: id, Error: fmt.Errorf("read manifest: %w", err)}
 	}
@@ -25,20 +25,20 @@ func (l *Lifecycle) syncOneFromDisk(ctx context.Context, id string) syncResult {
 	return result
 }
 
-func (l *Lifecycle) verifyOneFromDisk(id string) verifyResult {
-	manifest, err := ReadManifest(portfake.IO(), l.manifestPath)
+func (l *lifecycle) verifyOneFromDisk(id string) verifyResult {
+	manifest, err := readManifest(portfake.IO(), l.manifestPath)
 	if err != nil {
-		return verifyResult{ID: id, Status: VerifyError, Error: err}
+		return verifyResult{ID: id, Status: verifyError, Error: err}
 	}
 	return l.verifyEntry(&manifest, id)
 }
 
-func (l *Lifecycle) isFreshFromDisk(id string) (bool, error) {
+func (l *lifecycle) isFreshFromDisk(id string) (bool, error) {
 	result := l.verifyOneFromDisk(id)
 	if result.Error != nil {
 		return false, result.Error
 	}
-	return result.Status == VerifyOK, nil
+	return result.Status == verifyOK, nil
 }
 
 type MockProvider struct {
@@ -46,7 +46,7 @@ type MockProvider struct {
 	err  error
 }
 
-func (m *MockProvider) Fetch(ctx context.Context, entry SourceEntry) ([]byte, error) {
+func (m *MockProvider) Fetch(ctx context.Context, entry record) ([]byte, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -103,16 +103,16 @@ func TestDefaultProviderRegistry_ProviderForType(t *testing.T) {
 func TestLifecycleRegister_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	lc := NewLifecycle(portfake.IO(), dir)
+	lc := openLifecycle(portfake.IO(), dir)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
 		ProviderType: "filesystem",
 	}
 
-	registered, err := lc.Register(entry)
+	registered, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestLifecycleRegister_REQ_ARCHIMP_S18_T2(t *testing.T) {
 		t.Errorf("ID mismatch: got %q, want %q", registered.ID, entry.ID)
 	}
 
-	retrieved, err := lc.Get(entry.ID)
+	retrieved, err := lc.get(entry.ID)
 	if err != nil {
 		t.Fatalf("Get failed: %v", err)
 	}
@@ -141,13 +141,13 @@ func TestLifecycleSync_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	}
 	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
 		ProviderType: "mock",
 	}
-	_, err := lc.Register(entry)
+	_, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestLifecycleSync_REQ_ARCHIMP_S18_T2(t *testing.T) {
 		t.Error("result Fingerprint is empty")
 	}
 
-	retrieved, err := lc.Get("test-1")
+	retrieved, err := lc.get("test-1")
 	if err != nil {
 		t.Fatalf("Get failed: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestLifecycleSync_UsesInjectedClock_REQ_NOCOMMENTS(t *testing.T) {
 	fixed := time.Date(2026, 9, 28, 17, 0, 0, 0, time.UTC)
 	lc.now = fixed.Unix
 
-	if _, err := lc.Register(SourceEntry{
+	if _, err := lc.register(record{
 		ID: "test-clock", URL: "https://example.com/doc", Title: "Clock Doc", ProviderType: "mock",
 	}); err != nil {
 		t.Fatalf("Register failed: %v", err)
@@ -205,7 +205,7 @@ func TestLifecycleSync_UsesInjectedClock_REQ_NOCOMMENTS(t *testing.T) {
 	if !result.LastSynced.Equal(fixed) {
 		t.Errorf("result LastSynced: got %v, want %v", result.LastSynced, fixed)
 	}
-	retrieved, err := lc.Get("test-clock")
+	retrieved, err := lc.get("test-clock")
 	if err != nil {
 		t.Fatalf("Get failed: %v", err)
 	}
@@ -226,13 +226,13 @@ func TestLifecycleSyncError_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	}
 	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
 		ProviderType: "mock",
 	}
-	_, err := lc.Register(entry)
+	_, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
@@ -244,7 +244,7 @@ func TestLifecycleSyncError_REQ_ARCHIMP_S18_T2(t *testing.T) {
 		t.Fatal("expected Sync to fail but it didn't")
 	}
 
-	retrieved, err := lc.Get("test-1")
+	retrieved, err := lc.get("test-1")
 	if err != nil {
 		t.Fatalf("Get failed: %v", err)
 	}
@@ -266,20 +266,20 @@ func TestLifecycleSyncAll_REQ_ARCHIMP_S18_T2(t *testing.T) {
 
 	for i := 1; i <= 3; i++ {
 		id := "test-" + string(rune(48+i))
-		entry := SourceEntry{
+		entry := record{
 			ID:           id,
 			URL:          "https://example.com/doc" + string(rune(48+i)),
 			Title:        "Test Document " + string(rune(48+i)),
 			ProviderType: "mock",
 		}
-		_, err := lc.Register(entry)
+		_, err := lc.register(entry)
 		if err != nil {
 			t.Fatalf("Register failed: %v", err)
 		}
 	}
 
 	ctx := context.Background()
-	results, err := lc.SyncAll(ctx)
+	results, err := lc.syncAll(ctx)
 
 	if err != nil {
 		t.Fatalf("SyncAll failed: %v", err)
@@ -306,13 +306,13 @@ func TestLifecycleVerify_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	}
 	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
 		ProviderType: "mock",
 	}
-	_, err := lc.Register(entry)
+	_, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
@@ -324,15 +324,15 @@ func TestLifecycleVerify_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	}
 
 	verifyResult := lc.verifyOneFromDisk("test-1")
-	if verifyResult.Status != VerifyOK {
-		t.Errorf("expected VerifyOK, got %v", verifyResult.Status)
+	if verifyResult.Status != verifyOK {
+		t.Errorf("expected verifyOK, got %v", verifyResult.Status)
 	}
 	if verifyResult.Error != nil {
 		t.Errorf("Verify error: %v", verifyResult.Error)
 	}
 }
 
-func TestLifecycleVerifyStale_REQ_ARCHIMP_S18_T2(t *testing.T) {
+func TestLifecycleverifyStale_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
@@ -343,43 +343,43 @@ func TestLifecycleVerifyStale_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	}
 	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
 		ProviderType: "mock",
 		SyncFailed:   true,
 	}
-	_, err := lc.Register(entry)
+	_, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
 
 	verifyResult := lc.verifyOneFromDisk("test-1")
-	if verifyResult.Status != VerifyStale {
-		t.Errorf("expected VerifyStale, got %v", verifyResult.Status)
+	if verifyResult.Status != verifyStale {
+		t.Errorf("expected verifyStale, got %v", verifyResult.Status)
 	}
 }
 
-func TestLifecycleVerifyMissing_REQ_ARCHIMP_S18_T2(t *testing.T) {
+func TestLifecycleverifyMissing_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	lc := NewLifecycle(portfake.IO(), dir)
+	lc := openLifecycle(portfake.IO(), dir)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
 		ProviderType: "filesystem",
 	}
-	_, err := lc.Register(entry)
+	_, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
 
 	verifyResult := lc.verifyOneFromDisk("test-1")
-	if verifyResult.Status != VerifyMissing {
-		t.Errorf("expected VerifyMissing, got %v", verifyResult.Status)
+	if verifyResult.Status != verifyMissing {
+		t.Errorf("expected verifyMissing, got %v", verifyResult.Status)
 	}
 }
 
@@ -394,13 +394,13 @@ func TestLifecycleIsFresh_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	}
 	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
 		ProviderType: "mock",
 	}
-	_, err := lc.Register(entry)
+	_, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
@@ -423,23 +423,23 @@ func TestLifecycleIsFresh_REQ_ARCHIMP_S18_T2(t *testing.T) {
 func TestLifecycleListAll_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	lc := NewLifecycle(portfake.IO(), dir)
+	lc := openLifecycle(portfake.IO(), dir)
 
 	for i := 1; i <= 3; i++ {
 		id := "test-" + string(rune(48+i))
-		entry := SourceEntry{
+		entry := record{
 			ID:           id,
 			URL:          "https://example.com/doc" + string(rune(48+i)),
 			Title:        "Test Document " + string(rune(48+i)),
 			ProviderType: "filesystem",
 		}
-		_, err := lc.Register(entry)
+		_, err := lc.register(entry)
 		if err != nil {
 			t.Fatalf("Register failed: %v", err)
 		}
 	}
 
-	entries, err := lc.ListAll()
+	entries, err := lc.listAll()
 	if err != nil {
 		t.Fatalf("ListAll failed: %v", err)
 	}
@@ -451,20 +451,20 @@ func TestLifecycleListAll_REQ_ARCHIMP_S18_T2(t *testing.T) {
 func TestLifecycleGet_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	lc := NewLifecycle(portfake.IO(), dir)
+	lc := openLifecycle(portfake.IO(), dir)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
 		ProviderType: "filesystem",
 	}
-	_, err := lc.Register(entry)
+	_, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
 
-	retrieved, err := lc.Get("test-1")
+	retrieved, err := lc.get("test-1")
 	if err != nil {
 		t.Fatalf("Get failed: %v", err)
 	}
@@ -479,9 +479,9 @@ func TestLifecycleGet_REQ_ARCHIMP_S18_T2(t *testing.T) {
 func TestLifecycleRoundTripJSON_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	lc := NewLifecycle(portfake.IO(), dir)
+	lc := openLifecycle(portfake.IO(), dir)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
@@ -491,12 +491,12 @@ func TestLifecycleRoundTripJSON_REQ_ARCHIMP_S18_T2(t *testing.T) {
 		SyncFailed:   false,
 	}
 
-	_, err := lc.Register(entry)
+	_, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
 
-	retrieved, err := lc.Get(entry.ID)
+	retrieved, err := lc.get(entry.ID)
 	if err != nil {
 		t.Fatalf("Get failed: %v", err)
 	}
@@ -524,7 +524,7 @@ func TestLifecycleRoundTripJSON_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	}
 }
 
-func TestLifecycleVerifyChanged_REQ_ARCHIMP_S18_T2(t *testing.T) {
+func TestLifecycleverifyChanged_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
@@ -535,26 +535,26 @@ func TestLifecycleVerifyChanged_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	}
 	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "changed-1",
 		URL:          "https://example.com/doc",
 		Title:        "Changing Document",
 		ProviderType: "mock",
 	}
-	if _, err := lc.Register(entry); err != nil {
+	if _, err := lc.register(entry); err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
 	if result := lc.syncOneFromDisk(context.Background(), entry.ID); result.Error != nil {
 		t.Fatalf("Sync failed: %v", result.Error)
 	}
 
-	if err := WriteCache(portfake.IO(), dir, entry.ID, []byte("tampered content")); err != nil {
-		t.Fatalf("WriteCache failed: %v", err)
+	if err := writeCache(portfake.IO(), dir, entry.ID, []byte("tampered content")); err != nil {
+		t.Fatalf("writeCache failed: %v", err)
 	}
 
 	result := lc.verifyOneFromDisk(entry.ID)
-	if result.Status != VerifyChanged {
-		t.Fatalf("expected VerifyChanged, got %v", result.Status)
+	if result.Status != verifyChanged {
+		t.Fatalf("expected verifyChanged, got %v", result.Status)
 	}
 	if result.Stored == "" || result.Current == "" {
 		t.Errorf("expected Stored and Current fingerprints populated, got stored=%q current=%q", result.Stored, result.Current)
@@ -577,12 +577,12 @@ func TestLifecycleSyncAll_PartialFailure_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
 	for id, provider := range map[string]string{"good-1": "mock", "bad-1": "failing"} {
-		if _, err := lc.Register(SourceEntry{ID: id, URL: "https://example.com/" + id, Title: id, ProviderType: provider}); err != nil {
+		if _, err := lc.register(record{ID: id, URL: "https://example.com/" + id, Title: id, ProviderType: provider}); err != nil {
 			t.Fatalf("Register %s failed: %v", id, err)
 		}
 	}
 
-	results, err := lc.SyncAll(context.Background())
+	results, err := lc.syncAll(context.Background())
 	if err != nil {
 		t.Fatalf("SyncAll with partial success must return nil error, got: %v", err)
 	}
@@ -614,12 +614,12 @@ func TestLifecycleSyncAll_AllFail_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	lc := newLifecycle(portfake.Disk{}, dir, registry, "", nil)
 
 	for _, id := range []string{"bad-1", "bad-2"} {
-		if _, err := lc.Register(SourceEntry{ID: id, URL: "https://example.com/" + id, Title: id, ProviderType: "failing"}); err != nil {
+		if _, err := lc.register(record{ID: id, URL: "https://example.com/" + id, Title: id, ProviderType: "failing"}); err != nil {
 			t.Fatalf("Register %s failed: %v", id, err)
 		}
 	}
 
-	results, err := lc.SyncAll(context.Background())
+	results, err := lc.syncAll(context.Background())
 	if err == nil {
 		t.Fatal("SyncAll with all sources failing must return an error")
 	}
@@ -643,8 +643,8 @@ func TestLifecycleFilesystemProviderEndToEnd_REQ_ARCHIMP_S18_T2(t *testing.T) {
 		t.Fatalf("write source file: %v", err)
 	}
 
-	lc := NewLifecycle(portfake.IO(), dir)
-	if _, err := lc.Register(SourceEntry{ID: "fs-1", URL: srcFile, Title: "Local Doc", ProviderType: "filesystem"}); err != nil {
+	lc := openLifecycle(portfake.IO(), dir)
+	if _, err := lc.register(record{ID: "fs-1", URL: srcFile, Title: "Local Doc", ProviderType: "filesystem"}); err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
 
@@ -660,10 +660,10 @@ func TestLifecycleFilesystemProviderEndToEnd_REQ_ARCHIMP_S18_T2(t *testing.T) {
 	}
 
 	verify := lc.verifyOneFromDisk("fs-1")
-	if verify.Status != VerifyOK {
-		t.Errorf("expected VerifyOK after sync, got %v", verify.Status)
+	if verify.Status != verifyOK {
+		t.Errorf("expected verifyOK after sync, got %v", verify.Status)
 	}
-	content, err := lc.Content("fs-1")
+	content, err := lc.content("fs-1")
 	if err != nil || string(content) != "# local doc\n" {
 		t.Errorf("Content mismatch: %q err=%v", content, err)
 	}
@@ -694,16 +694,16 @@ func TestLifecycleRegisterWithAutoCommit_REQ_LNGHZN_B1(t *testing.T) {
 	worktreeDir := t.TempDir()
 	fc := &MockFileCommitter{}
 
-	lc := NewLifecycleWithCommitter(portfake.IO(), dir, worktreeDir, fc)
+	lc := openLifecycleWithCommitter(portfake.IO(), dir, worktreeDir, fc)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
 		ProviderType: "filesystem",
 	}
 
-	_, err := lc.Register(entry)
+	_, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
@@ -732,13 +732,13 @@ func TestLifecycleSyncAllWithAutoCommit_REQ_LNGHZN_B1(t *testing.T) {
 	}
 	lc := newLifecycle(portfake.Disk{}, dir, registry, worktreeDir, fc)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
 		ProviderType: "mock",
 	}
-	_, err := lc.Register(entry)
+	_, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
@@ -746,7 +746,7 @@ func TestLifecycleSyncAllWithAutoCommit_REQ_LNGHZN_B1(t *testing.T) {
 	fc.commits = nil
 
 	ctx := context.Background()
-	results, err := lc.SyncAll(ctx)
+	results, err := lc.syncAll(ctx)
 	if err != nil {
 		t.Fatalf("SyncAll failed: %v", err)
 	}
@@ -795,13 +795,13 @@ func TestLifecycleSyncWithAutoCommit_REQ_LNGHZN_B1(t *testing.T) {
 	}
 	lc := newLifecycle(portfake.Disk{}, dir, registry, worktreeDir, fc)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
 		ProviderType: "mock",
 	}
-	_, err := lc.Register(entry)
+	_, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
@@ -847,16 +847,16 @@ func TestLifecycleNoAutoCommitWhenWorktreePathEmpty_REQ_LNGHZN_B1(t *testing.T) 
 	dir := t.TempDir()
 	fc := &MockFileCommitter{}
 
-	lc := NewLifecycleWithCommitter(portfake.IO(), dir, "", fc)
+	lc := openLifecycleWithCommitter(portfake.IO(), dir, "", fc)
 
-	entry := SourceEntry{
+	entry := record{
 		ID:           "test-1",
 		URL:          "https://example.com/doc",
 		Title:        "Test Document",
 		ProviderType: "filesystem",
 	}
 
-	_, err := lc.Register(entry)
+	_, err := lc.register(entry)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}

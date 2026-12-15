@@ -262,8 +262,8 @@ func TestParseManifestMalformedEntriesStillE7_REQ_AGTFND(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			manifest := readFindingsFixture(t, tc.file)
-			var decoded sources.Manifest
-			require.Error(t, decoded.Unmarshal(manifest), "sources.Manifest.Unmarshal must reject %s; json.RawMessage would skip", tc.file)
+			_, err := sources.Membership(manifest)
+			require.Error(t, err, "sources.Manifest.Unmarshal must reject %s; json.RawMessage would skip", tc.file)
 
 			result := Validate(factsFromIssues(makeState(&materialize.Issue{ID: "TSK-1", Type: "task"}).Issues, 0), Options{Sources: sourceSetFromJSON(t, manifest)})
 			hit := requireFindingPrefix(t, result, "E7", "error", prefix)

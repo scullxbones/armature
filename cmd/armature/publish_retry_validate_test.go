@@ -115,19 +115,19 @@ func TestOverlayIncludesRemoteSources_REQ_PUBLISH_VALIDATE(t *testing.T) {
 	require.NoError(t, err)
 
 	staleID := "00000000-0000-0000-0000-000000000001"
-	stale := sources.Manifest{}
-	stale.Upsert(sources.SourceEntry{ID: staleID, Title: "stale-local"})
-	require.NoError(t, sources.WriteManifest(armIO(), filepath.Join(worktree, "sources"), stale))
+	require.NoError(t, sources.Put(armIO(), filepath.Join(worktree, "sources"), staleID, "", "stale-local", "", "", false, nil))
 
 	gc := adapters.New(worktree)
 	valCtx, cleanup, err := contextWithPublishedOps(&config.Context{IssuesDir: worktree}, gc)
 	require.NoError(t, err)
 	t.Cleanup(cleanup)
 
-	got, err := sources.ReadManifest(armIO(), filepath.Join(valCtx.IssuesDir, "sources"))
+	data, err := os.ReadFile(filepath.Join(valCtx.IssuesDir, "sources", "manifest.json"))
 	require.NoError(t, err)
-	_, ok := got.Get(sourceID)
+	got, err := sources.Membership(data)
+	require.NoError(t, err)
+	_, ok := got[sourceID]
 	assert.True(t, ok, "overlay must union remote sources/manifest.json into the candidate graph")
-	_, ok = got.Get(staleID)
+	_, ok = got[staleID]
 	assert.True(t, ok, "local source entries must remain after remote overlay")
 }
