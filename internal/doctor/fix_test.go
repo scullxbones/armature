@@ -548,11 +548,59 @@ func TestDoctorFix_REQ_TOPTIER_S4_T2(t *testing.T) {
 func TestDoctorStatusMoveRefusesUnlisted_REQ_STATUSMACHINE(t *testing.T) {
 	t.Parallel()
 	done := &materialize.Issue{Status: ops.StatusDone, ClaimedBy: "w"}
-	assert.Empty(t, releaseExpiredClaim("D", done, "doctor", 10).Ops)
-	assert.Empty(t, blockStarvedInProgress("B", &materialize.Issue{Status: ops.StatusOpen}, "doctor", 10).Ops)
-	assert.Empty(t, releaseMissingWorktreeClaim("M", done, "doctor", 10).Ops)
+	claimedRule, ok := ruleFor(ops.StatusClaimed, true, false, bindAny)
+	require.True(t, ok)
+	blockedRule, ok := ruleFor(ops.StatusInProgress, true, false, bindAny)
+	require.True(t, ok)
+	assert.Empty(t, statusFix(claimedRule, "D", done, "doctor", 10).Ops)
+	assert.Empty(t, statusFix(blockedRule, "B", &materialize.Issue{Status: ops.StatusOpen}, "doctor", 10).Ops)
+	_, ok = ruleFor(ops.StatusDone, false, true, bindNone)
+	assert.False(t, ok)
 
-	claimed := releaseExpiredClaim("C", &materialize.Issue{Status: ops.StatusClaimed, ClaimedBy: "w"}, "doctor", 10)
+	claimed := statusFix(claimedRule, "C", &materialize.Issue{Status: ops.StatusClaimed, ClaimedBy: "w"}, "doctor", 10)
 	require.NotEmpty(t, claimed.Ops)
 	assert.Equal(t, ops.StatusOpen, claimed.Ops[0].Payload.To)
+}
+
+func TestPlanFixes_SortedAcrossMapIteration(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1_700_000_000, 0)
+	expired := now.Unix() - 7200
+	issues := map[string]*materialize.Issue{
+		"d": {Status: ops.StatusClaimed, ClaimedBy: "w", ClaimedAt: expired, ClaimTTL: 60},
+		"b": {Status: ops.StatusInProgress, ClaimedBy: "w", ClaimedAt: expired, ClaimTTL: 60},
+		"c": {Status: ops.StatusClaimed, ClaimedBy: "w", ClaimedAt: expired, ClaimTTL: 60},
+		"a": {Status: ops.StatusInProgress, ClaimedBy: "w", ClaimedAt: expired, ClaimTTL: 60},
+	}
+	var first []string
+	for i := 0; i < 20; i++ {
+		got := fixIDs(PlanFixes(portfake.IO(), issues, "doctor", now, ""))
+		if i == 0 {
+			first = got
+			continue
+		}
+		assert.Equal(t, first, got)
+	}
+	assert.Equal(t, []string{"a", "b", "c", "d"}, first)
+}
+
+func TestPlanFixes_ListFailureKeepsClaimedBeforeInProgress(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1_700_000_000, 0)
+	expired := now.Unix() - 7200
+	issues := map[string]*materialize.Issue{
+		"m": {Status: ops.StatusClaimed, ClaimedBy: "doctor", ClaimedAt: expired, ClaimTTL: 60},
+		"a": {Status: ops.StatusInProgress, ClaimedBy: "doctor", ClaimedAt: expired, ClaimTTL: 60},
+		"z": {Status: ops.StatusClaimed, ClaimedBy: "doctor", ClaimedAt: now.Unix() - 30, ClaimTTL: 60},
+	}
+	actions := PlanFixes(portfake.IO(), issues, "doctor", now, t.TempDir())
+	assert.Equal(t, []string{"m", "a"}, fixIDs(actions))
+}
+
+func fixIDs(actions []FixAction) []string {
+	ids := make([]string, 0, len(actions))
+	for _, action := range actions {
+		ids = append(ids, action.IssueID)
+	}
+	return ids
 }
