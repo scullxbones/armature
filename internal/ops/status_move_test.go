@@ -59,7 +59,7 @@ func TestTransitionMoves_REQ_STATUSMACHINE(t *testing.T) {
 func TestStatusMoveCounts_REQ_STATUSMACHINE(t *testing.T) {
 	t.Parallel()
 	counts := map[string]int{}
-	for _, move := range statusMoves {
+	for _, move := range buildStatusMoves() {
 		counts[move.command]++
 	}
 	if counts[moveClaim] != 6 || counts[moveReopen] != 5 || counts[moveMerged] != 1 || counts[moveDoctor] != 2 || counts[moveTransition] != 35 {
@@ -70,7 +70,7 @@ func TestStatusMoveCounts_REQ_STATUSMACHINE(t *testing.T) {
 func TestStatusDiagramListsEveryMove(t *testing.T) {
 	t.Parallel()
 	diagram := statusDiagram()
-	for _, move := range statusMoves {
+	for _, move := range buildStatusMoves() {
 		line := fmt.Sprintf("%s --> %s: %s", mermaidStatus(move.from), mermaidStatus(move.to), move.command)
 		if !strings.Contains(diagram, line) {
 			t.Fatalf("diagram missing %s\n%s", line, diagram)
@@ -81,7 +81,7 @@ func TestStatusDiagramListsEveryMove(t *testing.T) {
 func statusDiagram() string {
 	var b strings.Builder
 	b.WriteString("stateDiagram-v2\n")
-	for _, move := range statusMoves {
+	for _, move := range buildStatusMoves() {
 		fmt.Fprintf(&b, "  %s --> %s: %s\n", mermaidStatus(move.from), mermaidStatus(move.to), move.command)
 	}
 	return b.String()

@@ -19,6 +19,7 @@ import (
 // one of the seven known statuses.
 // The proof run is `go test -rapid.checks=1000`.
 func TestIssueLeaseStateMachine(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		m := &leaseMachine{
 			createdAt: map[string]int64{},
@@ -42,10 +43,12 @@ type leaseMachine struct {
 	seq       int
 }
 
-var drawnStatuses = []string{
-	"", "bogus",
-	ops.StatusOpen, ops.StatusClaimed, ops.StatusInProgress,
-	ops.StatusDone, ops.StatusMerged, ops.StatusBlocked, ops.StatusCancelled,
+func drawnStatuses() []string {
+	return []string{
+		"", "bogus",
+		ops.StatusOpen, ops.StatusClaimed, ops.StatusInProgress,
+		ops.StatusDone, ops.StatusMerged, ops.StatusBlocked, ops.StatusCancelled,
+	}
 }
 
 func (m *leaseMachine) Create(t *rapid.T) {
@@ -82,7 +85,7 @@ func (m *leaseMachine) Heartbeat(t *rapid.T) {
 
 func (m *leaseMachine) Transition(t *rapid.T) {
 	id := m.pickIssue(t)
-	m.log = append(m.log, transitionOp(id, m.stamp(t, id), m.worker(t), rapid.SampledFrom(drawnStatuses).Draw(t, "to"), ""))
+	m.log = append(m.log, transitionOp(id, m.stamp(t, id), m.worker(t), rapid.SampledFrom(drawnStatuses()).Draw(t, "to"), ""))
 }
 
 func (m *leaseMachine) Reopen(t *rapid.T) {
@@ -93,7 +96,7 @@ func (m *leaseMachine) Reopen(t *rapid.T) {
 func (m *leaseMachine) Compensate(t *rapid.T) {
 	id := m.pickIssue(t)
 	token := rapid.SampledFrom([]string{"", "tok-other", m.heldToken(id)}).Draw(t, "ifToken")
-	m.log = append(m.log, transitionOp(id, m.stamp(t, id), m.worker(t), rapid.SampledFrom(drawnStatuses).Draw(t, "to"), token))
+	m.log = append(m.log, transitionOp(id, m.stamp(t, id), m.worker(t), rapid.SampledFrom(drawnStatuses()).Draw(t, "to"), token))
 }
 
 func (m *leaseMachine) Check(t *rapid.T) {
@@ -101,12 +104,7 @@ func (m *leaseMachine) Check(t *rapid.T) {
 	claim.SortForReplay(ordered)
 	state := NewState()
 	for i, op := range ordered {
-		prev := state.Issues[op.TargetID]
-		var before *Issue
-		if prev != nil {
-			copied := *prev
-			before = &copied
-		}
+		before := copyIssue(state.Issues[op.TargetID])
 		if err := state.ApplyOp(op); err != nil && !sameIssue(before, state.Issues[op.TargetID]) {
 			t.Fatalf("%s %s rejected but changed state", op.Type, op.TargetID)
 		}
@@ -171,9 +169,20 @@ func replayLog(log []ops.Op) *State {
 	claim.SortForReplay(ordered)
 	state := NewState()
 	for _, op := range ordered {
-		_ = state.ApplyOp(op)
+		before := copyIssue(state.Issues[op.TargetID])
+		if err := state.ApplyOp(op); err != nil && !sameIssue(before, state.Issues[op.TargetID]) {
+			return state
+		}
 	}
 	return state
+}
+
+func copyIssue(issue *Issue) *Issue {
+	if issue == nil {
+		return nil
+	}
+	copied := *issue
+	return &copied
 }
 
 func assertLeaseFold(t *rapid.T, state *State, owners map[string]claim.Lease) {

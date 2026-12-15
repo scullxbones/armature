@@ -18,8 +18,6 @@ const (
 	moveDoctor     = "doctor"
 )
 
-var statusMoves = buildStatusMoves()
-
 func buildStatusMoves() []statusMove {
 	var out []statusMove
 	for _, from := range []string{StatusOpen, StatusClaimed, StatusInProgress, StatusBlocked, StatusCancelled, StatusMerged} {
@@ -75,7 +73,7 @@ func MergedMove(from string) bool { return allows(moveMerged, from, StatusMerged
 func DoctorMove(from, to string) bool { return allows(moveDoctor, from, to) }
 
 func allows(command, from, to string) bool {
-	for _, move := range statusMoves {
+	for _, move := range buildStatusMoves() {
 		if move.command == command && move.from == from && move.to == to {
 			return true
 		}
