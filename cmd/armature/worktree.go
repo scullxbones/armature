@@ -216,62 +216,15 @@ func worktreeListRows(result worktree.ReconcileResult) []worktreeRow {
 }
 
 func writeWorktreeGCEnvelope(cmd *cobra.Command, removed, skipped, failed, ambiguous []string, dryRun bool) error {
-	removedAction := "removed"
-	if dryRun {
-		removedAction = "would_remove"
-	}
-	rows := make([]worktreeRow, 0, len(removed)+len(skipped)+len(failed)+len(ambiguous))
-	for _, id := range removed {
-		rows = append(rows, worktreeRow{ID: id, Action: removedAction})
-	}
-	if !dryRun {
-		for _, id := range skipped {
-			rows = append(rows, worktreeRow{ID: id, Action: "skipped"})
-		}
-		for _, id := range failed {
-			rows = append(rows, worktreeRow{ID: id, Action: "failed"})
-		}
-	}
-	for _, id := range ambiguous {
-		rows = append(rows, worktreeRow{ID: id, Action: "ambiguous"})
-	}
-	help := []string{"arm worktree list classifies bound, orphan, ghost, and gc-ready worktrees"}
-	switch {
-	case len(rows) == 0 && dryRun:
-		help = []string{"dry-run: no worktrees would be removed", help[0]}
-	case len(rows) == 0:
-		help = []string{"no worktrees removed", help[0]}
-	case dryRun:
-		help = []string{"dry-run: no worktrees were removed", help[0]}
-	}
+	rows, help, adjuncts := worktree.GCEnvelope(removed, skipped, failed, ambiguous, dryRun)
 	return writeCommandEnvelope(cmd.OutOrStdout(), "worktrees", rows, help, func(env *output.Envelope) error {
-		if dryRun {
-			if err := env.AddAdjunct("dry_run", true); err != nil {
-				return err
-			}
-			if err := addSliceCountAdjuncts(env, "would_remove", removed); err != nil {
-				return err
-			}
-		} else {
-			if err := addSliceCountAdjuncts(env, "removed", removed); err != nil {
-				return err
-			}
-			if err := addSliceCountAdjuncts(env, "skipped", skipped); err != nil {
-				return err
-			}
-			if err := addSliceCountAdjuncts(env, "failed", failed); err != nil {
+		for key, value := range adjuncts {
+			if err := env.AddAdjunct(key, value); err != nil {
 				return err
 			}
 		}
-		return addSliceCountAdjuncts(env, "ambiguous", ambiguous)
+		return nil
 	})
-}
-
-func addSliceCountAdjuncts(env *output.Envelope, key string, ids []string) error {
-	if err := env.AddAdjunct(key, ids); err != nil {
-		return err
-	}
-	return env.AddAdjunct(key+"_count", len(ids))
 }
 
 func writeWorktreeListEnvelope(cmd *cobra.Command, result worktree.ReconcileResult) error {
