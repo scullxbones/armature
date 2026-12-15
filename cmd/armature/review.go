@@ -123,6 +123,33 @@ The bundle is output as JSON to stdout or to a file specified by --output.`,
 }
 
 func runReviewPrepare(cmd *cobra.Command, issueID, base, head, outputFile string) error {
+	if err := reviewPrepareArgs(issueID, base, head); err != nil {
+		return err
+	}
+	issue, title, issueType, outcome, err := reviewPrepareIssue(cmd, issueID)
+	if err != nil {
+		return err
+	}
+	ctx := currentCtx(cmd)
+	body, line, bundleID, err := review.PlanPrepare(
+		adapters.New(ctx.RepoPath),
+		issueID, base, head, outputFile,
+		structuredFormat(cmd),
+		issue, title, issueType, outcome, ctx.IssuesDir,
+		func() (string, string, func() string, error) {
+			return resolveReviewPrepareBinding(cmd)
+		},
+		func() ([]byte, error) {
+			return readReviewGateRecords(ctx.IssuesDir)
+		},
+	)
+	if err != nil {
+		return err
+	}
+	return writeReviewPrepare(cmd, outputFile, issueID, line, bundleID, body)
+}
+
+func reviewPrepareArgs(issueID, base, head string) error {
 	if issueID == "" {
 		return fmt.Errorf("--issue is required")
 	}
@@ -132,74 +159,66 @@ func runReviewPrepare(cmd *cobra.Command, issueID, base, head, outputFile string
 	if head == "" {
 		return fmt.Errorf("--head is required")
 	}
+	return nil
+}
 
-	ctx := currentCtx(cmd)
-
-	store := newSnapshotStore(ctx)
-	snap, err := store.Load(cmd.Context())
+func reviewPrepareIssue(cmd *cobra.Command, issueID string) (*review.IssueData, string, string, string, error) {
+	snap, err := newSnapshotStore(currentCtx(cmd)).Load(cmd.Context())
 	if err != nil {
-		return fmt.Errorf("load snapshot: %w", err)
+		return nil, "", "", "", fmt.Errorf("load snapshot: %w", err)
 	}
-
 	issuePtr, ok := snap.Issues[issueID]
 	if !ok || issuePtr == nil {
-		return fmt.Errorf("issue %q not found", issueID)
+		return nil, "", "", "", nil
 	}
 	issue := *issuePtr
+	return &review.IssueData{
+		DefinitionOfDone: issue.DefinitionOfDone,
+		Scope:            issue.Scope,
+		Acceptance:       string(issue.Acceptance),
+	}, issue.Title, issue.Type, issue.Outcome, nil
+}
 
-	title := issue.Title
-	scope := issue.Scope
-
-	criteria, err := review.ParseAcceptanceCriteria(issue.Acceptance)
+func resolveReviewPrepareBinding(cmd *cobra.Command) (string, string, func() string, error) {
+	binding, err := harnesshook.ResolveBindingFromDir(invocationRepoPath(cmd))
 	if err != nil {
-		return fmt.Errorf("failed to parse acceptance criteria: %w", err)
+		return "", "", nil, err
 	}
+	return binding.GitDir, binding.IssueID, func() string {
+		return issueBindingFromGitDirOrEnvLookup(binding.GitDir, envFrom(cmd))
+	}, nil
+}
 
-	git := adapters.New(ctx.RepoPath)
-
-	invocationPath := invocationRepoPath(cmd)
-	binding, err := harnesshook.ResolveBindingFromDir(invocationPath)
+func readReviewGateRecords(issuesDir string) ([]byte, error) {
+	evs, err := ops.ReadAllGateEvidence(armIO(), filepath.Join(issuesDir, "ops"))
 	if err != nil {
-		return fmt.Errorf("resolve git dir for activity log: %w", err)
+		return nil, fmt.Errorf("read gate evidence: %w", err)
 	}
-	resolvedIssueID := binding.IssueID
-	if resolvedIssueID == "" && binding.GitDir != "" {
-		resolvedIssueID = issueBindingFromGitDirOrEnvLookup(binding.GitDir, envFrom(cmd))
-	}
-	activityLogPath := ""
-	if binding.GitDir != "" && resolvedIssueID == issueID {
-		activityLogPath = filepath.Join(binding.GitDir, "armature-activity.log")
-	}
-
-	bundle, err := review.Prepare(git, issueID, title, issue.DefinitionOfDone, issue.Type, issue.Outcome, scope, criteria, base, head, activityLogPath)
+	records, err := json.Marshal(evs)
 	if err != nil {
-		return fmt.Errorf("prepare review bundle: %w", err)
+		return nil, fmt.Errorf("read gate evidence: %w", err)
 	}
-	if err := attachReviewGateEvidence(bundle, ctx.IssuesDir); err != nil {
-		return fmt.Errorf("attach gate evidence: %w", err)
-	}
+	return records, nil
+}
 
-	bundleJSON, err := json.MarshalIndent(bundle, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal bundle to JSON: %w", err)
-	}
-
+func writeReviewPrepare(cmd *cobra.Command, outputFile, issueID, line, bundleID string, body []byte) error {
 	if outputFile != "" {
-		if err := os.WriteFile(outputFile, bundleJSON, 0o600); err != nil {
+		if err := os.WriteFile(outputFile, body, 0o600); err != nil {
 			return fmt.Errorf("write output file: %w", err)
 		}
-		if structuredFormat(cmd) {
-			row := reviewBundleWriteRow{Path: outputFile, Issue: issueID, BundleID: bundle.BundleID}
-			help := []string{
-				"arm review record --issue " + issueID + " --assessment <assessment.json> --bundle " + outputFile,
-			}
-			return writeCommandEnvelope(cmd.OutOrStdout(), "bundles", []reviewBundleWriteRow{row}, help, nil)
-		}
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Review bundle written to %s\n", outputFile)
-	} else {
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(bundleJSON))
 	}
-
+	if line != "" {
+		_, _ = fmt.Fprint(cmd.OutOrStdout(), line)
+		return nil
+	}
+	if outputFile != "" {
+		help := []string{
+			"arm review record --issue " + issueID + " --assessment <assessment.json> --bundle " + outputFile,
+		}
+		row := reviewBundleWriteRow{Path: outputFile, Issue: issueID, BundleID: bundleID}
+		return writeCommandEnvelope(cmd.OutOrStdout(), "bundles", []reviewBundleWriteRow{row}, help, nil)
+	}
+	_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(body))
 	return nil
 }
 
@@ -509,24 +528,6 @@ func mapReviewError(err error) error {
 	default:
 		return armerrors.Wrap(codeReview1, msg, []string{"arm review prepare --output <bundle.json>"}, err)
 	}
-}
-
-func attachReviewGateEvidence(bundle *review.ReviewBundle, issuesDir string) error {
-	if bundle == nil {
-		return fmt.Errorf("attach gate evidence: bundle is nil")
-	}
-	if issuesDir == "" || bundle.Delivery.HeadSHA == "" {
-		return nil
-	}
-	evs, err := ops.ReadAllGateEvidence(armIO(), filepath.Join(issuesDir, "ops"))
-	if err != nil {
-		return fmt.Errorf("read gate evidence: %w", err)
-	}
-	records, err := json.Marshal(evs)
-	if err != nil {
-		return fmt.Errorf("read gate evidence: %w", err)
-	}
-	return review.AttachGateEvidence(bundle, records)
 }
 
 func listReviewCommits(git *adapters.Client, issueID, branch string) ([]adapters.LogEntry, error) {
