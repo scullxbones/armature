@@ -173,12 +173,7 @@ func classifyPRLeaves(
 		if integration == "" {
 			integration = configDefault
 		}
-		res := promotion.Evaluate(git, promotion.Input{
-			Issue:       promotionIssueFacts(issue),
-			PriorOps:    allOps,
-			Integration: integration,
-			PR:          pr,
-		})
+		res := promotion.Evaluate(git, promotionIssueFacts(issue), allOps, integration, pr, nil, promotion.PlanOpts{})
 		out = append(out, classifiedLeaf{
 			Issue:        issue,
 			Result:       res,

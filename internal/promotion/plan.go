@@ -1,7 +1,9 @@
 // Package promotion matches a recorded delivery on the integration branch
 // (ADR 0022) and requires a matching assessment or post-delivery Release Override.
-// Callers use Evaluate and RemediationsPlanOpts. Kind names for empty-diff,
-// legacy, and not-on-target stay inside this package; callers read Result.Kind.
+// Callers use Evaluate, CheckReady, DeriveScope, RunMerged, and the
+// remediation entries (Actions, Choices, ClaimRefusal). Kind names for
+// empty-diff, legacy, and not-on-target stay inside this package; callers
+// read Result.Kind.
 package promotion
 
 import (
@@ -23,15 +25,15 @@ const (
 	kindEmptyDiff         = "empty-diff"
 	kindLegacy            = "legacy"
 	KindCheckFailed       = "check-failed"
-	KindNotLeaf           = "not-leaf"
-	KindNotDone           = "not-done"
+	kindNotLeaf           = "not-leaf"
+	kindNotDone           = "not-done"
 )
 
-// Input is the borrowed snapshot Evaluate needs. PriorOps is the source of
+// input is the borrowed snapshot evaluate needs. PriorOps is the source of
 // attestations, post-delivery overrides, and promotion-check dedup.
 // Graph supplies descendant status/children for not-leaf remediations.
 // Opts carries the CLI Decide predicate so MERGED-1 next_actions match doctor/claim.
-type Input struct {
+type input struct {
 	Issue       IssueFacts
 	PriorOps    []ops.Op
 	Integration string
@@ -41,34 +43,34 @@ type Input struct {
 }
 
 type Result struct {
-	IssueID         string
+	issueID         string
 	Kind            string
 	Promote         bool
-	TargetSHA       string
-	CombinedPatchID string
-	MatchedCommit   string
+	targetSHA       string
+	combinedPatchID string
+	matchedCommit   string
 	CheckPayload    ops.Payload
 	MergedPayload   ops.Payload
 	AppendCheck     bool
 	Recovery        string
-	Err             error
+	err             error
 }
 
 type Error struct {
-	IssueID string
-	Kind    string
-	Msg     string
-	Graph   Graph    // KindNotLeaf: tree for RemediationsPlanOpts
-	Opts    PlanOpts // CLI Decide — same predicate as doctor/claim print paths
-	Base    string   // KindMissingAssessment: delivery base when known
-	Tip     string   // KindMissingAssessment: delivery tip when known
+	issueID string
+	kind    string
+	msg     string
+	graph   Graph
+	opts    PlanOpts
+	base    string
+	tip     string
 }
 
 func (e *Error) Error() string {
 	if e == nil {
 		return ""
 	}
-	return e.Msg
+	return e.msg
 }
 
 // RecoveryActions returns one command per next_actions entry. Never joins
@@ -77,22 +79,17 @@ func (e *Error) RecoveryActions() []string {
 	if e == nil {
 		return []string{"arm doctor"}
 	}
-	if e.Kind == KindNotLeaf {
-		acts := RemediationsPlanOpts(e.IssueID, e.Graph, e.Opts).RenderNextActions()
+	if e.kind == kindNotLeaf {
+		acts := remediationsPlan(e.issueID, e.graph, e.opts).RenderNextActions()
 		if len(acts) == 0 {
 			return []string{"arm doctor"}
 		}
 		return acts
 	}
-	if e.Kind == KindMissingAssessment {
-		return missingAssessmentActions(e.IssueID, e.Base, e.Tip)
+	if e.kind == KindMissingAssessment {
+		return missingAssessmentActions(e.issueID, e.base, e.tip)
 	}
-	return []string{recoveryArgv(e.IssueID, e.Kind)}
-}
-
-// RecoveryArgv is the first recovery action (sync singular next_action).
-func (e *Error) RecoveryArgv() string {
-	return FirstRemediation(e.RecoveryActions())
+	return []string{recoveryArgv(e.issueID, e.kind)}
 }
 
 func recoveryArgv(issueID, kind string) string {
@@ -103,7 +100,7 @@ func recoveryArgv(issueID, kind string) string {
 		return delivery.RecordArgv(issueID)
 	case kindNotOnTarget:
 		return "arm merged --issue " + issueID
-	case KindNotLeaf:
+	case kindNotLeaf:
 		// Without a graph, fail closed — never self-referential arm merged.
 		return "arm doctor"
 	default:
@@ -111,24 +108,24 @@ func recoveryArgv(issueID, kind string) string {
 	}
 }
 
-func Evaluate(git ports.Git, in Input) Result {
-	id := in.Issue.ID
-	res := Result{IssueID: id, Recovery: recoveryArgv(id, KindCheckFailed)}
-	if in.Issue.Status != ops.StatusDone {
-		res.Kind = KindNotDone
-		res.Recovery = recoveryArgv(id, KindNotDone)
+func evaluate(git ports.Git, in input) Result {
+	id := in.Issue.id
+	res := Result{issueID: id, Recovery: recoveryArgv(id, KindCheckFailed)}
+	if in.Issue.status != ops.StatusDone {
+		res.Kind = kindNotDone
+		res.Recovery = recoveryArgv(id, kindNotDone)
 		return res
 	}
-	if len(in.Issue.Children) > 0 {
-		res.Kind = KindNotLeaf
-		acts := RemediationsPlanOpts(id, in.Graph, in.Opts).RenderNextActions()
-		res.Recovery = FirstRemediation(acts)
-		res.Err = &Error{
-			IssueID: id,
-			Kind:    KindNotLeaf,
-			Msg:     "issue " + id + " is not a leaf; parents roll up when children are merged",
-			Graph:   in.Graph,
-			Opts:    in.Opts,
+	if len(in.Issue.children) > 0 {
+		res.Kind = kindNotLeaf
+		acts := remediationsPlan(id, in.Graph, in.Opts).RenderNextActions()
+		res.Recovery = firstRemediation(acts)
+		res.err = &Error{
+			issueID: id,
+			kind:    kindNotLeaf,
+			msg:     "issue " + id + " is not a leaf; parents roll up when children are merged",
+			graph:   in.Graph,
+			opts:    in.Opts,
 		}
 		return res
 	}
@@ -137,7 +134,7 @@ func Evaluate(git ports.Git, in Input) Result {
 	if base == "" || tip == "" {
 		res.Kind = kindLegacy
 		res.Recovery = recoveryArgv(id, kindLegacy)
-		res.Err = &Error{IssueID: id, Kind: kindLegacy, Msg: "done issue " + id + " has no delivery snapshot"}
+		res.err = &Error{issueID: id, kind: kindLegacy, msg: "done issue " + id + " has no delivery snapshot"}
 		return res
 	}
 
@@ -145,23 +142,23 @@ func Evaluate(git ports.Git, in Input) Result {
 	if err != nil {
 		return refuse(res, in, target, tip, KindCheckFailed, fmt.Errorf("resolve integration branch %s: %w", integration, err))
 	}
-	res.TargetSHA = target
+	res.targetSHA = target
 
 	patchID, matched, kind, matchErr := matchDelivery(git, base, tip, target)
-	res.CombinedPatchID = patchID
+	res.combinedPatchID = patchID
 	if matchErr != nil {
 		return refuse(res, in, target, tip, KindCheckFailed, matchErr)
 	}
-	res.MatchedCommit = matched
+	res.matchedCommit = matched
 
 	if kind == kindEmptyDiff || kind == kindNotOnTarget {
-		return refuse(res, in, target, tip, kind, &Error{IssueID: id, Kind: kind, Msg: checkMessage(id, kind)})
+		return refuse(res, in, target, tip, kind, &Error{issueID: id, kind: kind, msg: checkMessage(id, kind)})
 	}
 
 	if !hasMatchingAssessment(in, base, tip) {
 		return refuse(res, in, target, tip, KindMissingAssessment, &Error{
-			IssueID: id, Kind: KindMissingAssessment, Msg: checkMessage(id, KindMissingAssessment),
-			Base: base, Tip: tip,
+			issueID: id, kind: KindMissingAssessment, msg: checkMessage(id, KindMissingAssessment),
+			base: base, tip: tip,
 		})
 	}
 
@@ -193,16 +190,16 @@ func checkMessage(id, kind string) string {
 	}
 }
 
-func refuse(res Result, in Input, target, tip, kind string, err error) Result {
+func refuse(res Result, in input, target, tip, kind string, err error) Result {
 	res.Kind = kind
-	res.Err = err
-	res.Recovery = recoveryArgv(in.Issue.ID, kind)
+	res.err = err
+	res.Recovery = recoveryArgv(in.Issue.id, kind)
 	return failCheck(res, in, target, tip, kind)
 }
 
-func failCheck(res Result, in Input, target, tip, kind string) Result {
-	res.CheckPayload = checkPayload(target, tip, kind, res.CombinedPatchID, res.MatchedCommit)
-	res.AppendCheck = target != "" && tip != "" && !alreadyChecked(in.PriorOps, in.Issue.ID, target, tip, kind)
+func failCheck(res Result, in input, target, tip, kind string) Result {
+	res.CheckPayload = checkPayload(target, tip, kind, res.combinedPatchID, res.matchedCommit)
+	res.AppendCheck = target != "" && tip != "" && !alreadyChecked(in.PriorOps, in.Issue.id, target, tip, kind)
 	return res
 }
 
@@ -216,12 +213,12 @@ func checkPayload(target, tip, result, patchID, matched string) ops.Payload {
 	}
 }
 
-func deliveryOf(in Input) (base, tip, integration string) {
-	base = in.Issue.Base
-	tip = in.Issue.Tip
+func deliveryOf(in input) (base, tip, integration string) {
+	base = in.Issue.base
+	tip = in.Issue.tip
 	integration = strings.TrimSpace(in.Integration)
 	if integration == "" {
-		integration = strings.TrimSpace(in.Issue.IntegrationBranch)
+		integration = strings.TrimSpace(in.Issue.integrationBranch)
 	}
 	if integration == "" {
 		integration = "main"
@@ -229,7 +226,7 @@ func deliveryOf(in Input) (base, tip, integration string) {
 	if base != "" && tip != "" {
 		return base, tip, integration
 	}
-	last, ok := ops.LastTransitionPayload(in.PriorOps, in.Issue.ID)
+	last, ok := ops.LastTransitionPayload(in.PriorOps, in.Issue.id)
 	if !ok || last.To != ops.StatusDone {
 		return base, tip, integration
 	}
@@ -353,8 +350,8 @@ func treeEqual(git ports.Git, sha, tip string, paths []string) (bool, error) {
 	return true, nil
 }
 
-func hasMatchingAssessment(in Input, base, tip string) bool {
-	for _, att := range in.Issue.AssessmentAttestations {
+func hasMatchingAssessment(in input, base, tip string) bool {
+	for _, att := range in.Issue.assessmentAttestations {
 		if att.BaseSHA == base && att.HeadSHA == tip {
 			return true
 		}
@@ -368,7 +365,7 @@ func hasMatchingAssessment(in Input, base, tip string) bool {
 	})
 	deliverySeen := false
 	for _, op := range ordered {
-		if op.TargetID != in.Issue.ID {
+		if op.TargetID != in.Issue.id {
 			continue
 		}
 		switch op.Type {

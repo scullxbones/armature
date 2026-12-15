@@ -124,9 +124,9 @@ func TestJidokaDriftTreeStopOneAndon_REQ_482(t *testing.T) {
 
 	stops, err := ops.ReadAllPromotionStops(armIO(), filepath.Join(ctx.IssuesDir, "ops"))
 	require.NoError(t, err)
-	active := promotion.ActiveStops(stops)
-	require.Len(t, active, 1)
-	assert.Equal(t, "story-01", active[0].TreeRoot)
+	root, _, _, _, _, ok := promotion.CoveringStop(stops, nil, []string{"task-01"})
+	require.True(t, ok)
+	assert.Equal(t, "story-01", root)
 
 	plantCIGateEvidence(t, repo, issue.Tip)
 	_, err = runTrls(t, repo, "promotion-ready",
@@ -139,8 +139,8 @@ func TestJidokaDriftTreeStopOneAndon_REQ_482(t *testing.T) {
 		"task-01":      {ID: "task-01", Parent: "story-01"},
 		"unrelated-01": {ID: "unrelated-01"},
 	})
-	assert.Nil(t, promotion.StopCovering(active, g, []string{"unrelated-01"}),
-		"stop must not cover unrelated tree")
+	_, _, _, _, _, unrelated := promotion.CoveringStop(stops, g, []string{"unrelated-01"})
+	assert.False(t, unrelated, "stop must not cover unrelated tree")
 
 	_, err = runTrls(t, repo, "promotion-stop", "clear", "--issue", "task-01")
 	require.Error(t, err, "clear without root-cause note must refuse")
@@ -150,7 +150,8 @@ func TestJidokaDriftTreeStopOneAndon_REQ_482(t *testing.T) {
 
 	stops, err = ops.ReadAllPromotionStops(armIO(), filepath.Join(ctx.IssuesDir, "ops"))
 	require.NoError(t, err)
-	assert.Empty(t, promotion.ActiveStops(stops))
+	_, _, _, _, _, still := promotion.CoveringStop(stops, nil, []string{"task-01"})
+	assert.False(t, still)
 
 	history, err := ops.ReadAllPromotionStops(armIO(), filepath.Join(ctx.IssuesDir, "ops"))
 	require.NoError(t, err)
@@ -225,5 +226,6 @@ func TestLandDryRunNeverTripsJidoka_REQ_482(t *testing.T) {
 	opsAfter, err := ops.ReadAllPromotionStops(armIO(), filepath.Join(ctx.IssuesDir, "ops"))
 	require.NoError(t, err)
 	assert.Equal(t, len(opsBefore), len(opsAfter), "dry-run must append zero promotion-stop ops")
-	assert.Empty(t, promotion.ActiveStops(opsAfter))
+	_, _, _, _, _, armed := promotion.CoveringStop(opsAfter, nil, []string{"task-01"})
+	assert.False(t, armed)
 }

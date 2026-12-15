@@ -167,7 +167,7 @@ func TestDoctorCheckGuidance_SuggestedRemediations_REQ_TOPTIER_S15_T1(t *testing
 	assert.Contains(t, d12[0], "origin/_armature")
 
 	_, d14 := doctorCheckGuidanceFor(doctor.Finding{Check: "D14"}, nil, promotion.PlanOpts{})
-	require.Equal(t, []string{promotion.FallbackGuidance}, d14,
+	require.Equal(t, []string{"promote unmerged descendants first; reserve leaf remediations for leaves only"}, d14,
 		"shape-agnostic D14 must not blindly recommend arm merged")
 }
 
@@ -259,7 +259,7 @@ func TestEnrichD14TreeConsistency_Messages_REQ_TOPTIER_S18_T4(t *testing.T) {
 func TestDoctorCheckGuidance_D14FallbackAndTreeRepair_REQ_TOPTIER_S18_T4(t *testing.T) {
 	t.Parallel()
 	_, fallback := doctorCheckGuidanceFor(doctor.Finding{Check: "D14"}, nil, promotion.PlanOpts{})
-	assert.Equal(t, []string{promotion.FallbackGuidance}, fallback)
+	assert.Equal(t, []string{"promote unmerged descendants first; reserve leaf remediations for leaves only"}, fallback)
 
 	allMerged := promotion.Graph{
 		"P": {Status: "merged", Children: []string{"R"}},
@@ -269,7 +269,7 @@ func TestDoctorCheckGuidance_D14FallbackAndTreeRepair_REQ_TOPTIER_S18_T4(t *test
 	expl, sug := doctorCheckGuidanceFor(doctor.Finding{
 		Check: "D14", Severity: doctor.SeverityWarning, Items: []string{"R -> P"},
 	}, allMerged, promotion.PlanOpts{})
-	assert.Equal(t, promotion.FindingHeaderPrefix+"R -> P", sug[0])
+	assert.Equal(t, "finding: "+"R -> P", sug[0])
 	assert.Equal(t, "arm reopen --issue P", sug[1])
 	assert.NotContains(t, sug, "Option B:")
 	assert.NotContains(t, sug, "arm transition --issue R --to cancelled --force")
@@ -283,8 +283,9 @@ func TestDoctorCheckGuidance_D14FallbackAndTreeRepair_REQ_TOPTIER_S18_T4(t *test
 	expl, sug = doctorCheckGuidanceFor(doctor.Finding{
 		Check: "D14", Severity: doctor.SeverityWarning, Items: []string{"R -> E"},
 	}, repair, promotion.PlanOpts{})
-	assert.Contains(t, expl, promotion.TreeRepairGuidance)
-	assert.Equal(t, promotion.FindingHeaderPrefix+"R -> E", sug[0])
+	assert.Contains(t, expl, "tree needs repair: open work under a merged ancestor — "+
+		"reopen the merged ancestor chain or cancel/reparent the open child")
+	assert.Equal(t, "finding: "+"R -> E", sug[0])
 	assert.Equal(t, "arm reopen --issue E", sug[1])
 	assert.NotContains(t, sug, "Option B:")
 	assert.NotContains(t, sug, "arm transition --issue R --to cancelled --force")

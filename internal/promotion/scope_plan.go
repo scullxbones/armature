@@ -86,14 +86,14 @@ func scopeRequired(in scopeRequest) error {
 }
 
 func scopeCandidate(iss IssueFacts, seen map[string]bool) bool {
-	if iss.ID == "" || seen[iss.ID] {
+	if iss.id == "" || seen[iss.id] {
 		return false
 	}
-	seen[iss.ID] = true
-	if iss.Status != ops.StatusDone || len(iss.Children) > 0 {
+	seen[iss.id] = true
+	if iss.status != ops.StatusDone || len(iss.children) > 0 {
 		return false
 	}
-	return strings.TrimSpace(iss.Tip) != ""
+	return strings.TrimSpace(iss.tip) != ""
 }
 
 func scopeLeaf(
@@ -103,30 +103,30 @@ func scopeLeaf(
 	groups map[string][]string,
 	assessed map[string]bool,
 ) error {
-	tip := strings.TrimSpace(iss.Tip)
+	tip := strings.TrimSpace(iss.tip)
 	inHead, err := ancestor(tip, in.head)
 	if err != nil {
-		return placeErr(iss.ID, err)
+		return placeErr(iss.id, err)
 	}
 	if !inHead {
 		return nil
 	}
 	onBoundary, err := ancestor(tip, in.boundary)
 	if err != nil {
-		return placeErr(iss.ID, err)
+		return placeErr(iss.id, err)
 	}
 	if onBoundary {
 		return nil
 	}
-	base := strings.TrimSpace(iss.Base)
+	base := strings.TrimSpace(iss.base)
 	if base == "" {
 		return fmt.Errorf(
 			"promotion-ready: %s has tip %s in %s..%s but no recorded delivery base",
-			iss.ID, tip, in.boundary, in.head,
+			iss.id, tip, in.boundary, in.head,
 		)
 	}
-	groups[base] = append(groups[base], iss.ID)
-	if hasScopeAssessment(iss.AssessmentAttestations, base, in.head) {
+	groups[base] = append(groups[base], iss.id)
+	if hasScopeAssessment(iss.assessmentAttestations, base, in.head) {
 		assessed[base] = true
 	}
 	return nil
@@ -136,7 +136,7 @@ func placeErr(id string, err error) error {
 	return fmt.Errorf("promotion-ready: place tip of %s: %w", id, err)
 }
 
-func hasScopeAssessment(atts []AssessmentFact, base, head string) bool {
+func hasScopeAssessment(atts []assessmentFact, base, head string) bool {
 	for _, att := range atts {
 		if att.BaseSHA == base && att.HeadSHA == head {
 			return true

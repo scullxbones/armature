@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/ops"
-	"github.com/scullxbones/armature/internal/promotion"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -54,7 +53,7 @@ func TestDeriveScope_StackedUsesRecordedBase_REQ_480(t *testing.T) {
 			{ID: "parent-leaf", Status: ops.StatusDone, Base: "main-base", Tip: parentTip},
 			{
 				ID: "stacked-leaf", Status: ops.StatusDone, Base: "parent-base", Tip: head,
-				Assessments: []promotion.AssessmentFact{{BaseSHA: "parent-base", HeadSHA: head}},
+				Assessments: [][2]string{{"parent-base", head}},
 			},
 			{
 				ID: "stacked-sibling", Status: ops.StatusDone, Base: "parent-base", Tip: head,

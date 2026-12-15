@@ -66,13 +66,13 @@ func TestPrintedRemediation_RequireOwnerBlocksForeignCancel_REQ_TOPTIER_S18_T4(t
 	require.Equal(t, ops.StatusClaimed, g["OS"].Status)
 	require.NotEqual(t, workerID, g["OS"].ClaimedBy)
 
-	plan := promotion.RemediationsPlanOpts("OS", g, opts)
-	joined := strings.Join(plan.RenderNextActions(), "\n")
+	acts := promotion.Actions("OS", g, opts)
+	joined := strings.Join(acts, "\n")
 	assert.NotContains(t, joined, "arm transition --issue OS --to cancelled --force",
 		"RequireOwner must hide cancel-other on live foreign (real requirePublishedOwner path)")
-	require.Len(t, plan.Alternatives, 1,
+	require.Len(t, promotion.Choices("OS", g, opts), 1,
 		"live foreign must drop Option B via Decide/RequireOwner")
-	assert.True(t, containsSubstring(plan.Guidance, "live claimed lease on OS"))
+	assert.True(t, containsSubstring(acts, "live claimed lease on OS"))
 }
 
 func TestPrintedRemediation_ForeignLiveLeaseBlocksClaim_REQ_TOPTIER_S18_T4(t *testing.T) {
@@ -90,8 +90,7 @@ func TestPrintedRemediation_ForeignLiveLeaseBlocksClaim_REQ_TOPTIER_S18_T4(t *te
 		Now:    now,
 		Decide: remediationDecide(nil, "me", now),
 	}
-	plan := promotion.RemediationsPlanOpts("P", g, opts)
-	for _, line := range plan.RenderNextActions() {
+	for _, line := range promotion.Actions("P", g, opts) {
 		assert.NotEqual(t, "arm claim --issue C --worktree", promotion.RunnableArgv(line),
 			"ForeignLiveLeaseBlocks must omit claim on foreign live child")
 	}
@@ -105,14 +104,13 @@ func TestPrintedRemediation_TreeConsistencyBlocksClaimUnderMerged_REQ_TOPTIER_S1
 	require.NotNil(t, opts.Decide)
 	g := loadPromotionGraph(t, repo)
 	require.Equal(t, workerID, g["OWN"].ClaimedBy)
-	require.True(t, promotion.WouldViolateTreeConsistency("OWN", g))
+	require.NotNil(t, promotion.ClaimRefusal("OWN", g, promotion.PlanOpts{}))
 
 	err := opts.Decide("arm claim --issue OWN --worktree", g)
 	require.Error(t, err, "Decide must refuse claim under merged via WouldViolateTreeConsistency")
 	assert.Contains(t, err.Error(), "tree consistency")
 
-	plan := promotion.RemediationsPlanOpts("OWN", g, opts)
-	for _, line := range plan.RenderNextActions() {
+	for _, line := range promotion.Actions("OWN", g, opts) {
 		cmd := promotion.RunnableArgv(line)
 		assert.NotEqual(t, "arm claim --issue OWN --worktree", cmd)
 		assert.NotEqual(t, "arm claim --issue OS --worktree", cmd)

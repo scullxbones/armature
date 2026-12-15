@@ -69,10 +69,10 @@ func treeMemberIDs(g Graph, root string) []string {
 	return out
 }
 
-// ActiveStops folds trip/clear history into currently armed stops (one per tree root).
+// activeStops folds trip/clear history into currently armed stops (one per tree root).
 // History is applied in (At, Seq) order so later clears/trips win regardless of
 // which worker log file ReadDir returned first.
-func ActiveStops(history []ops.PromotionStop) []activeStop {
+func activeStops(history []ops.PromotionStop) []activeStop {
 	sorted := append([]ops.PromotionStop(nil), history...)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		if sorted[i].At != sorted[j].At {
@@ -124,8 +124,8 @@ func ActiveStops(history []ops.PromotionStop) []activeStop {
 	return out
 }
 
-// StopCovering returns the active stop whose tree covers any of issueIDs.
-func StopCovering(stops []activeStop, g Graph, issueIDs []string) *activeStop {
+// stopCovering returns the active stop whose tree covers any of issueIDs.
+func stopCovering(stops []activeStop, g Graph, issueIDs []string) *activeStop {
 	if len(stops) == 0 || len(issueIDs) == 0 {
 		return nil
 	}
@@ -190,11 +190,11 @@ func PlanTrip(g Graph, history []ops.PromotionStop, issueID, kind string) tripPl
 	return plan
 }
 
-func checkJidokaStops(in ReadyInput) error {
+func checkJidokaStops(in readyInput) error {
 	if len(in.Stops) == 0 {
 		return nil
 	}
-	stop := StopCovering(in.Stops, in.Graph, in.IssueIDs)
+	stop := stopCovering(in.Stops, in.Graph, in.IssueIDs)
 	if stop == nil {
 		return nil
 	}

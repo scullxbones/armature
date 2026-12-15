@@ -24,13 +24,13 @@ func TestPromoteAncestorSquashAndStack_REQ_LNGHZN_S11_T2(t *testing.T) {
 		gittest.Git(t, dir, "checkout", "main")
 		gittest.Git(t, dir, "merge", "--no-ff", "-m", "merge delivery", "delivery")
 		in := doneInput("task-anc", base, tip, attest(t, base, tip))
-		res := Evaluate(git, in)
+		res := evaluate(git, in)
 		require.True(t, res.Promote, res.Kind)
 		assert.Equal(t, KindPromote, res.Kind)
-		assert.NotEmpty(t, res.TargetSHA)
-		assert.NotEmpty(t, res.MatchedCommit)
-		assert.NotEmpty(t, res.CombinedPatchID)
-		assert.Equal(t, res.MatchedCommit, res.MergedPayload.MatchedCommit)
+		assert.NotEmpty(t, res.targetSHA)
+		assert.NotEmpty(t, res.matchedCommit)
+		assert.NotEmpty(t, res.combinedPatchID)
+		assert.Equal(t, res.matchedCommit, res.MergedPayload.MatchedCommit)
 	})
 
 	t.Run("squash of one range", func(t *testing.T) {
@@ -41,10 +41,10 @@ func TestPromoteAncestorSquashAndStack_REQ_LNGHZN_S11_T2(t *testing.T) {
 		gittest.Git(t, dir, "checkout", "main")
 		gittest.Git(t, dir, "merge", "--squash", "delivery")
 		gittest.Git(t, dir, "commit", "-m", "squash delivery")
-		res := Evaluate(git, doneInput("task-sq", base, tip, attest(t, base, tip)))
+		res := evaluate(git, doneInput("task-sq", base, tip, attest(t, base, tip)))
 		require.True(t, res.Promote, res.Kind)
 		assert.Equal(t, KindPromote, res.Kind)
-		assert.NotEmpty(t, res.MatchedCommit)
+		assert.NotEmpty(t, res.matchedCommit)
 	})
 
 	t.Run("stack squash whose blobs contain the range", func(t *testing.T) {
@@ -56,7 +56,7 @@ func TestPromoteAncestorSquashAndStack_REQ_LNGHZN_S11_T2(t *testing.T) {
 		gittest.Git(t, dir, "checkout", "main")
 		gittest.Git(t, dir, "merge", "--squash", "delivery")
 		gittest.Git(t, dir, "commit", "-m", "squash stack")
-		res := Evaluate(git, doneInput("task-stack", base, tip, attest(t, base, tip)))
+		res := evaluate(git, doneInput("task-stack", base, tip, attest(t, base, tip)))
 		require.True(t, res.Promote, res.Kind)
 		assert.Equal(t, KindPromote, res.Kind)
 	})
@@ -78,14 +78,14 @@ func TestPromoteRequiresMatchingAssessment_REQ_LNGHZN_S11_T2(t *testing.T) {
 	t.Run("matching attestation even when red", func(t *testing.T) {
 		t.Parallel()
 		git, base, tip := land(t)
-		res := Evaluate(git, doneInput("task-att", base, tip, attest(t, base, tip)))
+		res := evaluate(git, doneInput("task-att", base, tip, attest(t, base, tip)))
 		require.True(t, res.Promote, res.Kind)
 	})
 
 	t.Run("missing assessment stays done", func(t *testing.T) {
 		t.Parallel()
 		git, base, tip := land(t)
-		res := Evaluate(git, doneInput("task-noatt", base, tip, nil))
+		res := evaluate(git, doneInput("task-noatt", base, tip, nil))
 		assert.False(t, res.Promote)
 		assert.Equal(t, KindMissingAssessment, res.Kind)
 		assert.True(t, res.AppendCheck)
@@ -105,7 +105,7 @@ func TestPromoteRequiresMatchingAssessment_REQ_LNGHZN_S11_T2(t *testing.T) {
 				Rationale:           "plan-time",
 			},
 		}})
-		res := Evaluate(git, in)
+		res := evaluate(git, in)
 		assert.False(t, res.Promote)
 		assert.Equal(t, KindMissingAssessment, res.Kind)
 	})
@@ -122,7 +122,7 @@ func TestPromoteRequiresMatchingAssessment_REQ_LNGHZN_S11_T2(t *testing.T) {
 				Rationale: "ship it",
 			},
 		}})
-		res := Evaluate(git, in)
+		res := evaluate(git, in)
 		assert.False(t, res.Promote)
 		assert.Equal(t, KindMissingAssessment, res.Kind)
 	})
@@ -151,7 +151,7 @@ func TestPromoteRequiresMatchingAssessment_REQ_LNGHZN_S11_T2(t *testing.T) {
 				},
 			},
 		})
-		res := Evaluate(git, in)
+		res := evaluate(git, in)
 		require.True(t, res.Promote, res.Kind)
 	})
 
@@ -207,7 +207,7 @@ func TestPromoteRequiresMatchingAssessment_REQ_LNGHZN_S11_T2(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				res := Evaluate(git, doneInput("task-badovr", base, tip, tc.ops))
+				res := evaluate(git, doneInput("task-badovr", base, tip, tc.ops))
 				assert.False(t, res.Promote)
 				assert.Equal(t, KindMissingAssessment, res.Kind)
 			})
@@ -225,7 +225,7 @@ func TestPartialCherryPickAndEmptyDiffStayDone_REQ_LNGHZN_S11_T2(t *testing.T) {
 		tip := head(t, git)
 		gittest.Git(t, dir, "checkout", "main")
 		gittest.Git(t, dir, "cherry-pick", first)
-		res := Evaluate(git, doneInput("task-cherry", base, tip, attest(t, base, tip)))
+		res := evaluate(git, doneInput("task-cherry", base, tip, attest(t, base, tip)))
 		assert.False(t, res.Promote)
 		assert.Equal(t, kindNotOnTarget, res.Kind)
 		assert.True(t, res.AppendCheck)
@@ -235,7 +235,7 @@ func TestPartialCherryPickAndEmptyDiffStayDone_REQ_LNGHZN_S11_T2(t *testing.T) {
 		t.Parallel()
 		_, git, _ := deliveryRepo(t)
 		sha := head(t, git)
-		res := Evaluate(git, doneInput("task-empty", sha, sha, attest(t, sha, sha)))
+		res := evaluate(git, doneInput("task-empty", sha, sha, attest(t, sha, sha)))
 		assert.False(t, res.Promote)
 		assert.Equal(t, kindEmptyDiff, res.Kind)
 	})
@@ -249,7 +249,7 @@ func TestPartialCherryPickAndEmptyDiffStayDone_REQ_LNGHZN_S11_T2(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "feat.txt"), []byte("one \n"), 0o644))
 		gittest.Git(t, dir, "add", "feat.txt")
 		gittest.Git(t, dir, "commit", "-m", "whitespace only")
-		res := Evaluate(git, doneInput("task-ws", base, tip, attest(t, base, tip)))
+		res := evaluate(git, doneInput("task-ws", base, tip, attest(t, base, tip)))
 		assert.False(t, res.Promote)
 		assert.Equal(t, kindNotOnTarget, res.Kind)
 	})
@@ -261,7 +261,7 @@ func TestEvaluateDedupsPromotionCheck(t *testing.T) {
 	writeCommit(t, dir, "feat.txt", "one\n", "feat: add feat")
 	tip := head(t, git)
 	in := doneInput("task-dedup", base, tip, nil)
-	first := Evaluate(git, in)
+	first := evaluate(git, in)
 	require.Equal(t, kindNotOnTarget, first.Kind)
 	require.True(t, first.AppendCheck)
 	in.PriorOps = append(in.PriorOps, ops.Op{
@@ -269,7 +269,7 @@ func TestEvaluateDedupsPromotionCheck(t *testing.T) {
 		TargetID: "task-dedup",
 		Payload:  first.CheckPayload,
 	})
-	second := Evaluate(git, in)
+	second := evaluate(git, in)
 	assert.Equal(t, kindNotOnTarget, second.Kind)
 	assert.False(t, second.AppendCheck)
 }
@@ -302,20 +302,20 @@ func head(t *testing.T, git *gittest.Repo) string {
 	return sha
 }
 
-func doneInput(id, base, tip string, extra []ops.Op) Input {
+func doneInput(id, base, tip string, extra []ops.Op) input {
 	issue := IssueFacts{
-		ID:                id,
-		Status:            ops.StatusDone,
-		Base:              base,
-		Tip:               tip,
-		IntegrationBranch: "main",
-		Children:          []string{},
+		id:                id,
+		status:            ops.StatusDone,
+		base:              base,
+		tip:               tip,
+		integrationBranch: "main",
+		children:          []string{},
 	}
 	opsCopy := append([]ops.Op(nil), extra...)
 	for i := range opsCopy {
 		opsCopy[i].TargetID = id
 	}
-	return Input{Issue: issue, PriorOps: opsCopy, Integration: "main"}
+	return input{Issue: issue, PriorOps: opsCopy, Integration: "main"}
 }
 
 func attest(t *testing.T, base, tip string) []ops.Op {
@@ -340,27 +340,27 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		t.Parallel()
 		_, git, _ := deliveryRepo(t)
 		in := doneInput("task-open", "a", "b", nil)
-		in.Issue.Status = ops.StatusOpen
-		res := Evaluate(git, in)
+		in.Issue.status = ops.StatusOpen
+		res := evaluate(git, in)
 		assert.False(t, res.Promote)
-		assert.Equal(t, KindNotDone, res.Kind)
+		assert.Equal(t, kindNotDone, res.Kind)
 	})
 
 	t.Run("not leaf", func(t *testing.T) {
 		t.Parallel()
 		_, git, _ := deliveryRepo(t)
 		in := doneInput("task-parent", "a", "b", nil)
-		in.Issue.Children = []string{"child-b", "child-a"}
+		in.Issue.children = []string{"child-b", "child-a"}
 		in.Graph = Graph{
 			"task-parent": {Status: ops.StatusDone, Children: []string{"child-b", "child-a"}},
 			"child-a":     {Status: ops.StatusDone},
 			"child-b":     {Status: ops.StatusOpen},
 		}
-		res := Evaluate(git, in)
+		res := evaluate(git, in)
 		assert.False(t, res.Promote)
-		assert.Equal(t, KindNotLeaf, res.Kind)
+		assert.Equal(t, kindNotLeaf, res.Kind)
 		var pe *Error
-		require.ErrorAs(t, res.Err, &pe)
+		require.ErrorAs(t, res.err, &pe)
 		acts := pe.RecoveryActions()
 		// Children slice order is child-b then child-a — model preserves it (not alpha).
 		assert.Equal(t, []string{
@@ -370,7 +370,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		}, acts, "not-leaf recovery must walk real descendant next steps in model order")
 		for _, a := range acts {
 			assert.NotContains(t, a, "arm merged --issue task-parent")
-			if IsRunnableArmCommand(a) {
+			if isRunnableArmCommand(a) {
 				assert.NotContains(t, a, "; ")
 			}
 		}
@@ -381,7 +381,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		t.Parallel()
 		_, git, _ := deliveryRepo(t)
 		in := doneInput("task-legacy", "", "", nil)
-		res := Evaluate(git, in)
+		res := evaluate(git, in)
 		assert.False(t, res.Promote)
 		assert.Equal(t, kindLegacy, res.Kind)
 		assert.Contains(t, res.Recovery, "arm delivery record --issue task-legacy")
@@ -392,7 +392,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		dir, git, base := deliveryRepo(t)
 		gittest.Git(t, dir, "commit", "--allow-empty", "-m", "empty")
 		tip := head(t, git)
-		res := Evaluate(git, doneInput("task-empty-commit", base, tip, attest(t, base, tip)))
+		res := evaluate(git, doneInput("task-empty-commit", base, tip, attest(t, base, tip)))
 		assert.False(t, res.Promote)
 		assert.Equal(t, kindEmptyDiff, res.Kind)
 	})
@@ -403,9 +403,9 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		writeCommit(t, dir, "feat.txt", "one\n", "feat: add feat")
 		tip := head(t, git)
 		in := doneInput("task-ops", "", "", nil)
-		in.Issue.Base = ""
-		in.Issue.Tip = ""
-		in.Issue.IntegrationBranch = ""
+		in.Issue.base = ""
+		in.Issue.tip = ""
+		in.Issue.integrationBranch = ""
 		in.Integration = ""
 		in.PriorOps = []ops.Op{{
 			Type:     ops.OpTransition,
@@ -414,9 +414,9 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 				To: ops.StatusDone, Base: base, Tip: tip, IntegrationBranch: "main",
 			},
 		}}
-		res := Evaluate(git, in)
+		res := evaluate(git, in)
 		assert.Equal(t, kindNotOnTarget, res.Kind)
-		assert.NotEmpty(t, res.CombinedPatchID)
+		assert.NotEmpty(t, res.combinedPatchID)
 	})
 
 	t.Run("matching issue attestation field", func(t *testing.T) {
@@ -428,11 +428,11 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		gittest.Git(t, dir, "merge", "--squash", "delivery")
 		gittest.Git(t, dir, "commit", "-m", "squash delivery")
 		in := doneInput("task-field", base, tip, nil)
-		in.Issue.AssessmentAttestations = []AssessmentFact{{
+		in.Issue.assessmentAttestations = []assessmentFact{{
 			BaseSHA: base,
 			HeadSHA: tip,
 		}}
-		res := Evaluate(git, in)
+		res := evaluate(git, in)
 		require.True(t, res.Promote, res.Kind)
 	})
 
@@ -443,8 +443,8 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		tip := head(t, git)
 		in := doneInput("task-badint", base, tip, attest(t, base, tip))
 		in.Integration = "no-such-branch"
-		in.Issue.IntegrationBranch = "no-such-branch"
-		res := Evaluate(git, in)
+		in.Issue.integrationBranch = "no-such-branch"
+		res := evaluate(git, in)
 		assert.False(t, res.Promote)
 		assert.Equal(t, KindCheckFailed, res.Kind)
 		assert.Equal(t, "arm doctor", recoveryArgv("task-badint", KindCheckFailed))
@@ -471,7 +471,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "extra.txt"), []byte("other\n"), 0o644))
 		gittest.Git(t, dir, "add", "-A")
 		gittest.Git(t, dir, "commit", "-m", "larger squash")
-		res := Evaluate(git, doneInput("task-rename", base, tip, attest(t, base, tip)))
+		res := evaluate(git, doneInput("task-rename", base, tip, attest(t, base, tip)))
 		assert.False(t, res.Promote)
 		assert.Equal(t, kindNotOnTarget, res.Kind)
 	})
@@ -497,7 +497,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "extra.txt"), []byte("unrelated\n"), 0o644))
 		gittest.Git(t, dir, "add", "-A")
 		gittest.Git(t, dir, "commit", "-m", "larger squash with unrelated work")
-		res := Evaluate(git, doneInput("task-mixed", base, tip, attest(t, base, tip)))
+		res := evaluate(git, doneInput("task-mixed", base, tip, attest(t, base, tip)))
 		require.True(t, res.Promote, "mixed add/delete that is not a rename must tree-match when contained; got %s", res.Kind)
 		assert.Equal(t, KindPromote, res.Kind)
 	})
@@ -520,7 +520,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		gittest.Git(t, dir, "checkout", "main")
 		gittest.Git(t, dir, "merge", "--squash", "delivery")
 		gittest.Git(t, dir, "commit", "-m", "squash rename")
-		res := Evaluate(git, doneInput("task-rename-eq", base, tip, attest(t, base, tip)))
+		res := evaluate(git, doneInput("task-rename-eq", base, tip, attest(t, base, tip)))
 		require.True(t, res.Promote, "real rename with equal combined diff must still promote; got %s", res.Kind)
 		assert.Equal(t, KindPromote, res.Kind)
 	})
@@ -546,7 +546,7 @@ func TestEvaluateGuardsAndFallbacks_REQ_LNGHZN_S11_T2(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "extra.txt"), []byte("unrelated\n"), 0o644))
 		gittest.Git(t, dir, "add", "-A")
 		gittest.Git(t, dir, "commit", "-m", "larger squash")
-		res := Evaluate(git, doneInput("task-rename-edit", base, tip, attest(t, base, tip)))
+		res := evaluate(git, doneInput("task-rename-edit", base, tip, attest(t, base, tip)))
 		assert.False(t, res.Promote, "modified rename must not tree-match inside a larger squash; got %s", res.Kind)
 		assert.Equal(t, kindNotOnTarget, res.Kind)
 	})
@@ -584,7 +584,7 @@ func TestPostDeliveryOverrideUsesReplayOrder_REQ_LNGHZN_S11_T2(t *testing.T) {
 			Payload:   ops.Payload{To: ops.StatusDone, Base: base, Tip: tip},
 		},
 	})
-	res := Evaluate(git, in)
+	res := evaluate(git, in)
 	require.True(t, res.Promote, "override after delivery in replay order must waive; got %s", res.Kind)
 	assert.Equal(t, KindPromote, res.Kind)
 }
@@ -622,7 +622,7 @@ func TestPostDeliveryOverrideSameSecondTieBreak_REQ_LNGHZN_S11_T2(t *testing.T) 
 			Payload:   ops.Payload{To: ops.StatusDone, Base: base, Tip: tip},
 		},
 	})
-	res := Evaluate(git, in)
+	res := evaluate(git, in)
 	require.True(t, res.Promote, "same-second delivery+override must waive via causal tie-break; got %s", res.Kind)
 	assert.Equal(t, KindPromote, res.Kind)
 }
@@ -631,12 +631,12 @@ func TestPromotionErrorNilAndDefaultRecovery(t *testing.T) {
 	t.Parallel()
 	var e *Error
 	assert.Empty(t, e.Error())
-	assert.Equal(t, "arm doctor", e.RecoveryArgv())
-	e = &Error{IssueID: "x", Kind: kindNotOnTarget, Msg: "nope"}
+	assert.Equal(t, "arm doctor", firstRemediation(e.RecoveryActions()))
+	e = &Error{issueID: "x", kind: kindNotOnTarget, msg: "nope"}
 	assert.Equal(t, "nope", e.Error())
-	assert.Equal(t, "arm merged --issue x", e.RecoveryArgv())
-	assert.Equal(t, "arm doctor", recoveryArgv("x", KindNotLeaf),
-		"KindNotLeaf without graph must not self-recommend arm merged")
+	assert.Equal(t, "arm merged --issue x", firstRemediation(e.RecoveryActions()))
+	assert.Equal(t, "arm doctor", recoveryArgv("x", kindNotLeaf),
+		"kindNotLeaf without graph must not self-recommend arm merged")
 	assert.Equal(t, "arm doctor", recoveryArgv("x", "other"))
 	assert.Equal(t, "promotion check for x failed", checkMessage("x", "other"))
 }

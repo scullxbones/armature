@@ -554,12 +554,7 @@ func appendMergedIfCurrent(
 		if integ == "" {
 			integ = live.IntegrationBranch
 		}
-		res := promotion.Evaluate(git, promotion.Input{
-			Issue:       promotionIssueFacts(*live),
-			PriorOps:    allOps,
-			Integration: integ,
-			PR:          pr,
-		})
+		res := promotion.Evaluate(git, promotionIssueFacts(*live), allOps, integ, pr, nil, promotion.PlanOpts{})
 		if !res.Promote {
 			return nil
 		}

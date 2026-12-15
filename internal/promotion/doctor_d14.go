@@ -19,22 +19,22 @@ func d14ExplanationText() string {
 func DoctorD14Guidance(items []string, graph Graph, opts PlanOpts) (explanation string, suggested []string) {
 	explanation = d14ExplanationText()
 	if len(items) == 0 || graph == nil {
-		return explanation, []string{FallbackGuidance}
+		return explanation, []string{fallbackGuidance}
 	}
 
 	var cmds []string
 	var needsTreeRepair bool
 	seenLive := map[string]bool{}
 	for _, item := range items {
-		plan := RemediationsPlanOpts(FindingID(item), graph, opts)
+		plan := remediationsPlan(findingID(item), graph, opts)
 		if len(plan.Guidance) > 0 {
 			needsTreeRepair = true
 		}
 		plan.Guidance = dedupeLiveLease(plan.Guidance, seenLive)
-		cmds = append(cmds, RenderGroupedNextActions(item, plan)...)
+		cmds = append(cmds, renderGroupedNextActions(item, plan)...)
 	}
 	if needsTreeRepair {
-		explanation += " " + TreeRepairGuidance
+		explanation += " " + treeRepairGuidance
 	}
 	return explanation, cmds
 }
@@ -47,7 +47,7 @@ func dedupeLiveLease(lines []string, seen map[string]bool) []string {
 		if g == "" {
 			continue
 		}
-		if IsGuidanceRemediation(g) && strings.Contains(g, " lease on ") {
+		if isGuidanceRemediation(g) && strings.Contains(g, " lease on ") {
 			if seen[g] {
 				continue
 			}
