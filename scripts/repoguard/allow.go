@@ -40,7 +40,7 @@ func allowlist() []allowEntry {
 		{
 			RelPath: "scripts/test_check_jobs.sh",
 			Check:   allowObjectID,
-			Line:    466,
+			Line:    603,
 			Needle:  `^[0-9a-f]{40}$`,
 			Reason:  "GitHub Actions uses: pin SHAs are always 40-hex by GitHub's API, not repo object-format OIDs",
 		},

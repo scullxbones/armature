@@ -372,8 +372,11 @@ if "!startsWith(github.ref, 'refs/heads/mq/')" not in mutate:
 if "github.event.before" not in mutate:
     print("FAIL: main pushes must still export github.event.before")
     sys.exit(1)
-if "0000000000000000000000000000000000000000" not in mutate:
-    print("FAIL: mq mutation base must reject the all-zero before SHA")
+if "all-zero SHA" not in mutate or "*[!0]*)" not in mutate:
+    print("FAIL: mq mutation base must reject an all-zero id of either hash width")
+    sys.exit(1)
+if "${base}^{commit}" not in mutate:
+    print("FAIL: mq mutation base must be peeled with ^{commit}")
     sys.exit(1)
 
 steps = []

@@ -273,14 +273,15 @@ jobs:
           git fetch --no-tags origin main:refs/remotes/origin/main
           base="$(git merge-base HEAD origin/main)"
           echo "mutate base: ${base} (merge-base of HEAD and origin/main)"
-          if [ "$base" = "0000000000000000000000000000000000000000" ]; then
-            echo "FAIL: mq mutation base is the all-zero SHA" >&2
-            exit 1
-          fi
-          printf '%s\n' "$base" | grep -Eq '^[0-9a-f]{40}$' || {
-            echo "FAIL: mq mutation base is not a 40-hex SHA: ${base}" >&2
-            exit 1
-          }
+          # Reject an all-zero id of either hash width without encoding a width.
+          case "$base" in
+            *[!0]*) ;;
+            *)
+              echo "FAIL: mq mutation base is the all-zero SHA" >&2
+              exit 1
+              ;;
+          esac
+          git rev-parse --verify --quiet "${base}^{commit}" >/dev/null
           echo "ARMATURE_MUTATE_BASE=${base}" >> "$GITHUB_ENV"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
