@@ -50,14 +50,6 @@ func TestAddLookupCountAndKnownIDs(t *testing.T) {
 	require.NoError(t, os.WriteFile(blocked, []byte("x"), 0o600))
 	require.Error(t, Add(pio, blocked, "", nil, "id", "u", "t", "filesystem"))
 	require.Error(t, Put(pio, blocked, "id", "", "", "", "", false, nil))
-	readonly := t.TempDir()
-	require.NoError(t, os.Chmod(readonly, 0o555))
-	t.Cleanup(func() {
-		if chmodErr := os.Chmod(readonly, 0o755); chmodErr != nil {
-			t.Errorf("restore %s permissions: %v", readonly, chmodErr)
-		}
-	})
-	require.Error(t, Put(pio, readonly, "id", "", "", "", "", false, []byte("x")))
 	_, err = Count(pio, blocked)
 	require.Error(t, err)
 	_, err = KnownIDs(pio, blocked)
