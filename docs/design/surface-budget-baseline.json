@@ -1025,6 +1025,7 @@
         "State.Issues",
         "State.RetractDerivedPromotions",
         "State.RunRollup",
+        "Summarize",
         "WriteIndex",
         "WriteIssue"
       ]

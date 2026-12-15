@@ -3,28 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
-	"github.com/scullxbones/armature/internal/traceability"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// An unlinked draft must still be presented as uncited in dag summary, so the
-// TUI keeps its type-the-ID acknowledgment (CITEGATE-T2 / ADR 0021).
-func TestUncitedLookup_IncludesDraftUncited_REQ_CITEGATE_T2(t *testing.T) {
-	t.Parallel()
-	cov := traceability.Coverage{
-		Uncited:      []string{"VER-1"},
-		DraftUncited: []string{"DRAFT-1"},
-	}
-
-	lookup := uncitedLookup(cov)
-
-	assert.Contains(t, lookup, "VER-1")
-	assert.Contains(t, lookup, "DRAFT-1")
-	assert.NotContains(t, lookup, "DRAFT-2")
-}
 
 func setupRepoWithDraftNode(t *testing.T) string {
 	t.Helper()
@@ -105,6 +90,28 @@ func TestDAGSummaryCmd_IssueFlag_WithDraftSubtree(t *testing.T) {
 	count, ok := result["count"].(float64)
 	require.True(t, ok)
 	assert.GreaterOrEqual(t, count, float64(1))
+}
+
+func TestDAGSummaryApproveAllWritesArtifact_REQ_THINCMD(t *testing.T) {
+	t.Parallel()
+	repo := setupRepoWithDraftNode(t)
+
+	root := testRootCmd(t)
+	stdout := new(bytes.Buffer)
+	stderr := new(bytes.Buffer)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+	root.SetArgs([]string{"dag", "summary", "--repo", repo, "--format", "json", "--approve-all"})
+	require.NoError(t, root.Execute())
+	assert.NotContains(t, stderr.String(), "warning:")
+	assert.Contains(t, stdout.String(), `"approve_all": true`)
+
+	data, err := os.ReadFile(filepath.Join(getTestStateDir(t, repo), "dag-summary.md"))
+	require.NoError(t, err)
+	content := string(data)
+	assert.Contains(t, content, "draft-task-01")
+	assert.Contains(t, content, "approved")
+	assert.Contains(t, content, "# DAG Summary Review")
 }
 
 func TestDAGSummaryCmd_IssueFlag_UnknownID(t *testing.T) {
