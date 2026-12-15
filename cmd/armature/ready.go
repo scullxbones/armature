@@ -83,26 +83,15 @@ func writeReadyHome(cmd *cobra.Command, emptyReason string) error {
 	}
 	emitSnapWarnings(cmd.ErrOrStderr(), snap.Warnings)
 	now := nowEpoch()
-	entries := ready.ComputeReady(readyQueueFacts(snap.Index, snap.Issues, now), "")
-	expiredClaims := ready.ExpiredClaims(readyClaimFacts(snap.Issues, time.Now().Unix()))
 	format, _ := cmd.Root().PersistentFlags().GetString("format")
-	if isStructuredFormat(format) || uiFrom(cmd).IsNonInteractive() {
-		return output.WriteReadyEnvelope(
-			cmd.OutOrStdout(),
-			readyOutputIssues(entries),
-			nil,
-			false,
-			readyOutputExpired(expiredClaims),
-			"",
-			"",
-		)
-	}
-	if len(entries) == 0 {
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No tasks ready.")
-	} else if err := output.RenderReady(cmd.OutOrStdout(), readyOutputIssues(entries)); err != nil {
-		return err
-	}
-	return output.RenderExpiredClaims(cmd.OutOrStdout(), readyOutputExpired(expiredClaims))
+	structured := isStructuredFormat(format) || uiFrom(cmd).IsNonInteractive()
+	screen, entries, expired, waves, notReady := ready.PlanQueue(
+		readyQueueFacts(snap.Index, snap.Issues, now),
+		readyClaimFacts(snap.Issues, time.Now().Unix()),
+		"", "", "",
+		false, false, structured, false,
+	)
+	return applyReadyPlan(cmd, snap.Index, screen, entries, expired, waves, notReady, "", "")
 }
 
 func newReadyCmd() *cobra.Command {
@@ -140,20 +129,13 @@ to a specific worker or a subtree of issues. Use --format json for automation.`,
 			if err != nil {
 				return err
 			}
-			plan := ready.PlanQueue(
+			screen, entries, expired, waveRows, notReady := ready.PlanQueue(
 				readyQueueFacts(index, issues, nowEpoch()),
 				readyClaimFacts(issues, time.Now().Unix()),
-				ready.QueueRequest{
-					WorkerID:    workerID,
-					Parent:      filterParent,
-					AssignedTo:  assignedTo,
-					Explain:     explain,
-					Waves:       waves,
-					Structured:  readyStructured(cmd),
-					Interactive: uiFrom(cmd).IsInteractive(),
-				},
+				workerID, filterParent, assignedTo,
+				explain, waves, readyStructured(cmd), uiFrom(cmd).IsInteractive(),
 			)
-			return applyReadyPlan(cmd, index, plan, filterParent, assignedTo)
+			return applyReadyPlan(cmd, index, screen, entries, expired, waveRows, notReady, filterParent, assignedTo)
 		},
 	}
 
@@ -179,26 +161,35 @@ func readyStructured(cmd *cobra.Command) bool {
 	return isStructuredFormat(format) || uiFrom(cmd).IsNonInteractive()
 }
 
-func applyReadyPlan(cmd *cobra.Command, index materialize.Index, plan ready.QueuePlan, parent, assignedTo string) error {
-	switch plan.Screen {
+func applyReadyPlan(
+	cmd *cobra.Command,
+	index materialize.Index,
+	screen ready.QueueScreen,
+	entries []ready.ReadyEntry,
+	expired []ready.ExpiredClaimEntry,
+	waves [][]ready.ReadyEntry,
+	notReady map[string]string,
+	parent, assignedTo string,
+) error {
+	switch screen {
 	case ready.QueueExplainStructured:
-		return writeReadyExplainEnvelope(cmd.OutOrStdout(), index, plan.NotReady)
+		return writeReadyExplainEnvelope(cmd.OutOrStdout(), index, notReady)
 	case ready.QueueExplainText:
-		return writeReadyExplainText(cmd.OutOrStdout(), plan.NotReady)
+		return writeReadyExplainText(cmd.OutOrStdout(), notReady)
 	case ready.QueueStructured:
 		return output.WriteReadyEnvelope(
 			cmd.OutOrStdout(),
-			readyOutputIssues(plan.Entries),
-			readyOutputWaves(plan.Waves),
-			plan.Waves != nil,
-			readyOutputExpired(plan.Expired),
+			readyOutputIssues(entries),
+			readyOutputWaves(waves),
+			waves != nil,
+			readyOutputExpired(expired),
 			parent,
 			assignedTo,
 		)
 	case ready.QueueInteractive:
-		return claimReadySelection(cmd, plan.Entries)
+		return claimReadySelection(cmd, entries)
 	default:
-		return writeReadyPlain(cmd.OutOrStdout(), plan.Entries, plan.Expired)
+		return writeReadyPlain(cmd.OutOrStdout(), entries, expired)
 	}
 }
 
@@ -269,29 +260,29 @@ func claimReadySelection(cmd *cobra.Command, entries []ready.ReadyEntry) error {
 func readyQueueFacts(index materialize.Index, issues map[string]*materialize.Issue, now int64) map[string]ready.Facts {
 	out := make(map[string]ready.Facts, len(index))
 	for id, e := range index {
-		f := ready.Facts{
-			Type:           e.Type,
-			Status:         e.Status,
-			Parent:         e.Parent,
-			Title:          e.Title,
-			AssignedWorker: e.AssignedWorker,
-			Children:       e.Children,
-			BlockedBy:      e.BlockedBy,
-			Blocks:         e.Blocks,
-		}
+		var priority, confidence, claimedBy string
+		var scope []string
+		var est string
+		var claimedAt, lastHeartbeat, lastActivity int64
+		var claimTTL int
+		var claimStale bool
 		if issue := issues[id]; issue != nil {
-			f.Priority = issue.Priority
-			f.Scope = issue.Scope
-			f.EstComplexity = issue.EstComplexity
-			f.Confidence = issue.Provenance.Confidence
-			f.ClaimedBy = issue.ClaimedBy
-			f.ClaimedAt = issue.ClaimedAt
-			f.LastHeartbeat = issue.LastHeartbeat
-			f.ClaimTTL = issue.ClaimTTL
-			f.LastClaimingWorkerActivity = issue.LastClaimingWorkerActivity
-			f.ClaimStale = issue.ClaimStale(now)
+			priority = issue.Priority
+			scope = issue.Scope
+			est = issue.EstComplexity
+			confidence = issue.Provenance.Confidence
+			claimedBy = issue.ClaimedBy
+			claimedAt = issue.ClaimedAt
+			lastHeartbeat = issue.LastHeartbeat
+			claimTTL = issue.ClaimTTL
+			lastActivity = issue.LastClaimingWorkerActivity
+			claimStale = issue.ClaimStale(now)
 		}
-		out[id] = f
+		out[id] = ready.NewFacts(
+			e.Type, e.Status, e.Parent, e.Title, priority, e.AssignedWorker, est, confidence, claimedBy,
+			claimedAt, lastHeartbeat, lastActivity, claimTTL, claimStale,
+			scope, e.Children, e.BlockedBy, e.Blocks,
+		)
 	}
 	return out
 }
@@ -302,17 +293,12 @@ func readyClaimFacts(issues map[string]*materialize.Issue, now int64) map[string
 		if issue == nil {
 			continue
 		}
-		out[id] = ready.Facts{
-			Status:                     issue.Status,
-			Title:                      issue.Title,
-			AssignedWorker:             issue.AssignedWorker,
-			ClaimedBy:                  issue.ClaimedBy,
-			ClaimedAt:                  issue.ClaimedAt,
-			LastHeartbeat:              issue.LastHeartbeat,
-			ClaimTTL:                   issue.ClaimTTL,
-			LastClaimingWorkerActivity: issue.LastClaimingWorkerActivity,
-			ClaimStale:                 issue.ClaimStale(now),
-		}
+		out[id] = ready.NewFacts(
+			"", issue.Status, "", issue.Title, "", issue.AssignedWorker, "", "", issue.ClaimedBy,
+			issue.ClaimedAt, issue.LastHeartbeat, issue.LastClaimingWorkerActivity,
+			issue.ClaimTTL, issue.ClaimStale(now),
+			nil, nil, nil, nil,
+		)
 	}
 	return out
 }
