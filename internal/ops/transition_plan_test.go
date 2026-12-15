@@ -102,15 +102,15 @@ func TestPlanTransitionRefusalsAndMessages_REQ_THINCMD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("blocked: %v", err)
 	}
-	if !reflect.DeepEqual(plan.Payload, Payload{To: StatusBlocked, Outcome: "waiting", Branch: "task/t", PR: "9"}) {
-		t.Fatalf("payload: %#v", plan.Payload)
+	if !reflect.DeepEqual(plan.payload, Payload{To: StatusBlocked, Outcome: "waiting", Branch: "task/t", PR: "9"}) {
+		t.Fatalf("payload: %#v", plan.payload)
 	}
-	if plan.FromStatus != StatusOpen || plan.GateOwner || plan.NoOp || plan.Amendment ||
-		plan.RunDeliveryGate || plan.RecordSnapshot || plan.WarnParent || plan.UncitedWarning != "" {
+	if plan.fromStatus != StatusOpen || plan.gateOwner || plan.noOp || plan.amendment ||
+		plan.runDeliveryGate || plan.recordSnapshot || plan.warnParent || plan.uncitedWarning != "" {
 		t.Fatalf("plan: %#v", plan)
 	}
-	if plan.Human != "T-1 → blocked\n" {
-		t.Fatalf("human: %q", plan.Human)
+	if plan.human != "T-1 → blocked\n" {
+		t.Fatalf("human: %q", plan.human)
 	}
 
 	facts.Live = nil
@@ -120,7 +120,7 @@ func TestPlanTransitionRefusalsAndMessages_REQ_THINCMD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("replay error on blocked: %v", err)
 	}
-	if plan.FromStatus != StatusClaimed || !plan.GateOwner {
+	if plan.fromStatus != StatusClaimed || !plan.gateOwner {
 		t.Fatalf("index status should drive the owner gate: %#v", plan)
 	}
 
@@ -130,7 +130,7 @@ func TestPlanTransitionRefusalsAndMessages_REQ_THINCMD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("missing live on blocked: %v", err)
 	}
-	if plan.FromStatus != StatusClaimed || plan.Amendment {
+	if plan.fromStatus != StatusClaimed || plan.amendment {
 		t.Fatalf("nil live is not an amendment: %#v", plan)
 	}
 
@@ -141,7 +141,7 @@ func TestPlanTransitionRefusalsAndMessages_REQ_THINCMD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("replay error with a stale live value: %v", err)
 	}
-	if plan.FromStatus != StatusInProgress || !plan.GateOwner || plan.Amendment {
+	if plan.fromStatus != StatusInProgress || !plan.gateOwner || plan.amendment {
 		t.Fatalf("replay error keeps the index status: %#v", plan)
 	}
 
@@ -154,17 +154,17 @@ func TestPlanTransitionRefusalsAndMessages_REQ_THINCMD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("done via worktree: %v", err)
 	}
-	if plan.Payload.IntegrationBranch != "develop" || plan.Payload.Base != "" || plan.Payload.Tip != "" || plan.Payload.SkippedDeliveryGate {
-		t.Fatalf("fresh done payload: %#v", plan.Payload)
+	if plan.payload.IntegrationBranch != "develop" || plan.payload.Base != "" || plan.payload.Tip != "" || plan.payload.SkippedDeliveryGate {
+		t.Fatalf("fresh done payload: %#v", plan.payload)
 	}
-	if !plan.RunDeliveryGate || !plan.RecordSnapshot || plan.NoOp || plan.Amendment || plan.WarnParent {
+	if !plan.runDeliveryGate || !plan.recordSnapshot || plan.noOp || plan.amendment || plan.warnParent {
 		t.Fatalf("fresh done plan: %#v", plan)
 	}
-	if plan.FromStatus != StatusInProgress || !plan.GateOwner {
+	if plan.fromStatus != StatusInProgress || !plan.gateOwner {
 		t.Fatalf("from status: %#v", plan)
 	}
-	if plan.Human != "T-1 → done\n" {
-		t.Fatalf("human: %q", plan.Human)
+	if plan.human != "T-1 → done\n" {
+		t.Fatalf("human: %q", plan.human)
 	}
 
 	done.Base = "abc"
@@ -218,7 +218,7 @@ func TestPlanTransitionRefusalsAndMessages_REQ_THINCMD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mainline: %v", err)
 	}
-	if plan.UncitedWarning != "" || !plan.RunDeliveryGate {
+	if plan.uncitedWarning != "" || !plan.runDeliveryGate {
 		t.Fatalf("mainline plan: %#v", plan)
 	}
 
@@ -232,12 +232,12 @@ func TestPlanTransitionRefusalsAndMessages_REQ_THINCMD(t *testing.T) {
 		"Run 'arm sources link --issue T-1 --source-id <UUID>' to link to a source document,\n" +
 		"or 'arm sources accept-citation --issue T-1 --rationale \"...\"' to accept a citation.\n" +
 		"Use --force to suppress this warning.\n"
-	if plan.UncitedWarning != wantWarn {
-		t.Fatalf("uncited warning:\n%s", plan.UncitedWarning)
+	if plan.uncitedWarning != wantWarn {
+		t.Fatalf("uncited warning:\n%s", plan.uncitedWarning)
 	}
 	done.Force = true
 	plan, err = PlanTransition(done)
-	if err != nil || plan.UncitedWarning != "" || plan.RunDeliveryGate != true {
+	if err != nil || plan.uncitedWarning != "" || plan.runDeliveryGate != true {
 		t.Fatalf("force suppresses the branch refusal and the citation warning: %#v %v", plan, err)
 	}
 	done.Force = false
@@ -245,7 +245,7 @@ func TestPlanTransitionRefusalsAndMessages_REQ_THINCMD(t *testing.T) {
 	done.BranchKnown = false
 	done.CurrentBranch = "main"
 	plan, err = PlanTransition(done)
-	if err != nil || plan.UncitedWarning != "" {
+	if err != nil || plan.uncitedWarning != "" {
 		t.Fatalf("unknown branch is not a protected-branch refusal: %#v %v", plan, err)
 	}
 
@@ -258,18 +258,18 @@ func TestPlanTransitionRefusalsAndMessages_REQ_THINCMD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("skip gate: %v", err)
 	}
-	if plan.RunDeliveryGate || !plan.RecordSnapshot || !plan.WarnParent || !plan.Payload.SkippedDeliveryGate {
-		t.Fatalf("skip gate plan: %#v payload %#v", plan, plan.Payload)
+	if plan.runDeliveryGate || !plan.recordSnapshot || !plan.warnParent || !plan.payload.SkippedDeliveryGate {
+		t.Fatalf("skip gate plan: %#v payload %#v", plan, plan.payload)
 	}
 	done.IndexHit = false
 	plan, err = PlanTransition(done)
-	if err != nil || plan.WarnParent {
+	if err != nil || plan.warnParent {
 		t.Fatalf("missing index row does not warn: %#v %v", plan, err)
 	}
 	done.IndexHit = true
 	done.IndexParent = ""
 	plan, err = PlanTransition(done)
-	if err != nil || plan.WarnParent {
+	if err != nil || plan.warnParent {
 		t.Fatalf("no parent does not warn: %#v %v", plan, err)
 	}
 
@@ -349,10 +349,10 @@ func TestPlanTransitionIdenticalNoOp_REQ_AOC_S4_T1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("noop: %v", err)
 	}
-	if !plan.NoOp || plan.Amendment || plan.RecordSnapshot || plan.RunDeliveryGate || plan.Human != "no-op: identical payload, nothing appended\n" {
+	if !plan.noOp || plan.amendment || plan.recordSnapshot || plan.runDeliveryGate || plan.human != "no-op: identical payload, nothing appended\n" {
 		t.Fatalf("noop plan: %#v", plan)
 	}
-	if plan.FromStatus != StatusInProgress || !plan.GateOwner {
+	if plan.fromStatus != StatusInProgress || !plan.gateOwner {
 		t.Fatalf("noop still carries the owner gate: %#v", plan)
 	}
 
@@ -361,7 +361,7 @@ func TestPlanTransitionIdenticalNoOp_REQ_AOC_S4_T1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("amendment: %v", err)
 	}
-	if plan.NoOp || !plan.Amendment || plan.Human != "T-1 → in-progress (amendment)\n" {
+	if plan.noOp || !plan.amendment || plan.human != "T-1 → in-progress (amendment)\n" {
 		t.Fatalf("amendment plan: %#v", plan)
 	}
 
@@ -375,7 +375,7 @@ func TestPlanTransitionIdenticalNoOp_REQ_AOC_S4_T1(t *testing.T) {
 		}}},
 	}
 	plan, err = PlanTransition(onMain)
-	if err != nil || !plan.NoOp {
+	if err != nil || !plan.noOp {
 		t.Fatalf("identical done on main is a no-op: %#v %v", plan, err)
 	}
 }
@@ -393,13 +393,13 @@ func TestPlanTransitionDoneSnapshotSeed_REQ_LNGHZN_S11_T1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if plan.Payload.Base != "base" || plan.Payload.Tip != "tip" || plan.Payload.Branch != "task/T-1" || plan.Payload.IntegrationBranch != "main" {
-		t.Fatalf("same-status seed: %#v", plan.Payload)
+	if plan.payload.Base != "base" || plan.payload.Tip != "tip" || plan.payload.Branch != "task/T-1" || plan.payload.IntegrationBranch != "main" {
+		t.Fatalf("same-status seed: %#v", plan.payload)
 	}
 	if TransitionNeedsWorktree(same) {
 		t.Fatal("a seeded range does not need a worktree lookup")
 	}
-	if !plan.Amendment || plan.Human != "T-1 → done (amendment)\n" {
+	if !plan.amendment || plan.human != "T-1 → done (amendment)\n" {
 		t.Fatalf("same-status wording: %#v", plan)
 	}
 
@@ -409,8 +409,8 @@ func TestPlanTransitionDoneSnapshotSeed_REQ_LNGHZN_S11_T1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("explicit range: %v", err)
 	}
-	if plan.Payload.Branch != "explicit" || plan.Payload.Base != "B" || plan.Payload.Tip != "T" || plan.Payload.IntegrationBranch != "main" {
-		t.Fatalf("explicit flags win: %#v", plan.Payload)
+	if plan.payload.Branch != "explicit" || plan.payload.Base != "B" || plan.payload.Tip != "T" || plan.payload.IntegrationBranch != "main" {
+		t.Fatalf("explicit flags win: %#v", plan.payload)
 	}
 
 	partialBase := same
@@ -421,8 +421,8 @@ func TestPlanTransitionDoneSnapshotSeed_REQ_LNGHZN_S11_T1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("partial live base: %v", err)
 	}
-	if plan.Payload.Base != "" || plan.Payload.Tip != "" {
-		t.Fatalf("a half range must not be seeded: %#v", plan.Payload)
+	if plan.payload.Base != "" || plan.payload.Tip != "" {
+		t.Fatalf("a half range must not be seeded: %#v", plan.payload)
 	}
 	partialTip := partialBase
 	partialTip.Live = &TransitionLive{Status: StatusDone, Base: "", Tip: "only-tip", IntegrationBranch: "main"}
@@ -430,8 +430,8 @@ func TestPlanTransitionDoneSnapshotSeed_REQ_LNGHZN_S11_T1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("partial live tip: %v", err)
 	}
-	if plan.Payload.Base != "" || plan.Payload.Tip != "" {
-		t.Fatalf("a half range must not be seeded: %#v", plan.Payload)
+	if plan.payload.Base != "" || plan.payload.Tip != "" {
+		t.Fatalf("a half range must not be seeded: %#v", plan.payload)
 	}
 
 	fresh := TransitionFacts{
@@ -442,8 +442,8 @@ func TestPlanTransitionDoneSnapshotSeed_REQ_LNGHZN_S11_T1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fresh done: %v", err)
 	}
-	if plan.Payload.Base != "" || plan.Payload.Tip != "" || plan.Payload.Branch != "" || plan.Payload.IntegrationBranch != "develop" || plan.Amendment {
-		t.Fatalf("a new done transition does not copy the previous snapshot: %#v", plan.Payload)
+	if plan.payload.Base != "" || plan.payload.Tip != "" || plan.payload.Branch != "" || plan.payload.IntegrationBranch != "develop" || plan.amendment {
+		t.Fatalf("a new done transition does not copy the previous snapshot: %#v", plan.payload)
 	}
 
 	emptyIntegration := same
@@ -453,8 +453,8 @@ func TestPlanTransitionDoneSnapshotSeed_REQ_LNGHZN_S11_T1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("default integration: %v", err)
 	}
-	if plan.Payload.IntegrationBranch != "develop" {
-		t.Fatalf("empty recorded integration uses the default: %#v", plan.Payload)
+	if plan.payload.IntegrationBranch != "develop" {
+		t.Fatalf("empty recorded integration uses the default: %#v", plan.payload)
 	}
 }
 

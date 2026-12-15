@@ -180,77 +180,83 @@ func presentTransitionError(issueID string, err error) error {
 func applyTransitionPlan(cmd *cobra.Command, loaded transitionLoaded, plan ops.TransitionPlan, fieldFlag string) error {
 	appCtx := loaded.state.ctx
 	issueID := loaded.facts.IssueID
-	recheck := func() error {
-		return recheckTransitionOwner(plan.GateOwner, appCtx, issueID, loaded.workerID)
-	}
-	if plan.GateOwner {
-		if err := requirePublishedOwner(appCtx, issueID, loaded.workerID); err != nil {
-			return err
-		}
-	}
-	if plan.NoOp {
-		if err := publishLocalArmatureTipAfter(loaded.state, runAfterIntegrate(recheck)); err != nil {
-			return err
-		}
-		writeTransitionNoOp(cmd, issueID, plan.Payload.To, fieldFlag, plan.Human)
-		return nil
-	}
-	if plan.UncitedWarning != "" {
-		_, _ = fmt.Fprint(cmd.ErrOrStderr(), plan.UncitedWarning)
-	}
-	cfg := appCtx.Config
-	if err := config.RunPreTransition(armIO(), &cfg, adapters.HookInput{
-		IssueID:    issueID,
-		FromStatus: plan.FromStatus,
-		ToStatus:   plan.Payload.To,
-		WorkerID:   loaded.workerID,
-	}); err != nil {
-		return err
-	}
-	if plan.RunDeliveryGate {
-		if err := runLoadedDeliveryGate(cmd, loaded); err != nil {
-			return err
-		}
-	}
-	payload := plan.Payload
-	if plan.RecordSnapshot {
-		if err := fillDoneSnapshot(appCtx, issueID, loaded.live, &payload); err != nil {
-			return err
-		}
-		if err := writeDeliverySnapshot(appCtx.RepoPath, issueID, liveIssueType(loaded.live), &payload); err != nil {
-			return err
-		}
-	}
-	if sess := sessionFrom(cmd); sess != nil && sess.inv.afterIdempotencyCheck != nil {
-		sess.inv.afterIdempotencyCheck()
-	}
-	wrote, err := appendHighStakesOpIfAfter(loaded.state, loaded.logPath, ops.Op{
-		Type: ops.OpTransition, TargetID: issueID, Timestamp: nowEpoch(),
-		WorkerID: loaded.workerID, Payload: payload,
-	}, func() (bool, error) {
-		return transitionStillWrites(appCtx.IssuesDir, issueID, payload)
-	}, runAfterIntegrate(recheck))
+	result, err := ops.ApplyTransition(
+		plan,
+		issueID,
+		transitionIndex(loaded.index),
+		transitionNote(cmd),
+		func() error { return requirePublishedOwner(appCtx, issueID, loaded.workerID) },
+		func(recheck func() error) error { return publishTransitionTip(loaded, recheck) },
+		func(from, to string) error {
+			return runTransitionPre(appCtx, issueID, loaded.workerID, from, to)
+		},
+		func() error { return runLoadedDeliveryGate(cmd, loaded) },
+		func(payload ops.Payload) (ops.Payload, error) {
+			return recordTransitionSnapshot(appCtx, issueID, loaded.live, payload)
+		},
+		func() { runTransitionIdempotencyHook(cmd) },
+		func(payload ops.Payload, recheck func() error) (bool, error) {
+			return appendTransitionOp(loaded, issueID, payload, recheck)
+		},
+	)
 	if err != nil {
 		return err
 	}
-	if !wrote {
-		writeTransitionNoOp(cmd, issueID, payload.To, fieldFlag, ops.NoOpTransitionLine())
-		return nil
-	}
-	if plan.WarnParent {
-		if err := checkAndWarnParentStoryStatus(loaded.index, issueID, cmd); err != nil {
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not check parent story status: %v\n", err)
-		}
-	}
-	writeTransitionOutcome(cmd, issueID, payload.To, fieldFlag, plan)
+	writeTransitionResult(cmd, issueID, fieldFlag, result)
 	return nil
 }
 
-func recheckTransitionOwner(gate bool, appCtx *config.Context, issueID, workerID string) error {
-	if !gate {
-		return nil
+func transitionNote(cmd *cobra.Command) func(string) {
+	return func(msg string) {
+		_, _ = fmt.Fprint(cmd.ErrOrStderr(), msg)
 	}
-	return requirePublishedOwner(appCtx, issueID, workerID)
+}
+
+func publishTransitionTip(loaded transitionLoaded, recheck func() error) error {
+	return publishLocalArmatureTipAfter(loaded.state, runAfterIntegrate(recheck))
+}
+
+func runTransitionPre(appCtx *config.Context, issueID, workerID, from, to string) error {
+	cfg := appCtx.Config
+	return config.RunPreTransition(armIO(), &cfg, adapters.HookInput{
+		IssueID:    issueID,
+		FromStatus: from,
+		ToStatus:   to,
+		WorkerID:   workerID,
+	})
+}
+
+func recordTransitionSnapshot(appCtx *config.Context, issueID string, live *materialize.Issue, payload ops.Payload) (ops.Payload, error) {
+	if err := fillDoneSnapshot(appCtx, issueID, live, &payload); err != nil {
+		return ops.Payload{}, err
+	}
+	if err := writeDeliverySnapshot(appCtx.RepoPath, issueID, liveIssueType(live), &payload); err != nil {
+		return ops.Payload{}, err
+	}
+	return payload, nil
+}
+
+func runTransitionIdempotencyHook(cmd *cobra.Command) {
+	if sess := sessionFrom(cmd); sess != nil && sess.inv.afterIdempotencyCheck != nil {
+		sess.inv.afterIdempotencyCheck()
+	}
+}
+
+func appendTransitionOp(loaded transitionLoaded, issueID string, payload ops.Payload, recheck func() error) (bool, error) {
+	return appendHighStakesOpIfAfter(loaded.state, loaded.logPath, ops.Op{
+		Type: ops.OpTransition, TargetID: issueID, Timestamp: nowEpoch(),
+		WorkerID: loaded.workerID, Payload: payload,
+	}, func() (bool, error) {
+		return transitionStillWrites(loaded.state.ctx.IssuesDir, issueID, payload)
+	}, runAfterIntegrate(recheck))
+}
+
+func transitionIndex(index materialize.Index) map[string]ops.TransitionIndexEntry {
+	plain := make(map[string]ops.TransitionIndexEntry, len(index))
+	for id, entry := range index {
+		plain[id] = ops.TransitionIndexEntry{Status: entry.Status, Parent: entry.Parent, Children: entry.Children}
+	}
+	return plain
 }
 
 func transitionStillWrites(issuesDir, issueID string, payload ops.Payload) (bool, error) {
@@ -295,15 +301,23 @@ func writeTransitionNoOp(cmd *cobra.Command, issueID, to, fieldFlag, human strin
 	writeCommandResult(cmd, map[string]any{"issue": issueID, "status": to, "noop": true}, "%s", human)
 }
 
-func writeTransitionOutcome(cmd *cobra.Command, issueID, to, fieldFlag string, plan ops.TransitionPlan) {
+func writeTransitionResult(cmd *cobra.Command, issueID, fieldFlag string, result ops.TransitionResult) {
+	if result.NoOp {
+		writeTransitionNoOp(cmd, issueID, result.To, fieldFlag, result.Human)
+		return
+	}
+	writeTransitionOutcome(cmd, issueID, result.To, fieldFlag, result.Amendment, result.Human)
+}
+
+func writeTransitionOutcome(cmd *cobra.Command, issueID, to, fieldFlag string, amendment bool, human string) {
 	if writeTransitionFields(cmd, issueID, to, fieldFlag) {
 		return
 	}
-	if plan.Amendment {
-		writeCommandResult(cmd, map[string]any{"issue": issueID, "status": to, "amendment": true}, "%s", plan.Human)
+	if amendment {
+		writeCommandResult(cmd, map[string]any{"issue": issueID, "status": to, "amendment": true}, "%s", human)
 		return
 	}
-	writeCommandResult(cmd, map[string]string{"issue": issueID, "status": to}, "%s", plan.Human)
+	writeCommandResult(cmd, map[string]string{"issue": issueID, "status": to}, "%s", human)
 }
 
 func writeTransitionFields(cmd *cobra.Command, issueID, to, fieldFlag string) bool {
@@ -338,21 +352,6 @@ func isIssueUncited(issueID string, appCtx *config.Context) bool {
 		return false
 	}
 	return len(issue.SourceLinks) == 0 && len(issue.CitationAcceptances) == 0
-}
-
-func checkAndWarnParentStoryStatus(index materialize.Index, currentIssueID string, cmd *cobra.Command) error {
-	plain := make(map[string]ops.TransitionIndexEntry, len(index))
-	for id, entry := range index {
-		plain[id] = ops.TransitionIndexEntry{Status: entry.Status, Parent: entry.Parent, Children: entry.Children}
-	}
-	notice, err := ops.ParentStoryWarning(currentIssueID, plain)
-	if err != nil {
-		return err
-	}
-	if notice != "" {
-		_, _ = fmt.Fprint(cmd.ErrOrStderr(), notice)
-	}
-	return nil
 }
 
 func deliveryGateRequiredByMarkerThenTypeClaimedBy(repoRoot, invokingRepoPath, issueID string, gateIssue *materialize.Issue) (bool, string, error) {
