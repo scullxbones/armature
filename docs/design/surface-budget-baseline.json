@@ -882,7 +882,7 @@
       ]
     },
     "internal/importbf": {
-      "count": 13,
+      "count": 14,
       "names": [
         "ImportedIssue",
         "ImportedIssue.ID",
@@ -896,7 +896,8 @@
         "ParseJSON",
         "Provenance",
         "Provenance.Confidence",
-        "Provenance.Method"
+        "Provenance.Method",
+        "Run"
       ]
     },
     "internal/issueid": {
