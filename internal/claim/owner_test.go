@@ -201,6 +201,11 @@ func TestApplyAt_UnknownStatusLeavesLease_REQ_STATUSMACHINE(t *testing.T) {
 		Payload: ops.Payload{To: ops.StatusDone},
 	}, 20)
 	assert.Equal(t, ops.StatusDone, moved.Status)
+	legacy := ApplyAt(held, ops.Op{
+		Type: ops.OpTransition, Timestamp: 20, WorkerID: "w1",
+		Payload: ops.Payload{To: "in_progress"},
+	}, 20)
+	assert.Equal(t, ops.StatusInProgress, legacy.Status)
 	assert.Equal(t, "w1", moved.Holder)
 }
 

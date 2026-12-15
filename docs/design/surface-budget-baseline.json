@@ -1275,6 +1275,7 @@
         "ReadLog",
         "ReadLogFromOffset",
         "ReopenMove",
+        "ReplayStatus",
         "RunGate",
         "RunTransition",
         "ScaffoldingVersion",

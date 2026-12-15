@@ -51,8 +51,25 @@ func TestTransitionMoves_REQ_STATUSMACHINE(t *testing.T) {
 	if TransitionMove(StatusOpen, StatusMerged) || TransitionMove(StatusOpen, StatusClaimed) || TransitionMove("bogus", StatusDone) {
 		t.Fatal("transition does not target merged or claimed and does not start from an unknown status")
 	}
-	if !KnownStatus(StatusOpen) || KnownStatus("") || KnownStatus("bogus") {
+	if !KnownStatus(StatusOpen) || KnownStatus("") || KnownStatus("bogus") || KnownStatus("in_progress") {
 		t.Fatal("known status")
+	}
+}
+
+func TestReplayStatusGrandfathersInProgress_REQ_STATUSMACHINE(t *testing.T) {
+	t.Parallel()
+	got, ok := ReplayStatus("in_progress")
+	if !ok || got != StatusInProgress {
+		t.Fatalf("legacy spelling: %q %v", got, ok)
+	}
+	if got, ok = ReplayStatus(StatusDone); !ok || got != StatusDone {
+		t.Fatalf("canonical: %q %v", got, ok)
+	}
+	if _, ok = ReplayStatus(""); ok {
+		t.Fatal("empty to is not a replay status")
+	}
+	if _, ok = ReplayStatus("bogus"); ok {
+		t.Fatal("bogus is not a replay status")
 	}
 }
 

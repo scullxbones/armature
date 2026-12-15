@@ -166,9 +166,11 @@ func (s *State) applyHeartbeat(op ops.Op) error {
 }
 
 func (s *State) applyTransition(op ops.Op) error {
-	if !ops.KnownStatus(op.Payload.To) {
+	to, ok := ops.ReplayStatus(op.Payload.To)
+	if !ok {
 		return fmt.Errorf("unknown status %q", op.Payload.To)
 	}
+	op.Payload.To = to
 	issue := s.Issues[op.TargetID]
 	if !compensationApplies(issue, op) {
 		return nil

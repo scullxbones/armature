@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/scullxbones/armature/internal/attestation"
+	"github.com/scullxbones/armature/internal/claim"
 	"github.com/scullxbones/armature/internal/ops"
 	"github.com/scullxbones/armature/internal/portfake"
 
@@ -335,6 +336,33 @@ func TestApplyTransitionOp_NonClaimantTransitionDoesNotBumpLastClaimingWorkerAct
 	issue := state.Issues["task-01"]
 	assert.Equal(t, int64(200), issue.LastClaimingWorkerActivity,
 		"non-claimant transition must not bump LastClaimingWorkerActivity")
+}
+
+// historicalInProgressPrefix is the first eight records of
+// ops/936c1188-4116-403f-a5ca-5ed7d9c6bf2b.log at b20fa979.
+// Line 8 records {"to":"in_progress"} for E2-001.
+const historicalInProgressPrefix = `["create","E2-001",1773604016,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"title":"Implement multi-branch mode","type":"story"}]
+["create","E2-002",1773604016,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"title":"Branch isolation","type":"story"}]
+["create","E2-003",1773604016,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"title":"Cross-branch merge","type":"story"}]
+["create","E2-004",1773604016,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"title":"PR-based workflow","type":"story"}]
+["link","E2-002",1773604028,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"dep":"E2-001","rel":"blocked_by"}]
+["link","E2-003",1773604028,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"dep":"E2-001","rel":"blocked_by"}]
+["link","E2-004",1773604028,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"dep":"E2-001","rel":"blocked_by"}]
+["transition","E2-001",1773604104,"936c1188-4116-403f-a5ca-5ed7d9c6bf2b",{"to":"in_progress"}]
+`
+
+func TestReplayHistoricalInProgressSpelling_REQ_STATUSMACHINE(t *testing.T) {
+	t.Parallel()
+	var log []ops.Op
+	for line := range strings.SplitSeq(strings.TrimSpace(historicalInProgressPrefix), "\n") {
+		op, err := ops.ParseLine([]byte(line))
+		require.NoError(t, err)
+		log = append(log, op)
+	}
+	state := NewState()
+	require.NoError(t, ApplyOpsSorted(state, log))
+	require.Equal(t, ops.StatusInProgress, state.Issues["E2-001"].Status)
+	require.Equal(t, ops.StatusInProgress, claim.Owner(log, "E2-001").Status)
 }
 
 func TestApplyTransition_RecordsPRAndKeepsIt_REQ_STATUSMACHINE(t *testing.T) {

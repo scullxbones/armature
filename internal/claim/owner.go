@@ -173,9 +173,11 @@ func applyHeartbeat(held Lease, op ops.Op) Lease {
 }
 
 func applyTransition(held Lease, op ops.Op) Lease {
-	if !ops.KnownStatus(op.Payload.To) {
+	to, ok := ops.ReplayStatus(op.Payload.To)
+	if !ok {
 		return held
 	}
+	op.Payload.To = to
 	if op.Payload.IfClaimToken != "" && !heldByExactWorkerAndClaimToken(held, op.WorkerID, op.Payload.IfClaimToken) {
 		return held
 	}

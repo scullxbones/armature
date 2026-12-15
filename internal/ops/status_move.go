@@ -46,8 +46,28 @@ func knownStatusList() []string {
 	}
 }
 
+// legacyInProgress is the underscore spelling written before the canonical
+// hyphen form. Append-only history cannot be rewritten (ops-schema-compatibility
+// grandfather). One recorded line is ops commit b20fa979,
+// ops/936c1188-4116-403f-a5ca-5ed7d9c6bf2b.log, E2-001.
+const legacyInProgress = "in_progress"
+
+// ReplayStatus is the load-time status. The historical spelling in_progress
+// becomes in-progress. Writers still reject that spelling. An empty or other
+// unknown value is not a status.
+func ReplayStatus(to string) (string, bool) {
+	if to == legacyInProgress {
+		return StatusInProgress, true
+	}
+	if !KnownStatus(to) {
+		return "", false
+	}
+	return to, true
+}
+
 // KnownStatus reports whether status is one of the seven issue statuses.
-// An empty string is not a known status.
+// An empty string is not a known status. The legacy spelling in_progress is
+// not a known write target; ReplayStatus accepts it on load.
 func KnownStatus(status string) bool {
 	for _, known := range knownStatusList() {
 		if status == known {
