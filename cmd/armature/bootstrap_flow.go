@@ -14,10 +14,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func planHarness(names []string, global, withHooks bool) (bootstrap.Plan, error) {
-	return bootstrap.PrepareHarness(names, global, withHooks)
-}
-
 func reportRepoSetupFailure(cmd *cobra.Command, format string, result RepoSetupResult, err error) error {
 	if isStructuredFormat(format) {
 		result.Status = "error"
@@ -95,8 +91,6 @@ type repoSetup struct {
 	worktreePath       string
 	collapsed          bool
 	issuesDir          string
-	fresh              bool
-	drive              bootstrap.Drive
 	legacyConfig       *config.Config
 	legacyConfigErr    error
 	result             RepoSetupResult
@@ -133,31 +127,22 @@ func runRepoSetup(cmd *cobra.Command, repoPath string) (RepoSetupResult, error) 
 func (st *repoSetup) guard() error {
 	client := gitWith(st.env, st.repoPath)
 	branch, branchErr := client.CurrentBranch()
-	if err := bootstrap.Guard(branch, branchErr == nil, st.repoPath, false, false); err != nil {
-		return err
-	}
-	dirty, err := client.IsWorkingTreeDirty()
+	custom, err := bootstrap.Guard(branch, branchErr == nil, st.repoPath, func() (bool, error) {
+		dirty, dirtyErr := client.IsWorkingTreeDirty()
+		if dirtyErr != nil {
+			return false, fmt.Errorf("check working tree: %w", dirtyErr)
+		}
+		return dirty, nil
+	}, func() (bool, string, string, bool) {
+		existing, resolveErr := config.ResolveContext(armIO(), st.repoPath)
+		if resolveErr != nil {
+			return false, "", "", false
+		}
+		return true, existing.WorktreePath, filepath.Base(existing.WorktreePath),
+			config.DetectUnmigratedLayout(existing.WorktreePath, existing.IssuesDir)
+	})
 	if err != nil {
-		return fmt.Errorf("check working tree: %w", err)
-	}
-	if err := bootstrap.Guard(branch, branchErr == nil, st.repoPath, true, dirty); err != nil {
 		return err
-	}
-	return st.noteContext()
-}
-
-func (st *repoSetup) noteContext() error {
-	existing, err := config.ResolveContext(armIO(), st.repoPath)
-	var path, base string
-	unmigrated := false
-	if err == nil {
-		path = existing.WorktreePath
-		base = filepath.Base(existing.WorktreePath)
-		unmigrated = config.DetectUnmigratedLayout(existing.WorktreePath, existing.IssuesDir)
-	}
-	custom, admitErr := bootstrap.Context(err == nil, path, base, unmigrated)
-	if admitErr != nil {
-		return admitErr
 	}
 	st.customPath = custom
 	return nil
@@ -204,7 +189,7 @@ func (st *repoSetup) openWorktree() error {
 	if st.customPath != "" {
 		rel, relErr = filepath.Rel(st.repoPath, st.customPath)
 	}
-	worktree, issues, collapsed, excludes := bootstrap.Layout(
+	worktree, issues, collapsed, exclude := bootstrap.Layout(
 		st.repoPath, st.customPath, rel, relErr != nil, st.dualMigrated,
 		worktreeGitFile(filepath.Join(st.repoPath, config.StateDirName)),
 		worktreeGitFile(filepath.Join(st.repoPath, ".arm")),
@@ -215,12 +200,11 @@ func (st *repoSetup) openWorktree() error {
 	if err := gitWith(st.env, st.repoPath).AddWorktree("_armature", worktree); err != nil {
 		return st.failLegacy(err, fmt.Sprintf("add %s worktree", filepath.Base(worktree)), "migration rolled back")
 	}
-	for i := 0; i < excludes.Len(); i++ {
-		_, add, remove, _, stage := excludes.At(i)
-		if err := updateGitExclude(st.repoPath, add, remove); err != nil && len(stage) > 0 {
-			_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), stage[0], err)
+	exclude(func(add, remove, warn string) {
+		if err := updateGitExclude(st.repoPath, add, remove); err != nil && warn != "" {
+			_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), warn, err)
 		}
-	}
+	})
 	if err := gitWith(st.env, st.repoPath).SetGitConfig("armature.ops-worktree-path", worktree); err != nil {
 		return fmt.Errorf("set armature.ops-worktree-path: %w", err)
 	}
@@ -234,20 +218,15 @@ func worktreeGitFile(dir string) bool {
 
 func (st *repoSetup) scaffold() error {
 	opsEntries, opsOK, configMissing, load := st.scaffoldFacts()
-	script := bootstrap.Scaffold(
+	return bootstrap.Scaffold(
 		st.collapsed, st.legacyMigrated, st.legacyBackup != "", st.dualMigrated,
 		opsOK, opsEntries, configMissing, load,
+		func() bool { return st.collapsed },
+		st.prepareDirs, st.warnLegacyConfig, st.noteBackups, st.printStatus,
+		st.copyLegacy, st.writePlannedConfig, st.commitStep,
+		st.writeGitignore, st.writeSchema, st.writeHookTemplates, st.installManagedHooks,
+		st.commitObsolete, st.ensureWorker, st.chainCollapse, st.commitScaffold,
 	)
-	st.drive = script
-	status, _ := script.Status(true)
-	st.fresh = status == "initialized"
-	for i := 0; i < script.Len(); i++ {
-		kind, scope, msg, source, stage := script.At(i)
-		if err := st.execStep(kind, scope, msg, source, stage); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (st *repoSetup) scaffoldFacts() (entries int, opsOK, configMissing bool, load int) {
@@ -278,15 +257,6 @@ func (st *repoSetup) observeLegacyLoad() int {
 	}
 	st.legacyConfigErr = err
 	return 3
-}
-
-func (st *repoSetup) execStep(kind, scope, msg, source string, stage []string) error {
-	return bootstrap.ExecStep(kind, scope, msg, source, stage,
-		st.prepareDirs, st.warnLegacyConfig, st.noteBackups, st.printStatus,
-		st.copyLegacy, st.writePlannedConfig, st.commitStep,
-		st.writeGitignore, st.writeSchema, st.writeHookTemplates, st.installManagedHooks,
-		st.commitObsolete, st.ensureWorker, st.chainCollapse, st.commitScaffold,
-	)
 }
 
 func (st *repoSetup) commitObsolete() error {
@@ -445,8 +415,7 @@ func (st *repoSetup) chainCollapse() error {
 	return nil
 }
 
-func (st *repoSetup) printStatus() {
-	status, format := st.drive.Status(st.collapsed)
+func (st *repoSetup) printStatus(status, format string) {
 	st.result.Status = status
 	_, _ = fmt.Fprintf(st.cmd.OutOrStdout(), format, st.issuesDir)
 }
@@ -560,9 +529,25 @@ func migrateDualBranchToCollapsed(env Env, repoPath string) (bool, string, error
 }
 
 func collapseDualLayout(env Env, repoPath string, st *repoSetup) (bool, string, error) {
-	armFile, inner, innerErr, dirtyErr, paths, untracked, ignored := readCollapseFacts(env, repoPath)
-	_, skip, debris, commit, dualFmt, guideFmt, add, remove, warn, err := bootstrap.Collapse(
-		armFile, inner, innerErr, dirtyErr, paths, untracked, ignored, false,
+	armPath := filepath.Join(repoPath, ".arm")
+	armFile := worktreeGitFile(armPath)
+	inner, innerErr := collapseInner(armPath, armFile)
+	skip, debris, commit, dualFmt, guideFmt, add, remove, warn, err := bootstrap.Collapse(
+		armFile, inner, innerErr,
+		func() ([]string, []bool, []bool, error) {
+			entries, dirtyErr := gitWith(env, armPath).DirtyEntries()
+			if dirtyErr != nil {
+				return nil, nil, nil, dirtyErr
+			}
+			var paths []string
+			var untracked, ignored []bool
+			for _, entry := range entries {
+				paths = append(paths, entry.Path)
+				untracked = append(untracked, entry.Untracked)
+				ignored = append(ignored, entry.Ignored)
+			}
+			return paths, untracked, ignored, nil
+		},
 	)
 	if err != nil {
 		return false, "", err
@@ -580,39 +565,19 @@ func collapseDualLayout(env Env, repoPath string, st *repoSetup) (bool, string, 
 	return runCollapse(env, repoPath, debris, commit)
 }
 
-func readCollapseFacts(env Env, repoPath string) (armFile bool, inner int, innerErr, dirtyErr string, paths []string, untracked, ignored []bool) {
-	armPath := filepath.Join(repoPath, ".arm")
-	armFile = worktreeGitFile(armPath)
+func collapseInner(armPath string, armFile bool) (int, string) {
 	if !armFile {
-		return armFile, 0, "", "", nil, nil, nil
+		return 0, ""
 	}
 	_, err := os.Stat(filepath.Join(armPath, config.StateDirName))
 	switch {
 	case err == nil:
-		inner = 1
+		return 1, ""
 	case os.IsNotExist(err):
-		inner = 0
+		return 0, ""
 	default:
-		inner = 2
-		innerErr = err.Error()
+		return 2, err.Error()
 	}
-	need, _, _, _, _, _, _, _, _, probeErr := bootstrap.Collapse(armFile, inner, "", "", nil, nil, nil, true)
-	if probeErr != nil {
-		return armFile, inner, innerErr, probeErr.Error(), nil, nil, nil
-	}
-	if !need {
-		return armFile, inner, innerErr, "", nil, nil, nil
-	}
-	entries, err := gitWith(env, armPath).DirtyEntries()
-	if err != nil {
-		return armFile, inner, innerErr, err.Error(), nil, nil, nil
-	}
-	for _, entry := range entries {
-		paths = append(paths, entry.Path)
-		untracked = append(untracked, entry.Untracked)
-		ignored = append(ignored, entry.Ignored)
-	}
-	return armFile, inner, innerErr, "", paths, untracked, ignored
 }
 
 func runCollapse(env Env, repoPath string, debris []string, commit string) (bool, string, error) {

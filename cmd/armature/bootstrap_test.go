@@ -1429,18 +1429,22 @@ func TestExecuteHarnessSetupSkipsUnownedConfig(t *testing.T) {
 	codexPath := filepath.Join(codexDir, "config.toml")
 	require.NoError(t, os.WriteFile(codexPath, []byte("# Some other config\nkey = \"value\"\n"), 0o600))
 
-	plan, err := bootstrap.PrepareHarness([]string{"codex"}, false, true)
+	run, err := bootstrap.PrepareHarness([]string{"codex"}, false, true)
 	require.NoError(t, err)
 
-	results, err := executeHarnessSetup(cmd, plan, repo, false)
+	results, err := deployHarness(cmd, run, repo, false)
 	require.NoError(t, err)
 
+	data, err := json.Marshal(results)
+	require.NoError(t, err)
+	var rows []map[string]string
+	require.NoError(t, json.Unmarshal(data, &rows))
 	var foundSkipped bool
-	for _, result := range results {
-		if result.Artifact == bootstrap.ArtifactHarnessHookConfig && result.Status == bootstrap.StatusSkipped {
+	for _, result := range rows {
+		if result["artifact"] == "harness_hook_config" && result["status"] == "skipped" {
 			foundSkipped = true
-			assert.Equal(t, "codex", string(result.Platform))
-			assert.Equal(t, "existing config not managed by Armature", result.Note)
+			assert.Equal(t, "codex", result["platform"])
+			assert.Equal(t, "existing config not managed by Armature", result["note"])
 			break
 		}
 	}
