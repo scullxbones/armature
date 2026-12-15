@@ -1,11 +1,7 @@
 package main
 
 import (
-	"fmt"
-	"strings"
-
-	"github.com/scullxbones/armature/internal/issuetype"
-	"github.com/scullxbones/armature/internal/ops"
+	"github.com/scullxbones/armature/internal/amend"
 	"github.com/spf13/cobra"
 )
 
@@ -20,66 +16,7 @@ func newAmendCmd() *cobra.Command {
 		Short: "Amend fields on an existing issue (type, scope, acceptance, definition_of_done)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var err error
-			issueID, err = resolveIssueID(issueID, args)
-			if err != nil {
-				return err
-			}
-
-			if nodeType != "" && !issuetype.IsValid(nodeType) {
-				return fmt.Errorf("invalid type %q: valid types are %s",
-					nodeType, strings.Join(issuetype.All(), ", "))
-			}
-
-			state := mustState(cmd)
-			workerID, logPath, err := resolveWorkerAndLogCmd(cmd)
-			if err != nil {
-				return err
-			}
-
-			payload := ops.Payload{
-				NodeType:         nodeType,
-				DefinitionOfDone: dod,
-			}
-			scopeChanged := cmd.Flags().Changed("scope")
-			contextFilesChanged := cmd.Flags().Changed("context-file")
-			if clearContextFiles && contextFilesChanged {
-				return fmt.Errorf("cannot use --clear-context-files and --context-file together")
-			}
-			if scopeChanged {
-				payload.Scope = scope
-			}
-			if clearContextFiles {
-				payload.ClearContextFiles = true
-			} else if contextFilesChanged {
-				payload.ContextFiles = contextFiles
-			}
-
-			raw, err := parseAcceptanceJSON(acceptanceJSON)
-			if err != nil {
-				return err
-			}
-			payload.Acceptance = raw
-
-			if payload.NodeType == "" && !scopeChanged &&
-				!contextFilesChanged && !clearContextFiles &&
-				len(payload.Acceptance) == 0 && payload.DefinitionOfDone == "" {
-				return fmt.Errorf("at least one of --type, --scope, --context-file, --clear-context-files, --acceptance, --dod must be provided")
-			}
-
-			op := ops.Op{
-				Type:      ops.OpAmend,
-				TargetID:  issueID,
-				Timestamp: nowEpoch(),
-				WorkerID:  workerID,
-				Payload:   payload,
-			}
-			if err := appendLowStakesOp(state, logPath, op); err != nil {
-				return err
-			}
-			writeCommandResult(cmd, map[string]string{"issue": issueID, "status": "amended"},
-				"Amended %s\n", issueID)
-			return nil
+			return runAmend(cmd, args, issueID, nodeType, dod, acceptanceJSON, scope, contextFiles, clearContextFiles)
 		},
 	}
 
@@ -91,4 +28,36 @@ func newAmendCmd() *cobra.Command {
 	cmd.Flags().StringVar(&dod, "dod", "", "definition of done")
 	cmd.Flags().StringVar(&acceptanceJSON, "acceptance", "", "acceptance criteria as JSON array")
 	return cmd
+}
+
+func runAmend(cmd *cobra.Command, args []string, issueID, nodeType, dod, acceptanceJSON string, scope, contextFiles []string, clearContextFiles bool) error {
+	issueID, err := resolveIssueID(issueID, args)
+	if err != nil {
+		return err
+	}
+	var state *executionState
+	var logPath string
+	op, err := amend.Plan(
+		issueID, nodeType, dod, acceptanceJSON,
+		scope, cmd.Flags().Changed("scope"),
+		contextFiles, cmd.Flags().Changed("context-file"), clearContextFiles,
+		func() (int64, string, error) {
+			state = mustState(cmd)
+			workerID, path, workerErr := resolveWorkerAndLogCmd(cmd)
+			if workerErr != nil {
+				return 0, "", workerErr
+			}
+			logPath = path
+			return nowEpoch(), workerID, nil
+		},
+	)
+	if err != nil {
+		return err
+	}
+	if err := appendLowStakesOp(state, logPath, op); err != nil {
+		return err
+	}
+	writeCommandResult(cmd, map[string]string{"issue": issueID, "status": "amended"},
+		"Amended %s\n", issueID)
+	return nil
 }

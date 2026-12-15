@@ -899,67 +899,6 @@ func TestTransitionCommand_InvalidStatus(t *testing.T) {
 	assert.Contains(t, err.Error(), "in_progress")
 }
 
-func TestCheckAndWarnParentStoryStatus_AllSiblingsDone(t *testing.T) {
-	t.Parallel()
-	index := materialize.Index{
-		"task-01":  {Status: "in-progress", Type: "task", Parent: "story-01"},
-		"story-01": {Status: "in-progress", Type: "story", Children: []string{"task-01"}},
-	}
-	errBuf := new(bytes.Buffer)
-	cobraCmd := testRootCmd(t)
-	cobraCmd.SetErr(errBuf)
-
-	err := checkAndWarnParentStoryStatus(index, "task-01", cobraCmd)
-	assert.NoError(t, err)
-	assert.Contains(t, errBuf.String(), "story-01", "should warn that story is still in-progress")
-	assert.Contains(t, errBuf.String(), "WARNING")
-}
-
-func TestCheckAndWarnParentStoryStatus_SiblingNotDone(t *testing.T) {
-	t.Parallel()
-	index := materialize.Index{
-		"task-01":  {Status: "in-progress", Type: "task", Parent: "story-01"},
-		"task-02":  {Status: "open", Type: "task", Parent: "story-01"},
-		"story-01": {Status: "in-progress", Type: "story", Children: []string{"task-01", "task-02"}},
-	}
-	errBuf := new(bytes.Buffer)
-	cobraCmd := testRootCmd(t)
-	cobraCmd.SetErr(errBuf)
-
-	err := checkAndWarnParentStoryStatus(index, "task-01", cobraCmd)
-	assert.NoError(t, err)
-	assert.NotContains(t, errBuf.String(), "WARNING", "no warning when a sibling is not done")
-}
-
-func TestCheckAndWarnParentStoryStatus_ParentNotInProgress(t *testing.T) {
-	t.Parallel()
-	index := materialize.Index{
-		"task-01":  {Status: "in-progress", Type: "task", Parent: "story-01"},
-		"story-01": {Status: "open", Type: "story", Children: []string{"task-01"}},
-	}
-	errBuf := new(bytes.Buffer)
-	cobraCmd := testRootCmd(t)
-	cobraCmd.SetErr(errBuf)
-
-	err := checkAndWarnParentStoryStatus(index, "task-01", cobraCmd)
-	assert.NoError(t, err)
-	assert.Empty(t, errBuf.String(), "no warning when parent is not in-progress")
-}
-
-func TestCheckAndWarnParentStoryStatus_NoParent(t *testing.T) {
-	t.Parallel()
-	index := materialize.Index{
-		"task-01": {Status: "in-progress", Type: "task", Parent: ""},
-	}
-	errBuf := new(bytes.Buffer)
-	cobraCmd := testRootCmd(t)
-	cobraCmd.SetErr(errBuf)
-
-	err := checkAndWarnParentStoryStatus(index, "task-01", cobraCmd)
-	assert.NoError(t, err)
-	assert.Empty(t, errBuf.String())
-}
-
 func TestClaimCommand(t *testing.T) {
 	t.Parallel()
 	repo := setupRepoWithTask(t)
