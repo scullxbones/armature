@@ -124,14 +124,14 @@ func loadLockedClaim(cmd *cobra.Command, ctx *config.Context, screen screenedCla
 	if err != nil {
 		return nil, err
 	}
-	if !ops.ClaimMove(issue.Status) {
-		return nil, fmt.Errorf("cannot claim %s: status is %q; run arm reopen first", screen.issueID, issue.Status)
-	}
 	if err := claimPkg.RejectInferred(screen.issueID, issue.Provenance.Confidence); err != nil {
 		return nil, err
 	}
 	if err := refuseMergedAncestor(cmd, ctx, store, screen.issueID); err != nil {
 		return nil, err
+	}
+	if !ops.ClaimMove(issue.Status) {
+		return nil, fmt.Errorf("cannot claim %s: status is %q; run arm reopen first", screen.issueID, issue.Status)
 	}
 	expectedBranch := materialize.DeriveBranchName(issue.Type, screen.issueID)
 	if err := claimPkg.RequireBranchMapping(issue.Type, expectedBranch); err != nil {
