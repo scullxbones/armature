@@ -91,16 +91,16 @@ func partitionLocalOnly(staged []string, prefix string) (pending, unrelated []st
 }
 
 func localOnlyPath(path, prefix string) bool {
-	switch {
-	case path == prefix+"gates" || strings.HasPrefix(path, prefix+"gates/"):
+	if path == prefix+"gates" || strings.HasPrefix(path, prefix+"gates/") {
 		return true
-	case path == prefix+"review" || strings.HasPrefix(path, prefix+"review/"):
-		return true
-	case strings.HasPrefix(path, prefix+"hooks/") && strings.HasSuffix(path, ".sh.template"):
-		return true
-	default:
-		return false
 	}
+	if path == prefix+"review" || strings.HasPrefix(path, prefix+"review/") {
+		return true
+	}
+	if strings.HasPrefix(path, prefix+"hooks/") && strings.HasSuffix(path, ".sh.template") {
+		return true
+	}
+	return false
 }
 
 func applyUntrack(idx opsIndex, prefix string, choice untrackChoice) ([]string, error) {
