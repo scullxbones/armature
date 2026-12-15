@@ -110,7 +110,7 @@ func TestRacingClaimsSameOwnerEveryCaller_REQ_CLAIMTTL(t *testing.T) {
 		}
 	}
 
-	expired := ready.ExpiredClaims(readyClaimFacts(state.Issues, now))
+	_, _, expired, _, _ := ready.PlanQueue(nil, readyClaimFacts(state.Issues, now), "", "", "", false, false, false, false)
 	assert.Empty(t, expired)
 	assert.False(t, state.Issues["task-01"].ClaimStale(now))
 	assert.True(t, claim.LeaseLive(owner, now))
