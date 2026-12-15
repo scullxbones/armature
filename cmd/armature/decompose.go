@@ -98,7 +98,17 @@ func runDecomposeApply(cmd *cobra.Command, planPath string, example, schema, dry
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprint(cmd.OutOrStdout(), text)
+	_, err = fmt.Fprint(cmd.OutOrStdout(), text)
+	return decomposeApplyWriteErr(schema, example, structuredFormat(cmd), err)
+}
+
+// decomposeApplyWriteErr returns a stdout write failure for a structured
+// apply or dry-run. Schema, example, and human output discarded that error
+// before this command called Apply.
+func decomposeApplyWriteErr(schema, example, structured bool, writeErr error) error {
+	if writeErr != nil && structured && !schema && !example {
+		return writeErr
+	}
 	return nil
 }
 
