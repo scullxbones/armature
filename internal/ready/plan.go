@@ -8,7 +8,7 @@ const (
 	QueueExplainText QueueScreen = iota
 	// QueueExplainStructured prints those rows in the command envelope.
 	QueueExplainStructured
-	// QueueStructured prints the ready envelope. Waves is set when --waves was requested.
+	// QueueStructured prints the ready envelope. The wave rows are non-nil when --waves was requested.
 	QueueStructured
 	// QueueInteractive runs the ready TUI. A selection is claimed by the shell.
 	QueueInteractive
@@ -16,84 +16,61 @@ const (
 	QueuePlain
 )
 
-// QueueRequest is the flag set and the screen facts for one arm ready invocation.
-// Structured is the shell's "json, agent, or non-interactive" bit. Interactive is
-// the TTY bit. Structured wins when both are set.
-type QueueRequest struct {
-	WorkerID    string
-	Parent      string
-	AssignedTo  string
-	Explain     bool
-	Waves       bool
-	Structured  bool
-	Interactive bool
-}
-
-// QueuePlan is the screen and the rows that screen prints.
-// NotReady is set only for the explain screens. Waves is non-nil only when
-// the structured screen was asked to partition waves.
-type QueuePlan struct {
-	Screen   QueueScreen
-	Entries  []ReadyEntry
-	Expired  []ExpiredClaimEntry
-	Waves    [][]ReadyEntry
-	NotReady map[string]string
-}
-
-// PlanQueue decides the arm ready screen and the rows it shows.
+// PlanQueue decides one arm ready screen and the rows that screen shows.
 // queue is the ready-queue fact set. claims is the claim fact set, including
-// AssignedWorker for the --assigned-to filter on expired claims. The two maps
-// may have been stamped at different instants; this function does not read a clock.
-func PlanQueue(queue, claims map[string]Facts, req QueueRequest) QueuePlan {
-	if req.Explain {
-		return QueuePlan{
-			Screen:   queueScreen(req),
-			NotReady: ExplainNotReady(queue),
-		}
+// the assignee used by --assigned-to on expired claims. The two maps may have
+// been stamped at different instants; this function does not read a clock.
+// explain, waves, structured, and interactive are the shell's flags and TTY bit.
+// Structured wins when both structured and interactive are set. waves applies
+// only on the structured screen.
+func PlanQueue(
+	queue, claims map[string]Facts,
+	workerID, parent, assignedTo string,
+	explain, waves, structured, interactive bool,
+) (QueueScreen, []ReadyEntry, []ExpiredClaimEntry, [][]ReadyEntry, map[string]string) {
+	if explain {
+		return queueScreen(explain, structured, interactive), nil, nil, nil, explainNotReady(queue)
 	}
-	entries := ComputeReady(queue, req.WorkerID)
-	expired := ExpiredClaims(claims)
-	entries = FilterByAssignedTo(entries, req.AssignedTo)
-	if req.AssignedTo != "" {
-		expired = filterExpiredAssigned(expired, claims, req.AssignedTo)
+	entries := computeReady(queue, workerID)
+	expired := expiredClaims(claims)
+	entries = filterByAssignedTo(entries, assignedTo)
+	if assignedTo != "" {
+		expired = filterExpiredAssigned(expired, claims, assignedTo)
 	}
-	if req.Parent != "" {
-		entries, expired = narrowToParent(entries, expired, queue, req.Parent)
+	if parent != "" {
+		entries, expired = narrowToParent(entries, expired, queue, parent)
 	}
-	plan := QueuePlan{
-		Screen:  queueScreen(req),
-		Entries: entries,
-		Expired: expired,
+	screen := queueScreen(explain, structured, interactive)
+	var waveRows [][]ReadyEntry
+	if screen == QueueStructured && waves {
+		waveRows = partitionWaves(entries, queue)
 	}
-	if plan.Screen == QueueStructured && req.Waves {
-		plan.Waves = PartitionWaves(entries, queue)
-	}
-	return plan
+	return screen, entries, expired, waveRows, nil
 }
 
-func queueScreen(req QueueRequest) QueueScreen {
-	if req.Explain {
-		if req.Structured {
+func queueScreen(explain, structured, interactive bool) QueueScreen {
+	if explain {
+		if structured {
 			return QueueExplainStructured
 		}
 		return QueueExplainText
 	}
-	if req.Structured {
+	if structured {
 		return QueueStructured
 	}
-	if req.Interactive {
+	if interactive {
 		return QueueInteractive
 	}
 	return QueuePlain
 }
 
 // filterExpiredAssigned keeps expired claims whose issue is assigned to worker.
-// The match is Facts.AssignedWorker. ClaimedBy is ignored. An issue missing
+// The match is the assignee on Facts. ClaimedBy is ignored. An issue missing
 // from claims is dropped.
 func filterExpiredAssigned(expired []ExpiredClaimEntry, claims map[string]Facts, worker string) []ExpiredClaimEntry {
 	filtered := expired[:0]
 	for _, e := range expired {
-		if claims[e.Issue].AssignedWorker == worker {
+		if claims[e.Issue].assignedWorker == worker {
 			filtered = append(filtered, e)
 		}
 	}
@@ -101,7 +78,7 @@ func filterExpiredAssigned(expired []ExpiredClaimEntry, claims map[string]Facts,
 }
 
 func narrowToParent(entries []ReadyEntry, expired []ExpiredClaimEntry, queue map[string]Facts, parent string) ([]ReadyEntry, []ExpiredClaimEntry) {
-	keep := CollectDescendants(parent, queue)
+	keep := collectDescendants(parent, queue)
 	return keepReady(entries, keep), keepExpired(expired, keep)
 }
 

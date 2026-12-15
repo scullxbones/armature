@@ -31,8 +31,8 @@ func (e *DeliverySnapshotAbsent) Error() string {
 	return fmt.Sprintf("done requires a delivery snapshot for %s", e.IssueID)
 }
 
-// TransitionLive is the replayed issue fields the transition decision reads.
-type TransitionLive struct {
+// transitionLive is the replayed issue fields the transition decision reads.
+type transitionLive struct {
 	Status            string
 	Outcome           string
 	Branch            string
@@ -42,9 +42,9 @@ type TransitionLive struct {
 	IntegrationBranch string
 }
 
-// TransitionFacts is the flag set plus the state the shell has already loaded.
+// transitionFacts is the flag set plus the state the shell has already loaded.
 // Zero WorktreeFound means the lookup did not find a bound worktree.
-type TransitionFacts struct {
+type transitionFacts struct {
 	IssueID            string
 	To                 string
 	Outcome            string
@@ -57,7 +57,7 @@ type TransitionFacts struct {
 	IntegrationDefault string
 
 	ReplayErr error
-	Live      *TransitionLive
+	Live      *transitionLive
 	Ops       []Op
 
 	IndexStatus string
@@ -72,9 +72,9 @@ type TransitionFacts struct {
 	Uncited       bool
 }
 
-// TransitionPlan is the opaque decision PlanTransition returns.
-// The shell passes it to ApplyTransition and does not read its fields.
-type TransitionPlan struct {
+// transitionPlan is the opaque decision planTransition returns.
+// The shell passes it to applyTransition and does not read its fields.
+type transitionPlan struct {
 	payload         Payload
 	fromStatus      string
 	gateOwner       bool
@@ -87,25 +87,25 @@ type TransitionPlan struct {
 	human           string
 }
 
-// TransitionIndexEntry is the parent-warning view of one index row.
-type TransitionIndexEntry struct {
+// transitionIndexEntry is the parent-warning view of one index row.
+type transitionIndexEntry struct {
 	Status   string
 	Parent   string
 	Children []string
 }
 
-// RejectTransitionTarget reports flag refusals that do not need loaded state.
+// rejectTransitionTarget reports flag refusals that do not need loaded state.
 // Merged is refused before the target set is consulted, and an empty --to is
 // refused before an invalid-status report. --skip-delivery-gate is only
 // meaningful on the way to done.
-func RejectTransitionTarget(to string, skipDeliveryGate bool) error {
+func rejectTransitionTarget(to string, skipDeliveryGate bool) error {
 	if to == StatusMerged {
 		return MergedTransitionError{}
 	}
 	if to == "" {
 		return errors.New(`required flag(s) "to" not set`)
 	}
-	if !ValidTransitionTargets()[to] {
+	if !validTransitionTargets()[to] {
 		return fmt.Errorf("invalid status %q: valid values are %v", to, transitionTargetNames())
 	}
 	if skipDeliveryGate && to != StatusDone {
@@ -125,10 +125,10 @@ func transitionTargetNames() []string {
 	}
 }
 
-// TransitionNeedsWorktree reports that a done transition still has an empty
+// transitionNeedsWorktree reports that a done transition still has an empty
 // base or tip after seeding, so the shell must look up the bound worktree
 // before planning. An earlier flag or replay refusal does not need the lookup.
-func TransitionNeedsWorktree(facts TransitionFacts) bool {
+func transitionNeedsWorktree(facts transitionFacts) bool {
 	if facts.To != StatusDone {
 		return false
 	}
@@ -136,9 +136,9 @@ func TransitionNeedsWorktree(facts TransitionFacts) bool {
 	return errors.Is(err, errNeedBoundWorktree)
 }
 
-// TransitionNeedsBranchGuard reports that the shell must read the current
+// transitionNeedsBranchGuard reports that the shell must read the current
 // branch. Identical retries and --force skip the protected-branch refusal.
-func TransitionNeedsBranchGuard(facts TransitionFacts) bool {
+func transitionNeedsBranchGuard(facts transitionFacts) bool {
 	if facts.To != StatusDone || facts.Force {
 		return false
 	}
@@ -149,63 +149,78 @@ func TransitionNeedsBranchGuard(facts TransitionFacts) bool {
 	return !identicalPayload(facts, payload)
 }
 
-// TransitionNeedsUncitedWarning reports that the shell must read citation
+// transitionNeedsUncitedWarning reports that the shell must read citation
 // state. A protected branch fails before the warning is considered.
-func TransitionNeedsUncitedWarning(facts TransitionFacts) bool {
-	if !TransitionNeedsBranchGuard(facts) {
+func transitionNeedsUncitedWarning(facts transitionFacts) bool {
+	if !transitionNeedsBranchGuard(facts) {
 		return false
 	}
 	return !onProtectedBranch(facts)
 }
 
-// PlanTransition decides the transition. Call RejectTransitionTarget before
-// loading state; PlanTransition repeats it so a caller cannot skip the refusals.
-func PlanTransition(facts TransitionFacts) (TransitionPlan, error) {
-	if err := RejectTransitionTarget(facts.To, facts.SkipDeliveryGate); err != nil {
-		return TransitionPlan{}, err
+// planTransition decides the transition. Call rejectTransitionTarget before
+// loading state; planTransition repeats it so a caller cannot skip the refusals.
+func planTransition(facts transitionFacts) (transitionPlan, error) {
+	if err := rejectTransitionTarget(facts.To, facts.SkipDeliveryGate); err != nil {
+		return transitionPlan{}, err
 	}
 	payload, amendment, err := resolvePayload(facts)
 	if err != nil {
-		return TransitionPlan{}, err
+		return transitionPlan{}, err
 	}
 	from := observedStatus(facts)
 	if identicalPayload(facts, payload) {
 		return finishPlan(facts, payload, from, false, true), nil
 	}
 	if facts.To == StatusDone && !facts.Force && onProtectedBranch(facts) {
-		return TransitionPlan{}, protectedBranchError(facts.CurrentBranch)
+		return transitionPlan{}, protectedBranchError(facts.CurrentBranch)
 	}
 	return finishPlan(facts, payload, from, amendment, false), nil
 }
 
-// ParentStoryWarning is the stderr notice when every sibling of issueID is
+type indexLookup func(id string) (status, parent string, children []string, ok bool)
+
+// parentStoryWarning is the stderr notice when every sibling of issueID is
 // done and the parent is still in progress. A missing current or parent row
 // is an error the shell prints as a warning without failing the transition.
-func ParentStoryWarning(issueID string, index map[string]TransitionIndexEntry) (string, error) {
-	entry, ok := index[issueID]
+func parentStoryWarning(issueID string, index map[string]transitionIndexEntry) (string, error) {
+	return storyWarning(issueID, func(id string) (string, string, []string, bool) {
+		entry, ok := index[id]
+		if !ok {
+			return "", "", nil, false
+		}
+		return entry.Status, entry.Parent, entry.Children, true
+	})
+}
+
+func storyWarning(issueID string, index indexLookup) (string, error) {
+	if index == nil {
+		return "", fmt.Errorf("current issue not found in index: %s", issueID)
+	}
+	_, parent, _, ok := index(issueID)
 	if !ok {
 		return "", fmt.Errorf("current issue not found in index: %s", issueID)
 	}
-	if entry.Parent == "" {
+	if parent == "" {
 		return "", nil
 	}
-	parent, found := index[entry.Parent]
+	parentStatus, _, children, found := index(parent)
 	if !found {
-		return "", fmt.Errorf("parent issue not found: %s", entry.Parent)
+		return "", fmt.Errorf("parent issue not found: %s", parent)
 	}
-	if parent.Status != StatusInProgress {
+	if parentStatus != StatusInProgress {
 		return "", nil
 	}
 	allDone := true
-	for _, id := range parent.Children {
+	for _, id := range children {
 		if id == issueID {
 			continue
 		}
-		sib, ok := index[id]
-		if !ok {
+		sibStatus, _, _, sibOK := index(id)
+		if !sibOK {
 			continue
 		}
-		if sib.Status != StatusDone {
+		if sibStatus != StatusDone {
 			allDone = false
 		}
 	}
@@ -215,7 +230,7 @@ func ParentStoryWarning(issueID string, index map[string]TransitionIndexEntry) (
 	return fmt.Sprintf("\n"+
 		"WARNING: All tasks under %s are done but the story is still in-progress.\n"+
 		"Run: arm transition %s --to done --outcome \"...\"\n\n",
-		entry.Parent, entry.Parent), nil
+		parent, parent), nil
 }
 
 var errNeedBoundWorktree = errors.New("bound worktree needed")
@@ -243,25 +258,25 @@ func protectedBranchError(branch string) error {
 	return fmt.Errorf("cannot transition to done while on %s branch: create a feature branch and open a PR\nUse --force to override", branch)
 }
 
-func onProtectedBranch(facts TransitionFacts) bool {
+func onProtectedBranch(facts transitionFacts) bool {
 	if !facts.BranchKnown {
 		return false
 	}
 	return facts.CurrentBranch == "main" || facts.CurrentBranch == "master"
 }
 
-func observedStatus(facts TransitionFacts) string {
+func observedStatus(facts transitionFacts) string {
 	if facts.ReplayErr == nil && facts.Live != nil {
 		return facts.Live.Status
 	}
 	return facts.IndexStatus
 }
 
-func sameStatusAmendment(facts TransitionFacts) bool {
+func sameStatusAmendment(facts transitionFacts) bool {
 	return facts.ReplayErr == nil && facts.Live != nil && facts.Live.Status == facts.To
 }
 
-func basePayload(facts TransitionFacts) Payload {
+func basePayload(facts transitionFacts) Payload {
 	return Payload{
 		To:                  facts.To,
 		Outcome:             facts.Outcome,
@@ -271,7 +286,7 @@ func basePayload(facts TransitionFacts) Payload {
 	}
 }
 
-func seedDonePayload(payload *Payload, live *TransitionLive, sameStatus bool) {
+func seedDonePayload(payload *Payload, live *transitionLive, sameStatus bool) {
 	if !sameStatus {
 		return
 	}
@@ -289,7 +304,7 @@ func seedDonePayload(payload *Payload, live *TransitionLive, sameStatus bool) {
 
 // seededDonePayload builds the done payload after flag checks and seeding.
 // errNeedBoundWorktree means base or tip is still empty.
-func seededDonePayload(facts TransitionFacts) (Payload, error) {
+func seededDonePayload(facts transitionFacts) (Payload, error) {
 	if facts.Live == nil {
 		if facts.ReplayErr != nil {
 			return Payload{}, facts.ReplayErr
@@ -316,7 +331,7 @@ func snapshotRangeMissing(base, tip string) bool {
 	return base == "" || tip == ""
 }
 
-func resolvePayload(facts TransitionFacts) (Payload, bool, error) {
+func resolvePayload(facts transitionFacts) (Payload, bool, error) {
 	amendment := sameStatusAmendment(facts)
 	if facts.To != StatusDone {
 		return basePayload(facts), amendment, nil
@@ -337,15 +352,15 @@ func resolvePayload(facts TransitionFacts) (Payload, bool, error) {
 	return payload, amendment, nil
 }
 
-func identicalPayload(facts TransitionFacts, payload Payload) bool {
+func identicalPayload(facts transitionFacts, payload Payload) bool {
 	if facts.ReplayErr != nil || facts.Live == nil {
 		return false
 	}
 	return IdenticalTransition(facts.Ops, facts.IssueID, facts.Live.Status, facts.Live.Outcome, facts.Live.Branch, facts.Live.PR, payload)
 }
 
-func finishPlan(facts TransitionFacts, payload Payload, from string, amendment, noop bool) TransitionPlan {
-	plan := TransitionPlan{
+func finishPlan(facts transitionFacts, payload Payload, from string, amendment, noop bool) transitionPlan {
+	plan := transitionPlan{
 		payload:    payload,
 		fromStatus: from,
 		gateOwner:  from == StatusClaimed || from == StatusInProgress,

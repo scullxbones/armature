@@ -12,7 +12,7 @@ type OpItem struct {
 	Op          Op
 	LogFilename string
 	source      *fileEntry
-	Offset      int64
+	offset      int64
 	LineNumber  int
 }
 
@@ -138,7 +138,7 @@ func foldScannedFile(entry *fileEntry, lines []physicalLine, quarantined map[str
 			Op:          op,
 			LogFilename: entry.LogPath,
 			source:      entry,
-			Offset:      rec.EndOffset,
+			offset:      rec.EndOffset,
 			LineNumber:  rec.Number,
 		})
 	}

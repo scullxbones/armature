@@ -211,7 +211,7 @@ func TestPlanFlattenAndStage_REQ_LNGHZN_S1(t *testing.T) {
 
 func TestCollapseConfigCommittedError_REQ_LNGHZN_S1(t *testing.T) {
 	t.Parallel()
-	err := collapseConfigCommittedError(os.ErrNotExist, "/repo/.armature", "/repo/.arm.collapsed-1")
+	err := ConfigError(os.ErrNotExist, "/repo/.armature", "/repo/.arm.collapsed-1")
 	require.EqualError(t, err,
 		"collapse migration committed successfully but set git config failed: file does not exist; "+
 			"run 'git config armature.ops-worktree-path /repo/.armature' to complete migration (backup at /repo/.arm.collapsed-1)",
@@ -505,20 +505,20 @@ func TestLegacyAndBackupNotes_REQ_LNGHZN_S1(t *testing.T) {
 
 func TestHumanArtifactLine_REQ_THINCMD(t *testing.T) {
 	t.Parallel()
-	line, ok := humanArtifactLine(HarnessArtifactResult{
-		Platform: "claude", Artifact: "skills", Status: StatusOK, Action: ActionInstall,
+	line, ok := HumanLine(HarnessArtifactResult{
+		platform: "claude", artifact: "skills", status: statusOK, action: actionInstall,
 	})
 	require.False(t, ok)
 	require.Empty(t, line)
 
-	line, ok = humanArtifactLine(HarnessArtifactResult{
-		Platform: "codex", Artifact: "skills", Status: StatusUnsupported,
+	line, ok = HumanLine(HarnessArtifactResult{
+		platform: "codex", artifact: "skills", status: statusUnsupported,
 	})
 	require.True(t, ok)
 	require.Equal(t, "  skills (codex): unsupported\n", line)
 
-	line, ok = humanArtifactLine(HarnessArtifactResult{
-		Platform: "claude", Artifact: "harness_hook_config", Status: StatusSkipped, Note: "kept",
+	line, ok = HumanLine(HarnessArtifactResult{
+		platform: "claude", artifact: "harness_hook_config", status: statusSkipped, note: "kept",
 	})
 	require.True(t, ok)
 	require.Equal(t, "  harness_hook_config (claude): kept\n", line)
@@ -534,26 +534,26 @@ func TestHarnessRequestAndReject_REQ_THINCMD(t *testing.T) {
 
 	req, err = harnessRequest([]string{"claude"}, true, true)
 	require.NoError(t, err)
-	require.Equal(t, []Platform{platformClaude}, req.Platforms)
+	require.Equal(t, []platform{platformClaude}, req.Platforms)
 	require.Equal(t, targetGlobal, req.Target)
 	require.True(t, req.WithHooks)
 
 	_, err = harnessRequest([]string{"nope"}, false, false)
 	require.EqualError(t, err, "build harness setup plan: unknown platform: nope")
 
-	plan, err := buildPlan(planRequest{Platforms: []Platform{platformCodex}})
+	plan, err := buildPlan(planRequest{Platforms: []platform{platformCodex}})
 	require.NoError(t, err)
 	require.NoError(t, rejectUnsupportedRequest(nil, plan, false))
 	require.EqualError(t, rejectUnsupportedRequest([]string{"codex"}, plan, false),
 		"platform codex has no supported requested artifacts")
 	withHooks, err := buildPlan(planRequest{
-		Platforms: []Platform{platformCodex}, WithHooks: true,
+		Platforms: []platform{platformCodex}, WithHooks: true,
 	})
 	require.NoError(t, err)
 	require.NoError(t, rejectUnsupportedRequest([]string{"codex"}, withHooks, true))
 
 	mixed, err := buildPlan(planRequest{
-		Platforms: []Platform{platformClaude, platformDevin},
+		Platforms: []platform{platformClaude, platformDevin},
 		WithHooks: true,
 	})
 	require.NoError(t, err)

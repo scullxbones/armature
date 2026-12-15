@@ -11,21 +11,21 @@ import (
 // this value at positional array index 5.
 const CurrentSchemaVersion = 1
 
-// LegacySchemaVersion is assumed for op records written before schema_version
+// legacySchemaVersion is assumed for op records written before schema_version
 // was appended (5-element arrays). Those records are v1 by definition.
-const LegacySchemaVersion = 1
+const legacySchemaVersion = 1
 
 // NewerSchemaVersionError is returned when a record's schema_version is newer
 // than this binary understands. Callers must fail loud rather than skip the line.
 type NewerSchemaVersionError struct {
-	Seen      int
-	Supported int
+	seen      int
+	supported int
 }
 
 func (e *NewerSchemaVersionError) Error() string {
 	return fmt.Sprintf(
 		"ops schema version %d is newer than supported version %d; upgrade arm",
-		e.Seen, e.Supported,
+		e.seen, e.supported,
 	)
 }
 
@@ -39,7 +39,7 @@ func checkSchemaVersion(v int) error {
 		return fmt.Errorf("ops schema version %d is invalid: versions start at 1", v)
 	}
 	if v > CurrentSchemaVersion {
-		return &NewerSchemaVersionError{Seen: v, Supported: CurrentSchemaVersion}
+		return &NewerSchemaVersionError{seen: v, supported: CurrentSchemaVersion}
 	}
 	return nil
 }

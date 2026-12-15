@@ -103,29 +103,29 @@ func readyOutputExpired(claims []ready.ExpiredClaimEntry) []output.ExpiredClaim 
 func readyQueueFacts(index materialize.Index, issues map[string]*materialize.Issue, now int64) map[string]ready.Facts {
 	out := make(map[string]ready.Facts, len(index))
 	for id, e := range index {
-		f := ready.Facts{
-			Type:           e.Type,
-			Status:         e.Status,
-			Parent:         e.Parent,
-			Title:          e.Title,
-			AssignedWorker: e.AssignedWorker,
-			Children:       e.Children,
-			BlockedBy:      e.BlockedBy,
-			Blocks:         e.Blocks,
-		}
+		var priority, confidence, claimedBy string
+		var scope []string
+		var est string
+		var claimedAt, lastHeartbeat, lastActivity int64
+		var claimTTL int
+		var claimStale bool
 		if issue := issues[id]; issue != nil {
-			f.Priority = issue.Priority
-			f.Scope = issue.Scope
-			f.EstComplexity = issue.EstComplexity
-			f.Confidence = issue.Provenance.Confidence
-			f.ClaimedBy = issue.ClaimedBy
-			f.ClaimedAt = issue.ClaimedAt
-			f.LastHeartbeat = issue.LastHeartbeat
-			f.ClaimTTL = issue.ClaimTTL
-			f.LastClaimingWorkerActivity = issue.LastClaimingWorkerActivity
-			f.ClaimStale = issue.ClaimStale(now)
+			priority = issue.Priority
+			scope = issue.Scope
+			est = issue.EstComplexity
+			confidence = issue.Provenance.Confidence
+			claimedBy = issue.ClaimedBy
+			claimedAt = issue.ClaimedAt
+			lastHeartbeat = issue.LastHeartbeat
+			claimTTL = issue.ClaimTTL
+			lastActivity = issue.LastClaimingWorkerActivity
+			claimStale = issue.ClaimStale(now)
 		}
-		out[id] = f
+		out[id] = ready.NewFacts(
+			e.Type, e.Status, e.Parent, e.Title, priority, e.AssignedWorker, est, confidence, claimedBy,
+			claimedAt, lastHeartbeat, lastActivity, claimTTL, claimStale,
+			scope, e.Children, e.BlockedBy, e.Blocks,
+		)
 	}
 	return out
 }
@@ -136,18 +136,24 @@ func readyClaimFacts(issues map[string]*materialize.Issue, now int64) map[string
 		if issue == nil {
 			continue
 		}
-		out[id] = ready.Facts{
-			Status:                     issue.Status,
-			Title:                      issue.Title,
-			ClaimedBy:                  issue.ClaimedBy,
-			ClaimedAt:                  issue.ClaimedAt,
-			LastHeartbeat:              issue.LastHeartbeat,
-			ClaimTTL:                   issue.ClaimTTL,
-			LastClaimingWorkerActivity: issue.LastClaimingWorkerActivity,
-			ClaimStale:                 issue.ClaimStale(now),
-		}
+		out[id] = ready.NewFacts(
+			"", issue.Status, "", issue.Title, "", "", "", "", issue.ClaimedBy,
+			issue.ClaimedAt, issue.LastHeartbeat, issue.LastClaimingWorkerActivity,
+			issue.ClaimTTL, issue.ClaimStale(now),
+			nil, nil, nil, nil,
+		)
 	}
 	return out
+}
+
+func planReady(index materialize.Index, issues map[string]*materialize.Issue, now int64) ([]ready.ReadyEntry, []ready.ExpiredClaimEntry) {
+	_, entries, expired, _, _ := ready.PlanQueue(
+		readyQueueFacts(index, issues, now),
+		readyClaimFacts(issues, now),
+		"", "", "",
+		false, false, false, false,
+	)
+	return entries, expired
 }
 
 func contextFacts(state *materialize.State) map[string]ctxpkg.IssueFacts {
@@ -187,9 +193,7 @@ func contextFacts(state *materialize.State) map[string]ctxpkg.IssueFacts {
 }
 
 func measureReady(index materialize.Index, state *materialize.State, now time.Time) ([]byte, error) {
-	nowUnix := now.Unix()
-	entries := ready.ComputeReady(readyQueueFacts(index, state.Issues, nowUnix), "")
-	expired := ready.ExpiredClaims(readyClaimFacts(state.Issues, nowUnix))
+	entries, expired := planReady(index, state.Issues, now.Unix())
 	var buf bytes.Buffer
 	if err := output.WriteReadyEnvelope(
 		&buf,

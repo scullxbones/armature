@@ -2,34 +2,35 @@
 package bootstrap
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 )
 
-// Platform identifies a supported AI harness.
-type Platform string
+// platform identifies a supported AI harness.
+type platform string
 
 const (
-	platformClaude      Platform = "claude"
-	platformCodex       Platform = "codex"
-	platformAntigravity Platform = "antigravity"
-	platformDevin       Platform = "devin"
+	platformClaude      platform = "claude"
+	platformCodex       platform = "codex"
+	platformAntigravity platform = "antigravity"
+	platformDevin       platform = "devin"
 )
 
-// ActionKind is the per-cell plan decision.
-type ActionKind string
+// actionKind is the per-cell plan decision.
+type actionKind string
 
 const (
-	ActionInstall     ActionKind = "install"
-	ActionSkip        ActionKind = "skip"
-	ActionUnsupported ActionKind = "unsupported"
+	actionInstall     actionKind = "install"
+	actionSkip        actionKind = "skip"
+	actionUnsupported actionKind = "unsupported"
 )
 
 type platformRow struct {
-	Platform          Platform
-	Skills            ActionKind
-	PluginMetadata    ActionKind
-	HarnessHookConfig ActionKind
+	platform          platform
+	Skills            actionKind
+	PluginMetadata    actionKind
+	HarnessHookConfig actionKind
 }
 
 // deployTarget is a bootstrap deploy destination: local checkout or global home.
@@ -55,59 +56,95 @@ func allKnownTargets() []deployTarget {
 	return []deployTarget{targetLocal, targetGlobal}
 }
 
-// ArtifactKind is a harness artifact cell in a plan row.
-type ArtifactKind string
+// artifactKind is a harness artifact cell in a plan row.
+type artifactKind string
 
 const (
-	ArtifactSkills            ArtifactKind = "skills"
-	ArtifactPluginMetadata    ArtifactKind = "plugin_metadata"
-	ArtifactHarnessHookConfig ArtifactKind = "harness_hook_config"
+	artifactSkills            artifactKind = "skills"
+	artifactPluginMetadata    artifactKind = "plugin_metadata"
+	artifactHarnessHookConfig artifactKind = "harness_hook_config"
 )
 
-// ArtifactStatus is the recorded outcome of deploying one artifact.
-type ArtifactStatus string
+// artifactStatus is the recorded outcome of deploying one artifact.
+type artifactStatus string
 
 const (
-	StatusOK          ArtifactStatus = "ok"
-	StatusSkipped     ArtifactStatus = "skipped"
-	StatusUnsupported ArtifactStatus = "unsupported"
-	StatusError       ArtifactStatus = "error"
+	statusOK          artifactStatus = "ok"
+	statusSkipped     artifactStatus = "skipped"
+	statusUnsupported artifactStatus = "unsupported"
+	statusError       artifactStatus = "error"
 )
 
-// Plan is the full declarative harness setup plan.
-type Plan struct {
+// plan is the full declarative harness setup plan.
+type harnessPlan struct {
 	Target deployTarget
 	Rows   []platformRow
 }
 
-// HarnessArtifactResult captures the outcome of deploying a single artifact.
+// HarnessArtifactResult is one harness deploy row in bootstrap JSON.
 type HarnessArtifactResult struct {
-	Platform Platform       `json:"platform"`
-	Artifact ArtifactKind   `json:"artifact"`
-	Status   ArtifactStatus `json:"status"`
-	Action   ActionKind     `json:"action,omitempty"`
-	Note     string         `json:"note,omitempty"`
-	Error    string         `json:"error,omitempty"`
+	platform platform
+	artifact artifactKind
+	status   artifactStatus
+	action   actionKind
+	note     string
+	failure  string
+}
+
+type harnessArtifactJSON struct {
+	Platform string `json:"platform"`
+	Artifact string `json:"artifact"`
+	Status   string `json:"status"`
+	Action   string `json:"action,omitempty"`
+	Note     string `json:"note,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+// MarshalJSON writes the bootstrap harness row. Empty action, note, and error are omitted.
+func (r HarnessArtifactResult) MarshalJSON() ([]byte, error) {
+	return json.Marshal(harnessArtifactJSON{
+		Platform: string(r.platform),
+		Artifact: string(r.artifact),
+		Status:   string(r.status),
+		Action:   string(r.action),
+		Note:     r.note,
+		Error:    r.failure,
+	})
+}
+
+// UnmarshalJSON reads a harness row, including unknown artifact and status strings.
+func (r *HarnessArtifactResult) UnmarshalJSON(data []byte) error {
+	var payload harnessArtifactJSON
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return err
+	}
+	r.platform = platform(payload.Platform)
+	r.artifact = artifactKind(payload.Artifact)
+	r.status = artifactStatus(payload.Status)
+	r.action = actionKind(payload.Action)
+	r.note = payload.Note
+	r.failure = payload.Error
+	return nil
 }
 
 // planRequest holds the inputs to buildPlan.
 type planRequest struct {
-	Platforms []Platform // empty = defaultPlatforms()
+	Platforms []platform // empty = defaultPlatforms()
 	Target    deployTarget
 	WithHooks bool
 }
 
 // parsePlatform maps a CLI platform flag onto the known set.
-func parsePlatform(s string) (Platform, error) {
-	p := Platform(s)
+func parsePlatform(s string) (platform, error) {
+	p := platform(s)
 	if !slices.Contains(allKnownPlatforms(), p) {
 		return "", fmt.Errorf("unknown platform: %s", s)
 	}
 	return p, nil
 }
 
-func allKnownPlatforms() []Platform {
-	return []Platform{
+func allKnownPlatforms() []platform {
+	return []platform{
 		platformClaude, platformCodex, platformAntigravity, platformDevin,
 	}
 }
@@ -116,24 +153,24 @@ type platformArtifacts struct {
 	skills, pluginMetadata, harnessHookConfig bool
 }
 
-func verifiedArtifacts() map[Platform]platformArtifacts {
-	return map[Platform]platformArtifacts{
+func verifiedArtifacts() map[platform]platformArtifacts {
+	return map[platform]platformArtifacts{
 		platformClaude: {skills: true, pluginMetadata: true, harnessHookConfig: true},
 		platformCodex:  {harnessHookConfig: true},
 	}
 }
 
-func installOrUnsupported(verified bool) ActionKind {
+func installOrUnsupported(verified bool) actionKind {
 	if verified {
-		return ActionInstall
+		return actionInstall
 	}
-	return ActionUnsupported
+	return actionUnsupported
 }
 
 // defaultPlatforms returns the verified default platform set.
 // A platform is included if it has verified skills or plugin_metadata support.
-func defaultPlatforms() []Platform {
-	var result []Platform
+func defaultPlatforms() []platform {
+	var result []platform
 	for _, p := range allKnownPlatforms() {
 		a := verifiedArtifacts()[p]
 		if a.skills || a.pluginMetadata {
@@ -146,10 +183,10 @@ func defaultPlatforms() []Platform {
 // buildPlan validates the request and generates a declarative harness setup plan.
 // Unknown platforms are rejected. An empty Platforms slice defaults to defaultPlatforms();
 // an empty Target defaults to local. Unknown Target values are rejected.
-func buildPlan(req planRequest) (Plan, error) {
+func buildPlan(req planRequest) (harnessPlan, error) {
 	target, err := parseTarget(string(req.Target))
 	if err != nil {
-		return Plan{}, err
+		return harnessPlan{}, err
 	}
 
 	platforms := req.Platforms
@@ -159,7 +196,7 @@ func buildPlan(req planRequest) (Plan, error) {
 
 	for _, p := range platforms {
 		if _, err := parsePlatform(string(p)); err != nil {
-			return Plan{}, err
+			return harnessPlan{}, err
 		}
 	}
 
@@ -167,14 +204,14 @@ func buildPlan(req planRequest) (Plan, error) {
 	for _, p := range platforms {
 		a := verifiedArtifacts()[p]
 		row := platformRow{
-			Platform:       p,
+			platform:       p,
 			Skills:         installOrUnsupported(a.skills),
 			PluginMetadata: installOrUnsupported(a.pluginMetadata),
 		}
 
 		switch {
 		case !req.WithHooks:
-			row.HarnessHookConfig = ActionSkip
+			row.HarnessHookConfig = actionSkip
 		default:
 			row.HarnessHookConfig = installOrUnsupported(a.harnessHookConfig)
 		}
@@ -182,7 +219,7 @@ func buildPlan(req planRequest) (Plan, error) {
 		rows = append(rows, row)
 	}
 
-	return Plan{
+	return harnessPlan{
 		Target: target,
 		Rows:   rows,
 	}, nil

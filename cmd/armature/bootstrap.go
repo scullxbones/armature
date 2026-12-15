@@ -66,7 +66,7 @@ The command is idempotent: running it multiple times has the same effect as runn
 				return fmt.Errorf("resolve repo path: %w", err)
 			}
 			format, _ := cmd.Root().PersistentFlags().GetString("format")
-			plan, err := planHarness(platforms, global, withHooks)
+			run, err := bootstrap.PrepareHarness(platforms, global, withHooks)
 			if err != nil {
 				return err
 			}
@@ -75,7 +75,7 @@ The command is idempotent: running it multiple times has the same effect as runn
 			if err != nil {
 				return reportRepoSetupFailure(cmd, format, repoSetupResult, err)
 			}
-			harnessResults, err := executeHarnessSetup(outCmd, plan, repoPath, global)
+			harnessResults, err := deployHarness(outCmd, run, repoPath, global)
 			if err != nil {
 				return reportHarnessFailure(cmd, format, repoSetupResult, harnessResults, err)
 			}
@@ -98,15 +98,29 @@ func writeBootstrapJSON(w io.Writer, result BootstrapResult) error {
 	return nil
 }
 
-func executeHarnessSetup(cmd *cobra.Command, plan bootstrap.Plan, repoPath string, global bool) ([]bootstrap.HarnessArtifactResult, error) {
+type harnessRunner func(
+	repoPath string,
+	global bool,
+	home string,
+	homeErr error,
+	deploySkills func(dest string) error,
+	deployFlat func(dest string) error,
+	deployRepo func(repoPath, dest string) error,
+	pluginName func() (string, error),
+	deployPlugin func(dest string) error,
+	openHook func(platform string) (owns func(destBase string) (bool, error), write func(destBase string) error, err error),
+	printf func(format string, args ...any),
+) ([]bootstrap.HarnessArtifactResult, error)
+
+func deployHarness(cmd *cobra.Command, run harnessRunner, repoPath string, global bool) ([]bootstrap.HarnessArtifactResult, error) {
 	var home string
 	var homeErr error
 	if global {
 		home, homeErr = os.UserHomeDir()
 	}
 	shell := harnessShell{cmd: cmd, repo: repoPath}
-	return bootstrap.RunHarness(
-		plan, repoPath, global, home, homeErr,
+	return run(
+		repoPath, global, home, homeErr,
 		shell.deploySkills, shell.deployFlat, shell.deployRepo,
 		shell.pluginName, shell.deployPlugin, shell.openHook, shell.printf,
 	)

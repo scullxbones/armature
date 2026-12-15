@@ -31,10 +31,10 @@ type ReadyEntry struct {
 	AssignedWorker       string   `json:"assigned_worker,omitempty"`
 }
 
-// ComputeReady applies the 4-rule gate and returns a priority-sorted Ready Queue.
+// computeReady applies the 4-rule gate and returns a priority-sorted Ready Queue.
 // workerID is used for assignment-aware sorting: assigned-to-me first, unassigned next,
 // other-assigned last. Pass "" to disable assignment-aware sorting.
-func ComputeReady(facts map[string]Facts, workerID string) []ReadyEntry {
+func computeReady(facts map[string]Facts, workerID string) []ReadyEntry {
 	graph := graphFromFacts(facts)
 
 	var ready []ReadyEntry
@@ -42,7 +42,7 @@ func ComputeReady(facts map[string]Facts, workerID string) []ReadyEntry {
 		if skipReadyScan(f) {
 			continue
 		}
-		if !allBlockersMerged(f.BlockedBy, facts) {
+		if !allBlockersMerged(f.blockedBy, facts) {
 			continue
 		}
 		if !parentIsActive(f, facts) {
@@ -51,14 +51,14 @@ func ComputeReady(facts map[string]Facts, workerID string) []ReadyEntry {
 
 		re := ReadyEntry{
 			Issue:                id,
-			Type:                 f.Type,
-			Parent:               f.Parent,
-			Title:                f.Title,
-			AssignedWorker:       f.AssignedWorker,
-			Priority:             f.Priority,
-			Scope:                f.Scope,
-			EstComplexity:        f.EstComplexity,
-			RequiresConfirmation: f.Confidence == "inferred",
+			Type:                 f.typ,
+			Parent:               f.parent,
+			Title:                f.title,
+			AssignedWorker:       f.assignedWorker,
+			Priority:             f.priority,
+			Scope:                f.scope,
+			EstComplexity:        f.estComplexity,
+			RequiresConfirmation: f.confidence == "inferred",
 		}
 		ready = append(ready, re)
 	}
@@ -67,34 +67,34 @@ func ComputeReady(facts map[string]Facts, workerID string) []ReadyEntry {
 	return ready
 }
 
-// ExplainNotReady returns a map of issue ID to exclusion reason for every open
+// explainNotReady returns a map of issue ID to exclusion reason for every open
 // unclaimed task that is NOT in the Ready Queue. Keys are sorted deterministically.
 // The reason string identifies which gate excluded the issue.
-func ExplainNotReady(facts map[string]Facts) map[string]string {
+func explainNotReady(facts map[string]Facts) map[string]string {
 	result := make(map[string]string)
 	for id, f := range facts {
 		if skipReadyScan(f) {
 			continue
 		}
-		if !allBlockersMerged(f.BlockedBy, facts) {
-			result[id] = fmt.Sprintf("blocker(s) not merged: %s", unmergedBlockerHints(f.BlockedBy, facts))
+		if !allBlockersMerged(f.blockedBy, facts) {
+			result[id] = fmt.Sprintf("blocker(s) not merged: %s", unmergedBlockerHints(f.blockedBy, facts))
 			continue
 		}
 		if status, ok := inactiveParentStatus(f, facts); !ok {
-			result[id] = fmt.Sprintf("parent %s is not active (status: %s)", f.Parent, status)
+			result[id] = fmt.Sprintf("parent %s is not active (status: %s)", f.parent, status)
 		}
 	}
 	return result
 }
 
 func skipReadyScan(f Facts) bool {
-	if !issuetype.IsReadyEligible(f.Type) || f.Status != statusOpen {
+	if !issuetype.IsReadyEligible(f.typ) || f.status != statusOpen {
 		return true
 	}
-	if f.Confidence == "draft" {
+	if f.confidence == "draft" {
 		return true
 	}
-	return f.ClaimedBy != "" && !f.ClaimStale
+	return f.claimedBy != "" && !f.claimStale
 }
 
 func parentIsActive(f Facts, facts map[string]Facts) bool {
@@ -103,18 +103,18 @@ func parentIsActive(f Facts, facts map[string]Facts) bool {
 }
 
 func inactiveParentStatus(f Facts, facts map[string]Facts) (status string, active bool) {
-	if f.Parent == "" {
+	if f.parent == "" {
 		return "", true
 	}
-	parent, ok := facts[f.Parent]
+	parent, ok := facts[f.parent]
 	if !ok {
 		return "missing", false
 	}
-	switch parent.Status {
+	switch parent.status {
 	case statusInProgress, statusClaimed, statusOpen:
-		return parent.Status, true
+		return parent.status, true
 	default:
-		return parent.Status, false
+		return parent.status, false
 	}
 }
 
@@ -122,9 +122,9 @@ func unmergedBlockerHints(blockers []string, facts map[string]Facts) string {
 	var unmerged []string
 	for _, bid := range blockers {
 		e, ok := facts[bid]
-		if !ok || e.Status != statusMerged {
+		if !ok || e.status != statusMerged {
 			hint := ""
-			if ok && e.Status == statusDone {
+			if ok && e.status == statusDone {
 				hint = fmt.Sprintf(" — run: arm merged --issue %s", bid)
 			}
 			unmerged = append(unmerged, bid+hint)
@@ -133,9 +133,9 @@ func unmergedBlockerHints(blockers []string, facts map[string]Facts) string {
 	return strings.Join(unmerged, ", ")
 }
 
-// FilterByAssignedTo returns entries whose AssignedWorker matches workerID.
+// filterByAssignedTo returns entries whose AssignedWorker matches workerID.
 // If workerID is empty, all entries are returned unchanged.
-func FilterByAssignedTo(entries []ReadyEntry, workerID string) []ReadyEntry {
+func filterByAssignedTo(entries []ReadyEntry, workerID string) []ReadyEntry {
 	if workerID == "" {
 		return entries
 	}
@@ -151,7 +151,7 @@ func FilterByAssignedTo(entries []ReadyEntry, workerID string) []ReadyEntry {
 func allBlockersMerged(blockers []string, facts map[string]Facts) bool {
 	for _, bid := range blockers {
 		entry, ok := facts[bid]
-		if !ok || entry.Status != statusMerged {
+		if !ok || entry.status != statusMerged {
 			return false
 		}
 	}
@@ -173,10 +173,10 @@ func assignmentTier(issueID, workerID string, facts map[string]Facts) int {
 		return 1
 	}
 	entry := facts[issueID]
-	if entry.AssignedWorker == "" {
+	if entry.assignedWorker == "" {
 		return 1
 	}
-	if entry.AssignedWorker == workerID {
+	if entry.assignedWorker == workerID {
 		return 0
 	}
 	return 2
@@ -199,8 +199,8 @@ func sortReady(entries []ReadyEntry, facts map[string]Facts, graph *dag.Graph, w
 		if di != dj {
 			return di > dj
 		}
-		bi := len(facts[entries[i].Issue].Blocks)
-		bj := len(facts[entries[j].Issue].Blocks)
+		bi := len(facts[entries[i].Issue].blocks)
+		bj := len(facts[entries[j].Issue].blocks)
 		if bi != bj {
 			return bi > bj
 		}
@@ -208,8 +208,8 @@ func sortReady(entries []ReadyEntry, facts map[string]Facts, graph *dag.Graph, w
 	})
 }
 
-// CollectDescendants returns the set of all descendant IDs of root (not including root itself).
-func CollectDescendants(root string, facts map[string]Facts) map[string]bool {
+// collectDescendants returns the set of all descendant IDs of root (not including root itself).
+func collectDescendants(root string, facts map[string]Facts) map[string]bool {
 	descendants := graphFromFacts(facts).Descendants(root)
 
 	result := make(map[string]bool)

@@ -33,7 +33,7 @@ func TestAppendAndReadGateEvidence_REQ_LNGHZN_S10_T3(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, ev, got[0])
-	assert.True(t, got[0].Citable())
+	assert.True(t, got[0].citable())
 
 	raw, err := os.ReadFile(logPath)
 	require.NoError(t, err)
@@ -73,7 +73,25 @@ func TestIsTerminalStatus(t *testing.T) {
 func TestGateEvidenceDirtyNotCitable_REQ_LNGHZN_S10_T3(t *testing.T) {
 	t.Parallel()
 	ev := GateEvidence{Profile: "full", Exit: 0, Uncommitted: true}
-	assert.False(t, ev.Citable())
+	assert.False(t, ev.citable())
+	assert.False(t, ev.PromotionReadyEvidence("abc"))
+}
+
+func TestPromotionReadyEvidenceBranches(t *testing.T) {
+	t.Parallel()
+	ev := GateEvidence{Profile: "full", Exit: 0, CI: true, HeadSHA: "abc"}
+	assert.True(t, ev.citable())
+	assert.True(t, ev.PromotionReadyEvidence("abc"))
+	assert.False(t, ev.PromotionReadyEvidence("other"))
+	ev.CI = false
+	assert.False(t, ev.PromotionReadyEvidence("abc"))
+	ev.CI = true
+	ev.Profile = "quick"
+	assert.False(t, ev.PromotionReadyEvidence("abc"))
+	ev.Profile = "full"
+	ev.Exit = 1
+	assert.False(t, ev.citable())
+	assert.False(t, ev.PromotionReadyEvidence("abc"))
 }
 
 type fakeCommitter struct {

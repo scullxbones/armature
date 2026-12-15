@@ -87,7 +87,7 @@ func (s *stepLog) scaffolding() error {
 }
 
 func (s *stepLog) run(kind, scope, msg, source string, stage []string) error {
-	return ExecStep(kind, scope, msg, source, stage,
+	return execStep(kind, scope, msg, source, stage,
 		s.prepare, s.warn, s.note, s.printStatus, s.copyLegacy, s.writeConfig, s.commit,
 		s.gitignore, s.schema, s.hooks, s.install, s.obsolete, s.worker, s.collapse, s.scaffolding,
 	)
