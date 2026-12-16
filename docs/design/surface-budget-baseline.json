@@ -454,6 +454,7 @@
         "FromIndex",
         "Graph",
         "Graph.Ancestry",
+        "Graph.AncestorOrDescendant",
         "Graph.Depth",
         "Graph.Descendants",
         "Graph.HasCycle",

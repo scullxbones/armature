@@ -3,6 +3,7 @@ package dag
 
 import (
 	"fmt"
+	"slices"
 )
 
 type Node struct {
@@ -116,6 +117,15 @@ func (g *Graph) Descendants(id string) []string {
 	}
 
 	return descendants
+}
+
+// AncestorOrDescendant reports whether a is a descendant of b, or b of a,
+// through child links. A nil graph is false. A node is not its own descendant.
+func (g *Graph) AncestorOrDescendant(a, b string) bool {
+	if g == nil {
+		return false
+	}
+	return slices.Contains(g.Descendants(a), b) || slices.Contains(g.Descendants(b), a)
 }
 
 func (g *Graph) blockers(id string) []string {
