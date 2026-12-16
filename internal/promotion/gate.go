@@ -17,7 +17,6 @@ type PlanOpts struct {
 	Decide func(argv string, g Graph) error
 }
 
-// issueFlag returns the --issue value from an arm argv, or empty.
 func issueFlag(argv string) string {
 	fields := strings.Fields(argv)
 	for i := 0; i+1 < len(fields); i++ {

@@ -35,7 +35,6 @@ type GateEvidence struct {
 	LogPath           string   `json:"log_path,omitempty"`
 }
 
-// Citable reports whether the run can satisfy a gate criterion (clean tree, exit 0).
 func (e GateEvidence) citable() bool {
 	return !e.Uncommitted && e.Exit == 0
 }

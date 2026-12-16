@@ -17,14 +17,10 @@ const armWorktreeDir = ".arm"
 const opsBranchName = "_armature"
 
 const (
-	// CommitSourcesDebris is the commit that reconciles pre-LNGHZN-B1 sources files.
-	commitSourcesDebris = "sources: reconcile pre-LNGHZN-B1 uncommitted sources state"
-	// CommitCollapsedLayout is the commit that flattens a dual-branch ops worktree.
+	commitSourcesDebris   = "sources: reconcile pre-LNGHZN-B1 uncommitted sources state"
 	commitCollapsedLayout = "chore: collapse .arm/.armature dual-branch layout to single .armature worktree"
-	// CommitMigratedLegacy is the commit that records a single-branch ops migration.
-	commitMigratedLegacy = "chore: commit migrated legacy ops and config from single-branch layout"
-	// CommitInitConfig is the commit that records a fresh ops config.
-	commitInitConfig = "chore: init armature config"
+	commitMigratedLegacy  = "chore: commit migrated legacy ops and config from single-branch layout"
+	commitInitConfig      = "chore: init armature config"
 )
 
 // Guard is a pure refusal. Refuse is false when bootstrap may continue.
@@ -165,11 +161,8 @@ const (
 type innerPresence int
 
 const (
-	// InnerMissing means the nested directory is absent.
 	innerMissing innerPresence = iota
-	// InnerPresent means the nested path exists.
 	innerPresent
-	// InnerStatError means the nested path could not be stated.
 	innerStatError
 )
 
@@ -271,7 +264,6 @@ func planFlattenStart(innerExists, legacyConfig bool) flattenStart {
 	return flattenStart{Active: true, CopyConfig: legacyConfig}
 }
 
-// ShouldStage reports whether a non-empty path list is passed to git add.
 func shouldStage(paths []string) bool {
 	return len(paths) > 0
 }
@@ -381,12 +373,10 @@ func dualExclude() excludeStep {
 	}
 }
 
-// LegacyMigratedLine is the stdout line for a single-branch backup.
 func legacyMigratedLine(backup string) string {
 	return fmt.Sprintf("Migrated legacy single-branch .armature layout to timestamped backup at %s\n", backup)
 }
 
-// DualMigratedLine is the stdout line for a dual-branch collapse.
 func dualMigratedLine(backup string) string {
 	return fmt.Sprintf(
 		"Migrated dual-branch .arm/.armature layout to collapsed .armature at timestamped backup %s\n",
@@ -394,7 +384,6 @@ func dualMigratedLine(backup string) string {
 	)
 }
 
-// CollapseBackupGuidance is the stdout line that tells the operator the snapshot is disposable.
 func collapseBackupGuidance(backup string) string {
 	return fmt.Sprintf(
 		"safety snapshot of the pre-migration ops worktree left at %s; "+
@@ -407,13 +396,9 @@ func collapseBackupGuidance(backup string) string {
 type legacyLoad int
 
 const (
-	// LegacyLoadUnused means the legacy file was not consulted.
 	legacyLoadUnused legacyLoad = iota
-	// LegacyLoadOK means the legacy file parsed.
 	legacyLoadOK
-	// LegacyLoadMissing means the legacy file is absent.
 	legacyLoadMissing
-	// LegacyLoadInvalid means the legacy file exists but did not parse.
 	legacyLoadInvalid
 )
 
@@ -443,40 +428,23 @@ type scaffoldFacts struct {
 type stepKind string
 
 const (
-	// StepPrepareDirs creates the ops directory skeleton.
-	stepPrepareDirs stepKind = "prepare-dirs"
-	// StepLegacyConfigWarn reports an unreadable legacy config.
-	stepLegacyConfigWarn stepKind = "warn-legacy-config"
-	// StepCopyLegacy copies the timestamped backup into the ops worktree.
-	stepCopyLegacy stepKind = "copy-legacy"
-	// StepConfigWrite writes config.json from the migration decision.
-	stepConfigWrite stepKind = "write-config"
-	// StepCommitMigrated commits the migrated ops tree.
-	stepCommitMigrated stepKind = "commit-migrated"
-	// StepGitignore writes the monotonic ops gitignore.
-	stepGitignore stepKind = "write-gitignore"
-	// StepSchema writes the monotonic ops SCHEMA file.
-	stepSchema stepKind = "write-schema"
-	// StepNoteBackups prints leftover migration backups.
-	stepNoteBackups stepKind = "note-backups"
-	// StepHookTemplates writes the managed hook templates.
-	stepHookTemplates stepKind = "write-hook-templates"
-	// StepInstallHooks installs managed git hooks.
-	stepInstallHooks stepKind = "install-hooks"
-	// StepCommitObsoleteHooks commits removal of obsolete hook templates.
+	stepPrepareDirs         stepKind = "prepare-dirs"
+	stepLegacyConfigWarn    stepKind = "warn-legacy-config"
+	stepCopyLegacy          stepKind = "copy-legacy"
+	stepConfigWrite         stepKind = "write-config"
+	stepCommitMigrated      stepKind = "commit-migrated"
+	stepGitignore           stepKind = "write-gitignore"
+	stepSchema              stepKind = "write-schema"
+	stepNoteBackups         stepKind = "note-backups"
+	stepHookTemplates       stepKind = "write-hook-templates"
+	stepInstallHooks        stepKind = "install-hooks"
 	stepCommitObsoleteHooks stepKind = "commit-obsolete-hooks"
-	// StepInitConfig writes a fresh config.json when migration did not.
-	stepInitConfig stepKind = "write-init-config"
-	// StepCommitInitConfig commits that fresh config.
-	stepCommitInitConfig stepKind = "commit-init-config"
-	// StepEnsureWorker initializes a worker id when one is missing.
-	stepEnsureWorker stepKind = "ensure-worker"
-	// StepChainCollapse retries dual-branch collapse after a legacy migration.
-	stepChainCollapse stepKind = "chain-collapse"
-	// StepCommitScaffolding commits gitignore and SCHEMA refreshes.
-	stepCommitScaffolding stepKind = "commit-scaffolding"
-	// StepPrintStatus prints the initialized or already-initialized line.
-	stepPrintStatus stepKind = "print-status"
+	stepInitConfig          stepKind = "write-init-config"
+	stepCommitInitConfig    stepKind = "commit-init-config"
+	stepEnsureWorker        stepKind = "ensure-worker"
+	stepChainCollapse       stepKind = "chain-collapse"
+	stepCommitScaffolding   stepKind = "commit-scaffolding"
+	stepPrintStatus         stepKind = "print-status"
 )
 
 // Step is one scaffolding effect. Unused fields stay zero.
@@ -555,7 +523,6 @@ func migratedCommit(collapsed, includeConfig bool) step {
 	return step{Kind: stepCommitMigrated, Stage: stage, Scope: scope, CommitMsg: commitMigratedLegacy}
 }
 
-// InitConfigPaths is the config path and commit scope for a fresh config commit.
 func initConfigPaths(collapsed bool) (string, string) {
 	if !collapsed {
 		return stateDirName + "/config.json", stateDirName
@@ -576,7 +543,6 @@ func shouldChainCollapse(dualMigrated, collapsed bool) bool {
 	return !dualMigrated && !collapsed
 }
 
-// ShouldInitWorker reports whether bootstrap writes a new worker id.
 func shouldInitWorker(workerOK bool) bool {
 	return !workerOK
 }
@@ -595,12 +561,10 @@ func statusLine(fresh, collapsed bool) (status, format string) {
 	return "already_initialized", "Armature already initialized in dual-branch mode at %s\n"
 }
 
-// ScaffoldRelDirs are the directories created under the issues directory.
 func scaffoldRelDirs() []string {
 	return []string{"ops", "state", "state/issues", "templates", "hooks", "review"}
 }
 
-// LegacySkipNote is the stdout line when legacy copy leaves existing files in place.
 func legacySkipNote(count int) (string, bool) {
 	if count > 0 {
 		return fmt.Sprintf("%d legacy file(s) already present in new worktree, not overwritten\n", count), true
@@ -608,7 +572,6 @@ func legacySkipNote(count int) (string, bool) {
 	return "", false
 }
 
-// StrandedBackupNote is the stdout line listing leftover migration backups.
 func strandedBackupNote(names []string) (string, bool) {
 	if len(names) == 0 {
 		return "", false

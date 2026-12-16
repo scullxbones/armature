@@ -7,7 +7,6 @@ import (
 	"slices"
 )
 
-// platform identifies a supported AI harness.
 type platform string
 
 const (
@@ -17,7 +16,6 @@ const (
 	platformDevin       platform = "devin"
 )
 
-// actionKind is the per-cell plan decision.
 type actionKind string
 
 const (
@@ -33,7 +31,6 @@ type platformRow struct {
 	HarnessHookConfig actionKind
 }
 
-// deployTarget is a bootstrap deploy destination: local checkout or global home.
 type deployTarget string
 
 const (
@@ -56,7 +53,6 @@ func allKnownTargets() []deployTarget {
 	return []deployTarget{targetLocal, targetGlobal}
 }
 
-// artifactKind is a harness artifact cell in a plan row.
 type artifactKind string
 
 const (
@@ -65,7 +61,6 @@ const (
 	artifactHarnessHookConfig artifactKind = "harness_hook_config"
 )
 
-// artifactStatus is the recorded outcome of deploying one artifact.
 type artifactStatus string
 
 const (
@@ -75,7 +70,6 @@ const (
 	statusError       artifactStatus = "error"
 )
 
-// plan is the full declarative harness setup plan.
 type harnessPlan struct {
 	Target deployTarget
 	Rows   []platformRow
@@ -127,14 +121,12 @@ func (r *HarnessArtifactResult) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// planRequest holds the inputs to buildPlan.
 type planRequest struct {
 	Platforms []platform // empty = defaultPlatforms()
 	Target    deployTarget
 	WithHooks bool
 }
 
-// parsePlatform maps a CLI platform flag onto the known set.
 func parsePlatform(s string) (platform, error) {
 	p := platform(s)
 	if !slices.Contains(allKnownPlatforms(), p) {
@@ -167,7 +159,6 @@ func installOrUnsupported(verified bool) actionKind {
 	return actionUnsupported
 }
 
-// defaultPlatforms returns the verified default platform set.
 // A platform is included if it has verified skills or plugin_metadata support.
 func defaultPlatforms() []platform {
 	var result []platform
@@ -180,9 +171,6 @@ func defaultPlatforms() []platform {
 	return result
 }
 
-// buildPlan validates the request and generates a declarative harness setup plan.
-// Unknown platforms are rejected. An empty Platforms slice defaults to defaultPlatforms();
-// an empty Target defaults to local. Unknown Target values are rejected.
 func buildPlan(req planRequest) (harnessPlan, error) {
 	target, err := parseTarget(string(req.Target))
 	if err != nil {

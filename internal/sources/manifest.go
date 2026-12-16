@@ -40,7 +40,6 @@ func writeManifest(pio ports.IO, path string, m manifest) error {
 	return pio.FS.WriteManifestFile(path, data)
 }
 
-// writeCache writes raw bytes to a cache file named <id>.cache in path.
 func writeCache(pio ports.IO, path string, id string, data []byte) error {
 	return pio.FS.WriteCacheFile(path, id, data)
 }

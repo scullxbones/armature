@@ -31,7 +31,6 @@ type Graph map[string]Node
 type stepKind string
 
 const (
-	// stepCommand is a runnable arm argv.
 	stepCommand  stepKind = "command"
 	stepGuidance stepKind = "guidance"
 	// stepLegacyTemplate is a placeholder argv with no provenance (kind "legacy").
@@ -802,7 +801,6 @@ func firstRemediation(actions []string) string {
 	return "arm doctor"
 }
 
-// isRunnableArmCommand reports whether s is a plain arm argv line.
 func isRunnableArmCommand(s string) bool {
 	return RunnableArgv(s) != ""
 }
