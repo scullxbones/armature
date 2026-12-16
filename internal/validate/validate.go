@@ -525,7 +525,7 @@ func checkW1ScopeOverlap(issues map[string]IssueFacts, graph *dag.Graph, now int
 			if !overlaps {
 				continue
 			}
-			if isAncestorOrDescendant(graph, task1.ID, task2.ID) {
+			if graph.AncestorOrDescendant(task1.ID, task2.ID) {
 				continue
 			}
 			if hasSerialDependency(task1, task2, blocks) {
@@ -570,13 +570,6 @@ func holderPresentAndLeaseFresh(issue IssueFacts, now int64) bool {
 		return false
 	}
 	return now == 0 || !issue.ClaimStale
-}
-
-func isAncestorOrDescendant(graph *dag.Graph, a, b string) bool {
-	if graph == nil {
-		return false
-	}
-	return slices.Contains(graph.Descendants(a), b) || slices.Contains(graph.Descendants(b), a)
 }
 
 func directBlocks(issues map[string]IssueFacts) map[string][]string {

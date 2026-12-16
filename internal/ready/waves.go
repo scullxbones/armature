@@ -1,7 +1,6 @@
 package ready
 
 import (
-	"slices"
 	"sort"
 
 	"github.com/scullxbones/armature/internal/dag"
@@ -113,16 +112,9 @@ func canAddToWave(candidate ReadyEntry, wave []ReadyEntry, graph *dag.Graph) boo
 			return false
 		}
 
-		if relatedInGraph(graph, candidate.Issue, existing.Issue) {
+		if graph.AncestorOrDescendant(candidate.Issue, existing.Issue) {
 			return false
 		}
 	}
 	return true
-}
-
-func relatedInGraph(graph *dag.Graph, a, b string) bool {
-	if graph == nil {
-		return false
-	}
-	return slices.Contains(graph.Descendants(a), b) || slices.Contains(graph.Descendants(b), a)
 }
