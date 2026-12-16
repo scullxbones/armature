@@ -649,3 +649,21 @@ func TestScopedHasCycleNoCycle(t *testing.T) {
 	hasCycle := g.ScopedHasCycle("A", scope)
 	assert.False(t, hasCycle, "expected ScopedHasCycle to return false for acyclic graph")
 }
+
+func TestAncestorOrDescendant(t *testing.T) {
+	t.Parallel()
+	var nilGraph *Graph
+	assert.False(t, nilGraph.AncestorOrDescendant("a", "b"))
+
+	g := FromIndex(map[string]*Node{
+		"p": {ID: "p", Children: []string{"c"}},
+		"c": {ID: "c", Parent: "p", Children: []string{"g"}},
+		"g": {ID: "g", Parent: "c"},
+		"o": {ID: "o"},
+	})
+	assert.True(t, g.AncestorOrDescendant("p", "c"))
+	assert.True(t, g.AncestorOrDescendant("g", "p"))
+	assert.False(t, g.AncestorOrDescendant("c", "o"))
+	assert.False(t, g.AncestorOrDescendant("c", "c"))
+	assert.False(t, g.AncestorOrDescendant("missing", "p"))
+}

@@ -20,6 +20,7 @@ func scopesOverlapIgnoringAncestry(scopeA, scopeB []string, graph HierarchyGraph
 	return scopematch.ScopesOverlap(scopeA, scopeB)
 }
 
+// isAncestorOrDescendant matches dag.Graph.AncestorOrDescendant for a HierarchyGraph.
 func isAncestorOrDescendant(graph HierarchyGraph, issueA, issueB string) bool {
 	if graph == nil {
 		return false

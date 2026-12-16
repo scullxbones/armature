@@ -195,9 +195,9 @@ func markIssueMergedForTestWithEvidence(t *testing.T, repo, issueID string, with
 
 func getTestStateDir(t *testing.T, repo string) string {
 	t.Helper()
-	workerID := slottedWorkerIDBestEffort(repo)
+	workerID := slottedWorkerIDBestEffortEnv(repo, OSEnv())
 	if workerID == "" {
-		workerID = slottedWorkerID("default")
+		workerID = slottedWorkerIDEnv("default", OSEnv())
 	}
 	if _, err := os.Stat(filepath.Join(repo, ".arm", ".git")); err == nil {
 		return filepath.Join(repo, ".armature", "state", workerID)
@@ -1223,7 +1223,7 @@ func TestSync_DryRun_PrintsPlanWithoutWritingOps(t *testing.T) {
 	issuesDir := filepath.Join(repo, ".armature")
 	workerID, err := worker.GetWorkerID(armIO(), repo)
 	require.NoError(t, err)
-	workerID = slottedWorkerID(workerID)
+	workerID = slottedWorkerIDEnv(workerID, OSEnv())
 	logPath := filepath.Join(issuesDir, "ops", workerID+".log")
 	statBefore, err := os.Stat(logPath)
 	require.NoError(t, err)
@@ -1568,7 +1568,7 @@ func TestAppCtxStateDirSet(t *testing.T) {
 	_, err = runTrls(t, repo, "list")
 	require.NoError(t, err)
 	defaultID := "default"
-	defaultID = slottedWorkerID(defaultID)
+	defaultID = slottedWorkerIDEnv(defaultID, OSEnv())
 	expectedDefault := filepath.Join(repo, ".armature", "state", defaultID)
 	_, err = os.Stat(expectedDefault)
 	assert.NoError(t, err, "StateDir should exist at %s when no worker ID is set", expectedDefault)
@@ -1580,7 +1580,7 @@ func TestAppCtxStateDirSet(t *testing.T) {
 
 	_, err = runTrls(t, repo, "list")
 	require.NoError(t, err)
-	workerID = slottedWorkerID(workerID)
+	workerID = slottedWorkerIDEnv(workerID, OSEnv())
 	expectedWorker := filepath.Join(repo, ".armature", "state", workerID)
 	_, err = os.Stat(expectedWorker)
 	assert.NoError(t, err, "StateDir should exist at %s for configured worker ID", expectedWorker)

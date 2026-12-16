@@ -79,23 +79,11 @@ func marshalOrNil(v any) []byte {
 	return b
 }
 
-func marshalIndentOrNil(v any) []byte {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return nil
-	}
-	return b
-}
-
 type invokingWorktreePath string
 type mainGitDir string
 
 func (p invokingWorktreePath) String() string { return string(p) }
 func (d mainGitDir) String() string           { return string(d) }
-
-func slottedWorkerIDBestEffort(repoPath string) string {
-	return slottedWorkerIDFromInvoking(invokingWorktreePath(repoPath), OSEnv())
-}
 
 func slottedWorkerIDBestEffortEnv(repoPath string, env Env) string {
 	return slottedWorkerIDFromInvoking(invokingWorktreePath(repoPath), env)
@@ -342,10 +330,6 @@ func resolveWorkerAndLogWithEnv(ctx *config.Context, env Env) (string, string, e
 
 func opsLogPath(issuesDir, ownerID string) string {
 	return filepath.Join(issuesDir, "ops", ownerID+".log")
-}
-
-func slottedWorkerID(workerID string) string {
-	return slottedWorkerIDEnv(workerID, OSEnv())
 }
 
 func slottedWorkerIDEnv(workerID string, env Env) string {
