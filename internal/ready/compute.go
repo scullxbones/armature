@@ -67,9 +67,6 @@ func computeReady(facts map[string]Facts, workerID string) []ReadyEntry {
 	return ready
 }
 
-// explainNotReady returns a map of issue ID to exclusion reason for every open
-// unclaimed task that is NOT in the Ready Queue. Keys are sorted deterministically.
-// The reason string identifies which gate excluded the issue.
 func explainNotReady(facts map[string]Facts) map[string]string {
 	result := make(map[string]string)
 	for id, f := range facts {

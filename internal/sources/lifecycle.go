@@ -41,7 +41,6 @@ func (r *defaultProviderRegistry) ProviderForType(providerType string) (provider
 	}
 }
 
-// openLifecycle creates a new source lifecycle manager.
 // manifestPath is the directory where manifest.json and cache files are stored.
 func openLifecycle(pio ports.IO, manifestPath string) *lifecycle {
 	return newLifecycle(pio.FS, manifestPath, &defaultProviderRegistry{fs: pio.FS}, "", nil)

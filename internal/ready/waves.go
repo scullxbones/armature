@@ -9,11 +9,7 @@ import (
 
 // partitionWaves partitions ready entries into scope-disjoint waves using greedy first-fit.
 // Priority tier is a hard boundary between waves (process tier by tier).
-// Within a tier, items are ordered by scope-conflict degree (how many other ready items
-// in the tier share scope with them) rather than depth/blocks/ID tie-break,
-// so items likely to conflict are considered first for placement.
 // Ancestor/descendant pairs are excluded from being placed in the same wave.
-// Returns a slice of waves, where each wave is a slice of ReadyEntry.
 func partitionWaves(entries []ReadyEntry, facts map[string]Facts) [][]ReadyEntry {
 	if len(entries) == 0 {
 		return [][]ReadyEntry{}

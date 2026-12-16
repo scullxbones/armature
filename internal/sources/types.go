@@ -33,8 +33,6 @@ func (m *manifest) get(id string) (*record, bool) {
 	return &e, true
 }
 
-// GetByURL returns the first record whose URL matches the given value,
-// along with a boolean indicating whether it was found.
 func (m *manifest) getByURL(url string) (*record, bool) {
 	if m.Entries == nil {
 		return nil, false
