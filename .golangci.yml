@@ -125,6 +125,13 @@ linters:
           deny:
             - pkg: "github.com/scullxbones/armature/internal"
               desc: "gitoid is a pure object-id helper and must not import other internal packages"
+        gitrun-pure:
+          list-mode: strict
+          files:
+            - "**/internal/gitrun/*.go"
+            - "!**/*_test.go"
+          allow:
+            - "$gostd"
         scopematch-pure:
           list-mode: lax
           files:

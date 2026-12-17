@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/scullxbones/armature/internal/gitrun"
 )
 
 type Fixture struct {
@@ -152,7 +154,7 @@ func SetLocalConfig(dir, key, value string) error {
 }
 
 func gitCombined(dir string, args ...string) (string, error) {
-	cmd := nonInteractiveGitCommand(dir, args...)
+	cmd := gitrun.Command(dir, args...)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
@@ -175,7 +177,7 @@ func buildSeeds() error {
 	if err != nil {
 		return fmt.Errorf("mkdir worktree seed: %w", err)
 	}
-	if err := gitInitMain(worktree, false); err != nil {
+	if err := gitrun.Init(worktree, false); err != nil {
 		return fmt.Errorf("GitInitMain: %w", err)
 	}
 	if err := configureRepoDir(worktree); err != nil {
@@ -185,7 +187,7 @@ func buildSeeds() error {
 	if err != nil {
 		return fmt.Errorf("mkdir origin seed: %w", err)
 	}
-	if err := gitInitMain(origin, true); err != nil {
+	if err := gitrun.Init(origin, true); err != nil {
 		return fmt.Errorf("GitInitBareMain: %w", err)
 	}
 	if err := configureRepoDir(origin); err != nil {

@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/gitrun"
 	"github.com/scullxbones/armature/internal/ports"
 )
 
@@ -29,12 +30,12 @@ func Open(repoPath string) *Repo { return &Repo{dir: repoPath} }
 
 // GitCommand is a non-interactive git command for tests that inspect a repo.
 func GitCommand(dir string, args ...string) *exec.Cmd {
-	return nonInteractiveGitCommand(dir, args...)
+	return gitrun.Command(dir, args...)
 }
 
 // GitInitMain initializes dir with HEAD on main, matching the fixture helper.
 func GitInitMain(dir string, extraEnv ...string) error {
-	return gitInitMain(dir, false, extraEnv...)
+	return gitrun.Init(dir, false, extraEnv...)
 }
 
 // Exec is the unbound git command port for domain tests.
@@ -83,7 +84,7 @@ func lookPathIn(pathList, name string) (string, error) {
 }
 
 func (Exec) NonInteractiveOutput(repoPath string, args ...string) ([]byte, error) {
-	cmd := nonInteractiveGitCommand(repoPath, args...)
+	cmd := gitrun.Command(repoPath, args...)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, err
@@ -92,7 +93,7 @@ func (Exec) NonInteractiveOutput(repoPath string, args ...string) ([]byte, error
 }
 
 func (Exec) GitConfig(repoPath, key string) (string, error) {
-	cmd := nonInteractiveGitCommand(repoPath, "config", "--local", key)
+	cmd := gitrun.Command(repoPath, "config", "--local", key)
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("git config %s: %w", key, err)
@@ -101,7 +102,7 @@ func (Exec) GitConfig(repoPath, key string) (string, error) {
 }
 
 func (Exec) GitLog(repoPath string, args ...string) (string, error) {
-	cmd := nonInteractiveGitCommand(repoPath, append([]string{"log"}, args...)...)
+	cmd := gitrun.Command(repoPath, append([]string{"log"}, args...)...)
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("git log: %w", err)
