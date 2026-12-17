@@ -159,7 +159,6 @@ func installOrUnsupported(verified bool) actionKind {
 	return actionUnsupported
 }
 
-// A platform is included if it has verified skills or plugin_metadata support.
 func defaultPlatforms() []platform {
 	var result []platform
 	for _, p := range allKnownPlatforms() {

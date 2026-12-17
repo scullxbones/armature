@@ -439,12 +439,12 @@ func TestHierarchyMutationSafety(t *testing.T) {
 	_, originalChildren := g.Hierarchy("parent-1")
 
 	_, returned := g.Hierarchy("parent-1")
-	mutated := append(returned, "injected") //nolint:gocritic // intentional separate slice to test immutability
+	returned = append(returned, "injected")
 
 	_, currentChildren := g.Hierarchy("parent-1")
 	assert.ElementsMatch(t, originalChildren, currentChildren)
 	assert.NotContains(t, currentChildren, "injected")
-	assert.NotEqual(t, len(currentChildren), len(mutated))
+	assert.NotEqual(t, len(currentChildren), len(returned))
 }
 
 func TestGraph_Depth_CycleGuard(t *testing.T) {

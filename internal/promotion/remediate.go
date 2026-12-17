@@ -21,7 +21,7 @@ type Node struct {
 	ClaimToken   string // published claim token when held
 	ClaimedAt    int64  // lease Since
 	LastActivity int64  // max(claimed_at, heartbeat, claiming activity)
-	TTLMinutes   int    // recorded claim TTL minutes
+	TTLMinutes   int
 }
 
 // Graph maps issue ID → status/children/parent/delivery. Callers project from
@@ -753,7 +753,7 @@ func isOptionLabel(s string) bool {
 	return found && strings.TrimSpace(rest) == ""
 }
 
-// runnableArgv returns the arm command for a rendered next_actions entry.
+// RunnableArgv returns the arm command for a rendered next_actions entry.
 // Option labels and guidance return empty — command lines are plain `arm …`.
 func RunnableArgv(s string) string {
 	s = strings.TrimSpace(s)
@@ -819,14 +819,12 @@ func isLegacyTemplateRemediation(cmd string) bool {
 	return isDeliveryRecordTemplate(cmd)
 }
 
-// isRequiredInputRemediation reports a review-record assessment placeholder.
 func isRequiredInputRemediation(cmd string) bool {
 	cmd = strings.TrimSpace(cmd)
 	return strings.HasPrefix(cmd, "arm review record") &&
 		(strings.Contains(cmd, "<assessment.json>") || strings.Contains(cmd, "<bundle.json>"))
 }
 
-// isGuidanceRemediation reports non-argv prose entries in a remediation list.
 func isGuidanceRemediation(cmd string) bool {
 	cmd = strings.TrimSpace(cmd)
 	if isOptionLabel(cmd) {

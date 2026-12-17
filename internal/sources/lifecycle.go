@@ -41,7 +41,6 @@ func (r *defaultProviderRegistry) ProviderForType(providerType string) (provider
 	}
 }
 
-// manifestPath is the directory where manifest.json and cache files are stored.
 func openLifecycle(pio ports.IO, manifestPath string) *lifecycle {
 	return newLifecycle(pio.FS, manifestPath, &defaultProviderRegistry{fs: pio.FS}, "", nil)
 }
@@ -150,8 +149,7 @@ func (l *lifecycle) syncedAt() time.Time {
 	return time.Unix(now(), 0).UTC()
 }
 
-// SyncAll synchronizes all sources in the manifest.
-// Returns a slice of results (one per source) and a combined error if all sources failed.
+// syncAll returns one result per source. The error is set when every source failed, or when writing the manifest failed.
 func (l *lifecycle) syncAll(ctx context.Context) ([]syncResult, error) {
 	manifest, err := readManifest(l.io(), l.manifestPath)
 	if err != nil {
@@ -192,7 +190,6 @@ type verifyResult struct {
 	Error   error
 }
 
-// verify* values are the freshness outcomes verifyAll reports.
 type verifyStatus string
 
 const (
@@ -257,8 +254,6 @@ func (l *lifecycle) verifyEntry(manifest *manifest, id string) verifyResult {
 	}
 }
 
-// VerifyAll checks freshness of all sources in the manifest.
-// Returns a slice of results and an error if any source is not OK.
 func (l *lifecycle) verifyAll() ([]verifyResult, error) {
 	manifest, err := readManifest(l.io(), l.manifestPath)
 	if err != nil {
@@ -297,8 +292,6 @@ func (l *lifecycle) listAll() ([]record, error) {
 	return entries, nil
 }
 
-// Content returns the cached content for a source, verifying the source is
-// registered before reading its cache file. Returns nil if no cache exists.
 func (l *lifecycle) content(id string) ([]byte, error) {
 	if _, err := l.get(id); err != nil {
 		return nil, err
