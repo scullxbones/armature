@@ -687,6 +687,13 @@
         "Valid"
       ]
     },
+    "internal/gitrun": {
+      "names": [
+        "Command",
+        "Init",
+        "StripOverrides"
+      ]
+    },
     "internal/gittest": {
       "names": [
         "CloneFixture",

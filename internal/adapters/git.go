@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/gitrun"
 	"github.com/scullxbones/armature/internal/ports"
 	"github.com/scullxbones/armature/internal/redact"
 )
@@ -163,7 +164,7 @@ func (c *Client) cmdContext(ctx context.Context, args ...string) *exec.Cmd {
 		env = append([]string(nil), env...)
 	}
 	if c.isolateEnv {
-		env = stripGitOverrideEnv(env)
+		env = gitrun.StripOverrides(env)
 	}
 	env = append(env,
 		"LC_ALL=C",
@@ -206,16 +207,6 @@ func identFromEnv(env []string) bool {
 func (c *Client) authorIdentConfigured(ctx context.Context) bool {
 	out, err := c.cmdContext(ctx, "var", "GIT_AUTHOR_IDENT").Output()
 	return err == nil && strings.TrimSpace(string(out)) != ""
-}
-
-func gitOverrideEnvPrefixes() []string {
-	return []string{
-		"GIT_DIR=",
-		"GIT_WORK_TREE=",
-		"GIT_INDEX_FILE=",
-		"GIT_OBJECT_DIRECTORY=",
-		"GIT_COMMON_DIR=",
-	}
 }
 
 func resolveIsolatedGitDirs(start string) (gitDir, workTree string, err error) {
@@ -272,23 +263,6 @@ func gitDirAt(dir string) (gitDir, workTree string, ok bool, err error) {
 		raw = filepath.Join(dir, raw)
 	}
 	return filepath.Clean(raw), dir, true, nil
-}
-
-func stripGitOverrideEnv(env []string) []string {
-	out := make([]string, 0, len(env))
-	for _, e := range env {
-		drop := false
-		for _, p := range gitOverrideEnvPrefixes() {
-			if strings.HasPrefix(e, p) {
-				drop = true
-				break
-			}
-		}
-		if !drop {
-			out = append(out, e)
-		}
-	}
-	return out
 }
 
 // Toplevel returns the top-level working directory of the git repository (or

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/scullxbones/armature/internal/gitrun"
 	"github.com/scullxbones/armature/internal/ports"
 )
 
@@ -61,7 +62,7 @@ func InitSHA256Repo(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatalf("detect git version: %v", err)
 	}
-	cmd := nonInteractiveGitCommand(dir, "init", "--object-format=sha256")
+	cmd := gitrun.Command(dir, "init", "--object-format=sha256")
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return
