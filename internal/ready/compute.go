@@ -130,8 +130,6 @@ func unmergedBlockerHints(blockers []string, facts map[string]Facts) string {
 	return strings.Join(unmerged, ", ")
 }
 
-// filterByAssignedTo returns entries whose AssignedWorker matches workerID.
-// If workerID is empty, all entries are returned unchanged.
 func filterByAssignedTo(entries []ReadyEntry, workerID string) []ReadyEntry {
 	if workerID == "" {
 		return entries
@@ -205,7 +203,6 @@ func sortReady(entries []ReadyEntry, facts map[string]Facts, graph *dag.Graph, w
 	})
 }
 
-// collectDescendants returns the set of all descendant IDs of root (not including root itself).
 func collectDescendants(root string, facts map[string]Facts) map[string]bool {
 	descendants := graphFromFacts(facts).Descendants(root)
 

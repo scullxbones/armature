@@ -8,8 +8,7 @@ import (
 
 // HierarchyGraph defines the minimal interface needed for ancestor/descendant checking.
 type HierarchyGraph interface {
-	// Descendants returns all downstream descendants of a node (all nodes that
-	// depend on this node being completed, following child links).
+	// Descendants returns all downstream descendants of a node, following child links.
 	Descendants(id string) []string
 }
 

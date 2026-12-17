@@ -13,7 +13,6 @@ const stateDirName = ".armature"
 // ArmWorktreeDir is the pre-collapse ops worktree directory.
 const armWorktreeDir = ".arm"
 
-// OpsBranchName is the git branch that holds Armature ops.
 const opsBranchName = "_armature"
 
 const (
@@ -29,14 +28,12 @@ type guard struct {
 	Message string
 }
 
-// BranchFacts is the branch observation used by PlanBranchGuard.
 type branchFacts struct {
 	Branch   string
 	Known    bool
 	RepoPath string
 }
 
-// PlanBranchGuard refuses a checkout that is already on the ops branch.
 func planBranchGuard(f branchFacts) guard {
 	if f.Known && f.Branch == opsBranchName {
 		return guard{
@@ -50,7 +47,6 @@ func planBranchGuard(f branchFacts) guard {
 	return guard{}
 }
 
-// PlanDirtyGuard refuses a code worktree with uncommitted tracked changes.
 func planDirtyGuard(dirty bool) guard {
 	if dirty {
 		return guard{
@@ -61,7 +57,6 @@ func planDirtyGuard(dirty bool) guard {
 	return guard{}
 }
 
-// ContextFacts is the resolved ops-worktree observation used by PlanContext.
 type contextFacts struct {
 	Resolved     bool
 	WorktreePath string
@@ -69,13 +64,11 @@ type contextFacts struct {
 	Unmigrated   bool
 }
 
-// ContextDecision is the custom-worktree outcome of PlanContext.
 type contextDecision struct {
 	Refuse     string
 	CustomPath string
 }
 
-// PlanContext decides whether an existing ops worktree is refused, reused, or ignored.
 func planContext(f contextFacts) contextDecision {
 	if !f.Resolved {
 		return contextDecision{}
@@ -117,7 +110,6 @@ type legacyPlan struct {
 	Fail    string
 }
 
-// PlanLegacy decides whether a single-branch .armature tree is migrated.
 func planLegacy(f legacyFacts) legacyPlan {
 	if f.CollapsedMarker {
 		return legacyPlan{Skip: true}
@@ -147,7 +139,6 @@ func planLegacyTrack(tracked bool) legacyTrackPlan {
 	return legacyTrackPlan{TouchIndex: tracked}
 }
 
-// GitMarker classifies a .git entry at a worktree root.
 type gitMarker int
 
 const (
@@ -173,7 +164,6 @@ type dirtyPath struct {
 	Ignored   bool
 }
 
-// CollapseFacts is everything PlanCollapse needs from the .arm worktree.
 type collapseFacts struct {
 	ArmGit   gitMarker
 	Inner    innerPresence
@@ -182,7 +172,6 @@ type collapseFacts struct {
 	Dirty    []dirtyPath
 }
 
-// CollapsePlan is the skip-or-reconcile decision for a dual-branch collapse.
 type collapsePlan struct {
 	Skip         bool
 	CommitDebris bool
@@ -194,7 +183,6 @@ func needsCollapseDirt(f collapseFacts) bool {
 	return f.ArmGit == gitMarkerWorktreeFile && f.Inner == innerPresent
 }
 
-// PlanCollapse decides whether a dual-branch .arm worktree is collapsed, refused, or skipped.
 func planCollapse(f collapseFacts) (collapsePlan, error) {
 	if f.ArmGit != gitMarkerWorktreeFile {
 		return collapsePlan{Skip: true}, nil
@@ -256,7 +244,6 @@ type flattenStart struct {
 	CopyConfig bool
 }
 
-// PlanFlattenStart decides whether the moved worktree still has a nested .armature to flatten.
 func planFlattenStart(innerExists, legacyConfig bool) flattenStart {
 	if !innerExists {
 		return flattenStart{}
@@ -286,7 +273,6 @@ type excludeStep struct {
 	WarnFormat string
 }
 
-// LayoutFacts is the post-migration shape used to choose the ops worktree.
 type layoutFacts struct {
 	RepoPath         string
 	CustomPath       string
@@ -297,7 +283,6 @@ type layoutFacts struct {
 	PreExistingArm   bool
 }
 
-// LayoutPlan is the worktree path, the issues directory, and the exclude edits that follow.
 type layoutPlan struct {
 	WorktreePath string
 	IssuesDir    string
@@ -305,7 +290,6 @@ type layoutPlan struct {
 	Excludes     []excludeStep
 }
 
-// PlanLayout chooses the ops worktree and the exclude edits that follow worktree add.
 func planLayout(f layoutFacts) layoutPlan {
 	var plan layoutPlan
 	if f.CustomPath != "" {
@@ -392,7 +376,6 @@ func collapseBackupGuidance(backup string) string {
 	)
 }
 
-// LegacyLoad is the result of reading a legacy config.json.
 type legacyLoad int
 
 const (
@@ -402,17 +385,14 @@ const (
 	legacyLoadInvalid
 )
 
-// ConfigSource selects the bytes written to config.json.
 type configSource int
 
 const (
 	// ConfigDefault is DetectProjectType plus DefaultConfig.
 	configDefault configSource = iota
-	// ConfigFromLegacy is the parsed legacy config.
 	configFromLegacy
 )
 
-// ScaffoldFacts is the post-worktree observation used to order scaffolding.
 type scaffoldFacts struct {
 	Collapsed      bool
 	LegacyMigrated bool
@@ -424,7 +404,6 @@ type scaffoldFacts struct {
 	legacyLoad     legacyLoad
 }
 
-// StepKind names one scaffolding effect.
 type stepKind string
 
 const (
@@ -447,7 +426,7 @@ const (
 	stepPrintStatus         stepKind = "print-status"
 )
 
-// Step is one scaffolding effect. Unused fields stay zero.
+// Unused fields stay zero.
 type step struct {
 	Kind         stepKind
 	configSource configSource
@@ -456,13 +435,11 @@ type step struct {
 	CommitMsg    string
 }
 
-// ScaffoldPlan is the ordered scaffolding effects and the fresh-init bit they were planned from.
 type scaffoldPlan struct {
 	Fresh bool
 	Steps []step
 }
 
-// PlanScaffold orders repo scaffolding from post-worktree facts.
 func planScaffold(f scaffoldFacts) scaffoldPlan {
 	fresh := freshInit(f.OpsReadOK, f.OpsEntries)
 	writeDuringMigration := f.LegacyMigrated && f.HasBackup && f.ConfigMissing
@@ -597,7 +574,6 @@ func harnessRequest(names []string, global, withHooks bool) (planRequest, error)
 	return planRequest{Platforms: platforms, Target: target, WithHooks: withHooks}, nil
 }
 
-// RejectUnsupportedRequest refuses an explicit platform list whose requested artifacts are all unsupported.
 func rejectUnsupportedRequest(requested []string, plan harnessPlan, withHooks bool) error {
 	if len(requested) == 0 {
 		return nil

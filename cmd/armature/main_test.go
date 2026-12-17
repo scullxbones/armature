@@ -2573,7 +2573,7 @@ func TestLogSlot_Empty_UsesPlainLog(t *testing.T) {
 	require.NoError(t, err)
 	for _, e := range entries {
 		if !e.IsDir() {
-			_ = os.Remove(filepath.Join(opsDir, e.Name())) //nolint:errcheck
+			require.NoError(t, os.Remove(filepath.Join(opsDir, e.Name())))
 		}
 	}
 

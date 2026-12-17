@@ -1,4 +1,4 @@
-// Package dag builds and validates the issue dependency graph, detecting cycles and computing blocked/ready state from op-log-derived edges.
+// Package dag builds and validates the issue dependency graph and detects cycles.
 package dag
 
 import (
@@ -9,7 +9,7 @@ import (
 type Node struct {
 	ID        string
 	Title     string
-	Type      string // "epic", "story", "task"
+	Type      string
 	Parent    string // parent node ID (empty for root)
 	Children  []string
 	BlockedBy []string
@@ -87,8 +87,7 @@ func (g *Graph) Ancestry(id string) []string {
 	return g.walkParents(id, true)
 }
 
-// Descendants returns all downstream descendants of a node (all nodes that
-// depend on this node being completed, following child links).
+// Descendants returns all downstream descendants of a node, following child links.
 func (g *Graph) Descendants(id string) []string {
 	var descendants []string
 	queue := []string{id}
