@@ -63,7 +63,7 @@ func TestInitRejectsFilePath(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
 	err := gitrun.Init(path, false)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "git init:")
+	assert.Contains(t, err.Error(), "cannot mkdir")
 }
 
 func TestInitAppliesExtraEnv(t *testing.T) {
@@ -72,7 +72,7 @@ func TestInitAppliesExtraEnv(t *testing.T) {
 	require.NoError(t, os.Mkdir(bad, 0o750))
 	err := gitrun.Init(t.TempDir(), false, "GIT_CONFIG_GLOBAL="+bad)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "git init:")
+	assert.Contains(t, err.Error(), "configuration files")
 }
 
 func TestInitIgnoresInheritedGitDir(t *testing.T) {
