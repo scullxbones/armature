@@ -1,6 +1,7 @@
-// Package portfake is the filesystem and hook double domain tests pass as ports.IO.
-// Append recovery follows the production append log so log round-trips keep their assertions.
-package portfake
+// Package statefs is the state filesystem: append logs, issue snapshots,
+// manifests, and caches. Adapters and the portfake disk both call it, so
+// append recovery cannot drift between production and domain tests.
+package statefs
 
 import (
 	"bufio"
@@ -75,7 +76,7 @@ func openStateFile(path string, flag int, perm os.FileMode) (*os.File, error) {
 	return os.OpenFile(path, flag, perm) //nolint:gosec // G304: internal state path
 }
 
-func listLogFiles(opsDir string) ([]string, error) {
+func ListLogFiles(opsDir string) ([]string, error) {
 	entries, err := os.ReadDir(opsDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -93,16 +94,16 @@ func listLogFiles(opsDir string) ([]string, error) {
 	return logFiles, nil
 }
 
-type appendLog struct {
+type AppendLog struct {
 	Path     string
 	closeErr error
 }
 
-func newAppendLog(path string) *appendLog {
-	return &appendLog{Path: path}
+func NewAppendLog(path string) *AppendLog {
+	return &AppendLog{Path: path}
 }
 
-func (a *appendLog) Append(buf []byte) error {
+func (a *AppendLog) Append(buf []byte) error {
 	_, err := a.AppendIf(buf, nil)
 	return err
 }
@@ -113,7 +114,7 @@ func (a *appendLog) Append(buf []byte) error {
 // without a TOCTOU gap versus this file's next append. A nil proceed always
 // writes. wrote is false when the call skipped (empty buf, recovered exact
 // retry, or proceed returned false).
-func (a *appendLog) AppendIf(buf []byte, proceed func() (bool, error)) (wrote bool, err error) {
+func (a *AppendLog) AppendIf(buf []byte, proceed func() (bool, error)) (wrote bool, err error) {
 	logPath := a.Path
 	if len(buf) == 0 {
 		return false, nil
@@ -401,13 +402,13 @@ func lastRecordMatches(f *os.File, size int64, line []byte) (bool, error) {
 }
 
 // ReadLogFromOffset reads lines starting from a byte offset, skipping blank lines.
-func readLogFromOffset(logPath string, offset int64) ([][]byte, error) {
+func ReadLogFromOffset(logPath string, offset int64) ([][]byte, error) {
 	return readLogLines(logPath, offset, true)
 }
 
 // ReadLogPhysicalLines reads every physical line, including blanks, so callers
 // that report 1-based file line numbers (audit warnings) stay aligned with disk.
-func readLogPhysicalLines(logPath string) ([][]byte, error) {
+func ReadLogPhysicalLines(logPath string) ([][]byte, error) {
 	return readLogLines(logPath, 0, false)
 }
 
@@ -445,13 +446,13 @@ func writeJSONFile(path string, data any, kind string) error {
 	return os.WriteFile(path, jsonData, 0o600)
 }
 
-func writeIssueJSON(issuesDir string, issueID string, data any) error {
+func WriteIssueJSON(issuesDir string, issueID string, data any) error {
 	return writeJSONFile(filepath.Join(issuesDir, issueID+".json"), data, "issue")
 }
 
 // RemoveIssueJSON deletes an issue's state file. A file that is already gone
 // is not an error: the caller's goal is that the snapshot no longer exist.
-func removeIssueJSON(issuesDir string, issueID string) error {
+func RemoveIssueJSON(issuesDir string, issueID string) error {
 	path := filepath.Join(issuesDir, issueID+".json")
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
@@ -459,7 +460,7 @@ func removeIssueJSON(issuesDir string, issueID string) error {
 	return nil
 }
 
-func loadIssueJSON(path string, v any) error {
+func LoadIssueJSON(path string, v any) error {
 	data, err := readStateFile(path)
 	if err != nil {
 		return err
@@ -469,7 +470,7 @@ func loadIssueJSON(path string, v any) error {
 
 // ReadIssuesDir lists all .json files in the directory.
 // Returns a slice of filenames without the .json extension.
-func readIssuesDir(issuesDir string) ([]string, error) {
+func ReadIssuesDir(issuesDir string) ([]string, error) {
 	var issueIDs []string
 
 	entries, err := os.ReadDir(issuesDir)
@@ -491,11 +492,11 @@ func readIssuesDir(issuesDir string) ([]string, error) {
 	return issueIDs, nil
 }
 
-func writeCheckpointJSON(path string, data any) error {
+func WriteCheckpointJSON(path string, data any) error {
 	return writeJSONFile(path, data, "checkpoint")
 }
 
-func loadCheckpointJSON(path string, v any) error {
+func LoadCheckpointJSON(path string, v any) error {
 	data, err := readOptionalStateFile(path)
 	if err != nil {
 		return fmt.Errorf("read checkpoint: %w", err)
@@ -519,7 +520,7 @@ func readOptionalStateFile(path string) ([]byte, error) {
 
 // ReadManifestFile reads a manifest.json file from the given directory.
 // If the file does not exist, it returns nil, nil.
-func readManifestFile(path string) ([]byte, error) {
+func ReadManifestFile(path string) ([]byte, error) {
 	filePath := filepath.Join(path, "manifest.json")
 	data, err := readOptionalStateFile(filePath)
 	if err != nil {
@@ -529,7 +530,7 @@ func readManifestFile(path string) ([]byte, error) {
 }
 
 // WriteManifestFile writes data atomically to manifest.json in the given directory.
-func writeManifestFile(path string, data []byte) error {
+func WriteManifestFile(path string, data []byte) error {
 	if err := os.MkdirAll(path, 0o750); err != nil {
 		return fmt.Errorf("creating manifest directory: %w", err)
 	}
@@ -555,7 +556,7 @@ func writeManifestFile(path string, data []byte) error {
 	return nil
 }
 
-func writeCacheFile(path string, id string, data []byte) error {
+func WriteCacheFile(path string, id string, data []byte) error {
 	if err := os.MkdirAll(path, 0o750); err != nil {
 		return fmt.Errorf("creating cache directory: %w", err)
 	}
@@ -569,7 +570,7 @@ func writeCacheFile(path string, id string, data []byte) error {
 
 // ReadCacheFile reads the cache file named <id>.cache from path.
 // If the file does not exist, it returns nil, nil.
-func readCacheFile(path string, id string) ([]byte, error) {
+func ReadCacheFile(path string, id string) ([]byte, error) {
 	cacheFile := filepath.Join(path, id+".cache")
 	data, err := readOptionalStateFile(cacheFile)
 	if err != nil {
@@ -578,16 +579,16 @@ func readCacheFile(path string, id string) ([]byte, error) {
 	return data, nil
 }
 
-func writeConfigFile(path string, data any) error {
+func WriteConfigFile(path string, data any) error {
 	return writeJSONFile(path, data, "config")
 }
 
-func statFile(path string) bool {
+func StatFile(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
 
-func readPlanFile(path string) ([]byte, error) {
+func ReadPlanFile(path string) ([]byte, error) {
 	data, err := readCallerFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read plan file %s: %w", path, err)
@@ -596,7 +597,7 @@ func readPlanFile(path string) ([]byte, error) {
 }
 
 // WriteCoverageFile writes coverage data to a file (atomic write via temp file).
-func writeCoverageFile(path string, data any) error {
+func WriteCoverageFile(path string, data any) error {
 	jsonData, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
 		return err
@@ -611,7 +612,7 @@ func writeCoverageFile(path string, data any) error {
 
 // ReadCoverageFile reads coverage data from a file.
 // If the file does not exist, it returns nil, nil.
-func readCoverageFile(path string) ([]byte, error) {
+func ReadCoverageFile(path string) ([]byte, error) {
 	return readOptionalStateFile(path)
 }
 
@@ -619,7 +620,7 @@ func readCoverageFile(path string) ([]byte, error) {
 // Returns a map from issue ID to matching file paths. A pattern that matches
 // nothing is not an error; a malformed pattern is left unexpanded, and the
 // returned error names that pattern.
-func expandGlobs(globs map[string][]string) (map[string][]string, error) {
+func ExpandGlobs(globs map[string][]string) (map[string][]string, error) {
 	result := make(map[string][]string)
 	var firstErr error
 	for id, globList := range globs {
@@ -645,13 +646,13 @@ func expandGlobs(globs map[string][]string) (map[string][]string, error) {
 	return result, firstErr
 }
 
-func mkdirAll(path string, perm os.FileMode) error {
+func MkdirAll(path string, perm os.FileMode) error {
 	return os.MkdirAll(path, perm)
 }
 
 // Stat returns file info for a path.
 // Returns nil if path does not exist.
-func statPath(path string) (os.FileInfo, error) {
+func Stat(path string) (os.FileInfo, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -662,10 +663,10 @@ func statPath(path string) (os.FileInfo, error) {
 	return info, nil
 }
 
-func readFile(path string) ([]byte, error) {
+func ReadFile(path string) ([]byte, error) {
 	return readCallerFile(path)
 }
 
-func writeFile(path string, data []byte, perm os.FileMode) error {
+func WriteFile(path string, data []byte, perm os.FileMode) error {
 	return os.WriteFile(path, data, perm)
 }

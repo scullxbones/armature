@@ -3,9 +3,6 @@
     "internal/adapters": {
       "names": [
         "AppendLog",
-        "AppendLog.Append",
-        "AppendLog.AppendIf",
-        "AppendLog.Path",
         "BlobRef",
         "BlobResult",
         "CheckMinGitVersion",
@@ -1904,6 +1901,39 @@
         "StaleReview",
         "Sync",
         "Verify"
+      ]
+    },
+    "internal/statefs": {
+      "names": [
+        "AppendLog",
+        "AppendLog.Append",
+        "AppendLog.AppendIf",
+        "AppendLog.Path",
+        "ExpandGlobs",
+        "ListLogFiles",
+        "LoadCheckpointJSON",
+        "LoadIssueJSON",
+        "MkdirAll",
+        "NewAppendLog",
+        "ReadCacheFile",
+        "ReadCoverageFile",
+        "ReadFile",
+        "ReadIssuesDir",
+        "ReadLogFromOffset",
+        "ReadLogPhysicalLines",
+        "ReadManifestFile",
+        "ReadPlanFile",
+        "RemoveIssueJSON",
+        "SimulatePendingMarker",
+        "Stat",
+        "StatFile",
+        "WriteCacheFile",
+        "WriteCheckpointJSON",
+        "WriteConfigFile",
+        "WriteCoverageFile",
+        "WriteFile",
+        "WriteIssueJSON",
+        "WriteManifestFile"
       ]
     },
     "internal/stats": {

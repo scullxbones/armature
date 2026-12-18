@@ -132,6 +132,25 @@ linters:
             - "!**/*_test.go"
           allow:
             - "$gostd"
+        statefs-boundary:
+          list-mode: strict
+          files:
+            - "**/internal/statefs/*.go"
+            - "!**/*_test.go"
+          allow:
+            - "$gostd"
+            - "github.com/scullxbones/armature/internal/filelock"
+            - "github.com/scullxbones/armature/internal/ports"
+        statefs-callers:
+          list-mode: lax
+          files:
+            - "**/internal/**/*.go"
+            - "!**/internal/statefs/**"
+            - "!**/internal/adapters/**"
+            - "!**/internal/portfake/**"
+          deny:
+            - pkg: "github.com/scullxbones/armature/internal/statefs"
+              desc: "state filesystem has one implementation; domain code uses ports.FS"
         scopematch-pure:
           list-mode: lax
           files:

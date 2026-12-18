@@ -1,4 +1,4 @@
-package portfake
+package statefs
 
 import (
 	"encoding/json"
@@ -20,10 +20,10 @@ func TestAppendLogAppend_REQ_ARCHIMP_S19_T2(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "test.log")
 
-	if err := newAppendLog(logPath).Append([]byte("{\"a\":1}\n{\"b\":2}\n")); err != nil {
+	if err := NewAppendLog(logPath).Append([]byte("{\"a\":1}\n{\"b\":2}\n")); err != nil {
 		t.Fatal(err)
 	}
-	lines, err := readLogFromOffset(logPath, 0)
+	lines, err := ReadLogFromOffset(logPath, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,9 +41,9 @@ func TestAppendLogTornWriteRecovery_REQ_ARCHIMP_S19_T2(t *testing.T) {
 	logPath := filepath.Join(dir, "test.log")
 
 	require.NoError(t, os.WriteFile(logPath, line, 0o600))
-	require.NoError(t, newAppendLog(logPath).Append(retry))
+	require.NoError(t, NewAppendLog(logPath).Append(retry))
 
-	lines, err := readLogFromOffset(logPath, 0)
+	lines, err := ReadLogFromOffset(logPath, 0)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{line}, lines)
 	contents, err := os.ReadFile(logPath)
@@ -61,9 +61,9 @@ func TestAppendLog_PreservesLegitimateRepeatedCompleteRecord(t *testing.T) {
 	logPath := filepath.Join(dir, "test.log")
 
 	require.NoError(t, os.WriteFile(logPath, initial, 0o600))
-	require.NoError(t, newAppendLog(logPath).Append(repeat))
+	require.NoError(t, NewAppendLog(logPath).Append(repeat))
 
-	lines, err := readLogFromOffset(logPath, 0)
+	lines, err := ReadLogFromOffset(logPath, 0)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{line, line}, lines)
 }
@@ -78,9 +78,9 @@ func TestAppendLog_PendingMarkerBeforeWriteDoesNotDropRepeatedRecord(t *testing.
 	require.NoError(t, os.WriteFile(logPath, initial, 0o600))
 
 	require.NoError(t, SimulatePendingMarker(logPath, int64(len(initial)), repeat))
-	require.NoError(t, newAppendLog(logPath).Append(repeat))
+	require.NoError(t, NewAppendLog(logPath).Append(repeat))
 
-	lines, err := readLogFromOffset(logPath, 0)
+	lines, err := ReadLogFromOffset(logPath, 0)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{line, line}, lines)
 }
@@ -95,9 +95,9 @@ func TestAppendLog_PendingMarkerWithOnlyDelimiterMissing_DoesNotDuplicate(t *tes
 	require.NoError(t, os.WriteFile(logPath, buf[:len(buf)-1], 0o600))
 	require.NoError(t, SimulatePendingMarker(logPath, 0, buf))
 
-	require.NoError(t, newAppendLog(logPath).Append(buf))
+	require.NoError(t, NewAppendLog(logPath).Append(buf))
 
-	lines, err := readLogFromOffset(logPath, 0)
+	lines, err := ReadLogFromOffset(logPath, 0)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{line}, lines)
 	contents, err := os.ReadFile(logPath)
@@ -116,9 +116,9 @@ func TestAppendLog_MultiOpPendingMarkerWithOnlyDelimiterMissing_DoesNotDuplicate
 	require.NoError(t, os.WriteFile(logPath, buf[:len(buf)-1], 0o600))
 	require.NoError(t, SimulatePendingMarker(logPath, 0, buf))
 
-	require.NoError(t, newAppendLog(logPath).Append(buf))
+	require.NoError(t, NewAppendLog(logPath).Append(buf))
 
-	lines, err := readLogFromOffset(logPath, 0)
+	lines, err := ReadLogFromOffset(logPath, 0)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{line1, line2}, lines)
 	contents, err := os.ReadFile(logPath)
@@ -145,14 +145,14 @@ func TestAppendLog_TornWriteWithDifferentRetryCompletesPendingRecord_REQ_TOPTIER
 	}))
 
 	newRecord := []byte(`{"op":"new-record"}` + "\n")
-	require.NoError(t, newAppendLog(logPath).Append(newRecord))
+	require.NoError(t, NewAppendLog(logPath).Append(newRecord))
 
 	raw, err := os.ReadFile(logPath)
 	require.NoError(t, err)
 
 	require.Equal(t, string(prior)+string(intended)+string(newRecord), string(raw))
 
-	lines, err := readLogFromOffset(logPath, 0)
+	lines, err := ReadLogFromOffset(logPath, 0)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{
 		priorLine,
@@ -173,7 +173,7 @@ func TestAppendLog_ConcurrentIdenticalAppendsPreserveBoth(t *testing.T) {
 	for range 2 {
 		wg.Go(func() {
 			<-start
-			errs <- newAppendLog(logPath).Append(line)
+			errs <- NewAppendLog(logPath).Append(line)
 		})
 	}
 	close(start)
@@ -183,7 +183,7 @@ func TestAppendLog_ConcurrentIdenticalAppendsPreserveBoth(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	lines, err := readLogFromOffset(logPath, 0)
+	lines, err := ReadLogFromOffset(logPath, 0)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{line[:len(line)-1], line[:len(line)-1]}, lines)
 }
@@ -193,7 +193,7 @@ func TestAppend_PostCommitCloseErrorDoesNotDuplicateOnRetry(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "test.log")
 	buf := []byte("{\"op\":\"note\"}\n")
-	log := newAppendLog(logPath)
+	log := NewAppendLog(logPath)
 	log.closeErr = errors.New("close failed")
 
 	firstErr := log.Append(buf)
@@ -201,7 +201,7 @@ func TestAppend_PostCommitCloseErrorDoesNotDuplicateOnRetry(t *testing.T) {
 		require.Error(t, log.Append(buf))
 	}
 
-	lines, err := readLogFromOffset(logPath, 0)
+	lines, err := ReadLogFromOffset(logPath, 0)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{buf[:len(buf)-1]}, lines)
 	require.NoError(t, firstErr)
@@ -211,14 +211,14 @@ func TestAppendIf_ProceedFalseSkipsWrite_REQ_AOC_S4_T1(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "test.log")
-	wrote, err := newAppendLog(logPath).AppendIf([]byte("{\"op\":\"transition\"}\n"), func() (bool, error) {
+	wrote, err := NewAppendLog(logPath).AppendIf([]byte("{\"op\":\"transition\"}\n"), func() (bool, error) {
 		return false, nil
 	})
 	require.NoError(t, err)
 	assert.False(t, wrote)
 	_, err = os.Stat(logPath)
 	if err == nil {
-		lines, readErr := readLogFromOffset(logPath, 0)
+		lines, readErr := ReadLogFromOffset(logPath, 0)
 		require.NoError(t, readErr)
 		assert.Empty(t, lines)
 	}
@@ -235,7 +235,7 @@ func TestAppendIf_ProceedSeesPriorWriter_REQ_AOC_S4_T1(t *testing.T) {
 	errs := make(chan error, 2)
 	var wg sync.WaitGroup
 	proceed := func() (bool, error) {
-		lines, err := readLogFromOffset(logPath, 0)
+		lines, err := ReadLogFromOffset(logPath, 0)
 		if err != nil {
 			if os.IsNotExist(err) {
 				return true, nil
@@ -247,7 +247,7 @@ func TestAppendIf_ProceedSeesPriorWriter_REQ_AOC_S4_T1(t *testing.T) {
 	for range 2 {
 		wg.Go(func() {
 			<-start
-			wrote, err := newAppendLog(logPath).AppendIf(line, proceed)
+			wrote, err := NewAppendLog(logPath).AppendIf(line, proceed)
 			errs <- err
 			wroteCh <- wrote
 		})
@@ -266,7 +266,7 @@ func TestAppendIf_ProceedSeesPriorWriter_REQ_AOC_S4_T1(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, wroteTrue)
-	lines, err := readLogFromOffset(logPath, 0)
+	lines, err := ReadLogFromOffset(logPath, 0)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{line[:len(line)-1]}, lines)
 }
@@ -281,9 +281,9 @@ func TestAppendLog_DeduplicatesOnlyFinalRecord(t *testing.T) {
 	initial := append(append(append([]byte{}, line...), '\n'), other...)
 	initial = append(initial, '\n')
 	require.NoError(t, os.WriteFile(logPath, initial, 0o600))
-	require.NoError(t, newAppendLog(logPath).Append(append(append([]byte{}, line...), '\n')))
+	require.NoError(t, NewAppendLog(logPath).Append(append(append([]byte{}, line...), '\n')))
 
-	lines, err := readLogFromOffset(logPath, 0)
+	lines, err := ReadLogFromOffset(logPath, 0)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{line, other, line}, lines)
 }
@@ -294,7 +294,7 @@ func TestReadLogPhysicalLines_KeepsBlankLines_REQ_NOCOMMENTS(t *testing.T) {
 	logPath := filepath.Join(dir, "test.log")
 	require.NoError(t, os.WriteFile(logPath, []byte("{\"a\":1}\n\nnot-json\n"), 0o600))
 
-	lines, err := readLogPhysicalLines(logPath)
+	lines, err := ReadLogPhysicalLines(logPath)
 	require.NoError(t, err)
 	require.Len(t, lines, 3)
 	assert.Equal(t, []byte(`{"a":1}`), lines[0])
@@ -310,7 +310,7 @@ func TestReadLogFromOffset(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lines, err := readLogFromOffset(logPath, 8)
+	lines, err := ReadLogFromOffset(logPath, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,21 +321,21 @@ func TestReadLogFromOffset(t *testing.T) {
 
 func TestReadLog_MissingFile(t *testing.T) {
 	t.Parallel()
-	_, err := readLogFromOffset("/nonexistent/path/x.log", 0)
+	_, err := ReadLogFromOffset("/nonexistent/path/x.log", 0)
 	if err == nil {
 		t.Fatal("expected error for missing file")
 	}
 }
 
-func TestWriteAndloadIssueJSON(t *testing.T) {
+func TestWriteAndLoadIssueJSON(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	type payload struct{ X int }
-	if err := writeIssueJSON(dir, "T1", payload{X: 42}); err != nil {
+	if err := WriteIssueJSON(dir, "T1", payload{X: 42}); err != nil {
 		t.Fatal(err)
 	}
 	var got payload
-	if err := loadIssueJSON(filepath.Join(dir, "T1.json"), &got); err != nil {
+	if err := LoadIssueJSON(filepath.Join(dir, "T1.json"), &got); err != nil {
 		t.Fatal(err)
 	}
 	if got.X != 42 {
@@ -346,7 +346,7 @@ func TestWriteAndloadIssueJSON(t *testing.T) {
 func TestLoadIssueJSON_Missing(t *testing.T) {
 	t.Parallel()
 	var v struct{}
-	err := loadIssueJSON("/nonexistent/file.json", &v)
+	err := LoadIssueJSON("/nonexistent/file.json", &v)
 	if err == nil {
 		t.Fatal("expected error for missing file")
 	}
@@ -365,7 +365,7 @@ func TestReadIssuesDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ids, err := readIssuesDir(dir)
+	ids, err := ReadIssuesDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestReadIssuesDir(t *testing.T) {
 
 func TestReadIssuesDir_Missing(t *testing.T) {
 	t.Parallel()
-	ids, err := readIssuesDir("/nonexistent/dir")
+	ids, err := ReadIssuesDir("/nonexistent/dir")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,16 +385,16 @@ func TestReadIssuesDir_Missing(t *testing.T) {
 	}
 }
 
-func TestWriteAndloadCheckpointJSON(t *testing.T) {
+func TestWriteAndLoadCheckpointJSON(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "ckpt.json")
 	type ckpt struct{ N int }
-	if err := writeCheckpointJSON(path, ckpt{N: 7}); err != nil {
+	if err := WriteCheckpointJSON(path, ckpt{N: 7}); err != nil {
 		t.Fatal(err)
 	}
 	var got ckpt
-	if err := loadCheckpointJSON(path, &got); err != nil {
+	if err := LoadCheckpointJSON(path, &got); err != nil {
 		t.Fatal(err)
 	}
 	if got.N != 7 {
@@ -405,19 +405,19 @@ func TestWriteAndloadCheckpointJSON(t *testing.T) {
 func TestLoadCheckpointJSON_Missing(t *testing.T) {
 	t.Parallel()
 	var v struct{}
-	if err := loadCheckpointJSON("/nonexistent/ckpt.json", &v); err != nil {
+	if err := LoadCheckpointJSON("/nonexistent/ckpt.json", &v); err != nil {
 		t.Fatal("expected nil for missing checkpoint, got", err)
 	}
 }
 
-func TestReadwriteManifestFile(t *testing.T) {
+func TestReadWriteManifestFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	data := []byte(`{"sources":[]}`)
-	if err := writeManifestFile(dir, data); err != nil {
+	if err := WriteManifestFile(dir, data); err != nil {
 		t.Fatal(err)
 	}
-	got, err := readManifestFile(dir)
+	got, err := ReadManifestFile(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestReadwriteManifestFile(t *testing.T) {
 
 func TestReadManifestFile_Missing(t *testing.T) {
 	t.Parallel()
-	got, err := readManifestFile("/nonexistent/dir")
+	got, err := ReadManifestFile("/nonexistent/dir")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,13 +437,13 @@ func TestReadManifestFile_Missing(t *testing.T) {
 	}
 }
 
-func TestWriteAndreadCacheFile(t *testing.T) {
+func TestWriteAndReadCacheFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if err := writeCacheFile(dir, "abc", []byte("cached")); err != nil {
+	if err := WriteCacheFile(dir, "abc", []byte("cached")); err != nil {
 		t.Fatal(err)
 	}
-	got, err := readCacheFile(dir, "abc")
+	got, err := ReadCacheFile(dir, "abc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +454,7 @@ func TestWriteAndreadCacheFile(t *testing.T) {
 
 func TestReadCacheFile_Missing(t *testing.T) {
 	t.Parallel()
-	got, err := readCacheFile(t.TempDir(), "nope")
+	got, err := ReadCacheFile(t.TempDir(), "nope")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +468,7 @@ func TestWriteAndLoadConfigFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "cfg.json")
 	type cfg struct{ Mode string }
-	if err := writeConfigFile(path, cfg{Mode: "dual"}); err != nil {
+	if err := WriteConfigFile(path, cfg{Mode: "dual"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
@@ -488,13 +488,13 @@ func TestStatFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	p := filepath.Join(dir, "f.txt")
-	if statFile(p) {
+	if StatFile(p) {
 		t.Fatal("expected false for missing file")
 	}
 	if err := os.WriteFile(p, []byte("x"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if !statFile(p) {
+	if !StatFile(p) {
 		t.Fatal("expected true for existing file")
 	}
 }
@@ -506,7 +506,7 @@ func TestReadPlanFile(t *testing.T) {
 	if err := os.WriteFile(p, []byte(`{"tasks":[]}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	data, err := readPlanFile(p)
+	data, err := ReadPlanFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -517,21 +517,21 @@ func TestReadPlanFile(t *testing.T) {
 
 func TestReadPlanFile_Missing(t *testing.T) {
 	t.Parallel()
-	_, err := readPlanFile("/nonexistent/plan.json")
+	_, err := ReadPlanFile("/nonexistent/plan.json")
 	if err == nil {
 		t.Fatal("expected error for missing plan file")
 	}
 }
 
-func TestWriteAndreadCoverageFile(t *testing.T) {
+func TestWriteAndReadCoverageFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	p := filepath.Join(dir, "coverage.json")
 	type cov struct{ Total int }
-	if err := writeCoverageFile(p, cov{Total: 99}); err != nil {
+	if err := WriteCoverageFile(p, cov{Total: 99}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := readCoverageFile(p)
+	data, err := ReadCoverageFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -542,7 +542,7 @@ func TestWriteAndreadCoverageFile(t *testing.T) {
 
 func TestReadCoverageFile_Missing(t *testing.T) {
 	t.Parallel()
-	data, err := readCoverageFile("/nonexistent/coverage.json")
+	data, err := ReadCoverageFile("/nonexistent/coverage.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,7 +561,7 @@ func TestListLogFiles_ReturnsLogFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	files, err := listLogFiles(dir)
+	files, err := ListLogFiles(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -573,7 +573,7 @@ func TestListLogFiles_ReturnsLogFiles(t *testing.T) {
 func TestListLogFiles_MissingDir_ReturnsNil(t *testing.T) {
 	t.Parallel()
 
-	files, err := listLogFiles("/nonexistent/dir/path")
+	files, err := ListLogFiles("/nonexistent/dir/path")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -592,7 +592,7 @@ func TestExpandGlobs_MatchesFiles(t *testing.T) {
 	globs := map[string][]string{
 		"issue-01": {filepath.Join(dir, "*.go")},
 	}
-	result, err := expandGlobs(globs)
+	result, err := ExpandGlobs(globs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -607,7 +607,7 @@ func TestExpandGlobs_NoMatchIsNotError_REQ_NOCOMMENTS(t *testing.T) {
 	globs := map[string][]string{
 		"issue-01": {filepath.Join(dir, "no-such-*.go")},
 	}
-	result, err := expandGlobs(globs)
+	result, err := ExpandGlobs(globs)
 	if err != nil {
 		t.Fatalf("a pattern that matches nothing must not error: %v", err)
 	}
@@ -619,7 +619,7 @@ func TestExpandGlobs_NoMatchIsNotError_REQ_NOCOMMENTS(t *testing.T) {
 func TestExpandGlobs_BadPatternReturnsError_REQ_NOCOMMENTS(t *testing.T) {
 	t.Parallel()
 	bad := "["
-	result, err := expandGlobs(map[string][]string{"issue-01": {bad, "does-not-exist-xyz.go"}})
+	result, err := ExpandGlobs(map[string][]string{"issue-01": {bad, "does-not-exist-xyz.go"}})
 	if err == nil {
 		t.Fatal("expected error for malformed glob")
 	}
@@ -638,7 +638,7 @@ func TestMkdirAll_CreatesDirectory(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "a", "b", "c")
 
-	if err := mkdirAll(dir, 0750); err != nil {
+	if err := MkdirAll(dir, 0750); err != nil {
 		t.Fatal(err)
 	}
 
@@ -656,7 +656,7 @@ func TestStat_ReturnsFileInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	info, err := statPath(path)
+	info, err := Stat(path)
 	if err != nil || info == nil {
 		t.Fatalf("expected file info, got err=%v info=%v", err, info)
 	}
@@ -665,7 +665,7 @@ func TestStat_ReturnsFileInfo(t *testing.T) {
 func TestStat_MissingFile_ReturnsNil(t *testing.T) {
 	t.Parallel()
 
-	info, err := statPath("/nonexistent/file.go")
+	info, err := Stat("/nonexistent/file.go")
 	if err != nil || info != nil {
 		t.Fatalf("expected nil for missing path, got err=%v info=%v", err, info)
 	}
@@ -679,7 +679,7 @@ func TestReadFile_ReadsContent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := readFile(path)
+	data, err := ReadFile(path)
 	if err != nil || string(data) != "content" {
 		t.Fatalf("expected 'content', got err=%v data=%q", err, data)
 	}
@@ -690,7 +690,7 @@ func TestWriteFile_WritesContent(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "out.txt")
 
-	if err := writeFile(path, []byte("written"), 0600); err != nil {
+	if err := WriteFile(path, []byte("written"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -706,10 +706,10 @@ func TestRemoveIssueJSON_DeletesFileAndToleratesMissing_REQ_TOPTIER_B1(t *testin
 	path := filepath.Join(dir, "task-01.json")
 	require.NoError(t, os.WriteFile(path, []byte(`{"id":"task-01"}`), 0600))
 
-	require.NoError(t, removeIssueJSON(dir, "task-01"))
+	require.NoError(t, RemoveIssueJSON(dir, "task-01"))
 	assert.NoFileExists(t, path)
 
-	assert.NoError(t, removeIssueJSON(dir, "task-01"))
+	assert.NoError(t, RemoveIssueJSON(dir, "task-01"))
 }
 
 func TestRemoveIssueJSON_SurfacesUnexpectedError_REQ_TOPTIER_B1(t *testing.T) {
@@ -726,5 +726,15 @@ func TestRemoveIssueJSON_SurfacesUnexpectedError_REQ_TOPTIER_B1(t *testing.T) {
 		testexec.ChmodDir(t, locked, 0755)
 	})
 
-	assert.Error(t, removeIssueJSON(locked, "task-01"))
+	assert.Error(t, RemoveIssueJSON(locked, "task-01"))
+}
+
+func TestSimulatePendingMarker_ParentIsFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	blocked := filepath.Join(dir, "not-a-dir")
+	require.NoError(t, os.WriteFile(blocked, []byte("x"), 0o600))
+
+	err := SimulatePendingMarker(filepath.Join(blocked, "ops.log"), 0, []byte("{}\n"))
+	require.Error(t, err)
 }
