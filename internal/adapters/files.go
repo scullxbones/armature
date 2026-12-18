@@ -17,7 +17,14 @@ func openState(path string) (*os.File, error) {
 
 type AppendLog = statefs.AppendLog
 
-func NewAppendLog(path string) *AppendLog { return statefs.NewAppendLog(path) }
+func NewAppendLog(path string) *AppendLog {
+	log := statefs.NewAppendLog(path)
+	// The adapter log is the path the caller passed. A different path would append elsewhere.
+	if log.Path != path {
+		return nil
+	}
+	return log
+}
 
 func ListLogFiles(opsDir string) ([]string, error) { return statefs.ListLogFiles(opsDir) }
 
