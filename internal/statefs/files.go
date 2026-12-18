@@ -1,6 +1,5 @@
 // Package statefs is the state filesystem: append logs, issue snapshots,
-// manifests, and caches. Adapters and the portfake disk both call it, so
-// append recovery cannot drift between production and domain tests.
+// manifests, and caches.
 package statefs
 
 import (

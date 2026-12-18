@@ -19,9 +19,7 @@ type ProcessStatus int
 const (
 	// ProcessClean indicates the process exited with code 0.
 	ProcessClean ProcessStatus = iota
-	// ProcessError indicates the process exited with a non-zero code.
 	ProcessError
-	// ProcessTimeout indicates the process was killed due to a context deadline.
 	ProcessTimeout
 )
 
@@ -62,7 +60,6 @@ func RunProcessWithEnv(ctx context.Context, workdir string, cmdArgs []string, ex
 }
 
 // GitConfig reads a git config value from a repo.
-// repoPath is the repo root; key is the config key (e.g. "armature.worker-id").
 // Returns error if the key is not set or git fails.
 func GitConfig(repoPath, key string) (string, error) {
 	cmd := NonInteractiveGitCommand(repoPath, "config", "--local", key)
@@ -75,7 +72,6 @@ func GitConfig(repoPath, key string) (string, error) {
 
 // NonInteractiveGitCommand creates a git command with environment variables set
 // to prevent blocking on credential prompts.
-// fullArgs should be the complete argument list (including subcommand, options, and values).
 func NonInteractiveGitCommand(repoPath string, args ...string) *exec.Cmd {
 	return gitrun.Command(repoPath, args...)
 }

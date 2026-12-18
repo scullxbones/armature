@@ -1,5 +1,5 @@
 // Package gitrun starts git without prompts and without inherited repository
-// selection. Adapters and test fixtures both call it so those rules cannot drift.
+// selection.
 package gitrun
 
 import (

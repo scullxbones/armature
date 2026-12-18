@@ -1,5 +1,4 @@
 // Package portfake is the filesystem and hook double domain tests pass as ports.IO.
-// Append recovery follows the production append log so log round-trips keep their assertions.
 package portfake
 
 import (
