@@ -1,4 +1,4 @@
-package adapters
+package statefs
 
 import (
 	"encoding/json"
@@ -727,4 +727,14 @@ func TestRemoveIssueJSON_SurfacesUnexpectedError_REQ_TOPTIER_B1(t *testing.T) {
 	})
 
 	assert.Error(t, RemoveIssueJSON(locked, "task-01"))
+}
+
+func TestSimulatePendingMarker_ParentIsFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	blocked := filepath.Join(dir, "not-a-dir")
+	require.NoError(t, os.WriteFile(blocked, []byte("x"), 0o600))
+
+	err := SimulatePendingMarker(filepath.Join(blocked, "ops.log"), 0, []byte("{}\n"))
+	require.Error(t, err)
 }
