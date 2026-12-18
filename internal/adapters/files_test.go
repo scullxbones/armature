@@ -9,6 +9,7 @@ import (
 )
 
 func TestNewAppendLog_AppendsAtTheGivenPath(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "ops.log")
 	require.NoError(t, NewAppendLog(path).Append([]byte("{\"op\":1}\n")))
