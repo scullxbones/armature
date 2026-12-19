@@ -1322,9 +1322,7 @@ func commitWalkConfigPins() []string {
 }
 
 // CommitWalkReverse returns every commit reachable from rev, oldest first, in
-// one git process. FirstParent and ChangedFiles use first-parent merge diffs
-// so callers can replace per-SHA committer, first-parent, name-only diff,
-// and ls-tree loops.
+// one git process. FirstParent and ChangedFiles use first-parent merge diffs.
 //
 // Walk target is Git 2.34+: `--diff-merges=separate` (Git 2.31+) for
 // per-parent merge diffs, `--root` so log.showRoot=false still emits the
@@ -1335,7 +1333,6 @@ func commitWalkConfigPins() []string {
 // log.diffMerges / showRoot / quotePath / color / decorate / renames /
 // noprefix / relative cannot change the machine-readable output (hash
 // algorithm is still repo-native: SHA-1 40-hex or SHA-256 64-hex OIDs).
-// Documented install min in architecture.md is unchanged by this helper.
 func (c *Client) CommitWalkReverse(rev string) ([]CommitWalkEntry, error) {
 	rev = strings.TrimSpace(rev)
 	if rev == "" {
@@ -1442,7 +1439,7 @@ func readCatFileBatchItem(r *bufio.Reader) (BlobResult, error) {
 	if len(fields) < 3 {
 		return BlobResult{}, fmt.Errorf("bad cat-file header %q", line)
 	}
-	if !isGitObjectID(fields[0]) {
+	if !gitoid.Valid(fields[0]) {
 		return BlobResult{}, fmt.Errorf("bad cat-file oid in %q: want 40- or 64-hex object id", line)
 	}
 	size, err := strconv.Atoi(fields[len(fields)-1])
@@ -1458,10 +1455,6 @@ func readCatFileBatchItem(r *bufio.Reader) (BlobResult, error) {
 		return BlobResult{}, err
 	}
 	return BlobResult{Content: content, OK: true}, nil
-}
-
-func isGitObjectID(s string) bool {
-	return gitoid.Valid(s)
 }
 
 // IsAncestor reports whether anc is an ancestor of desc (inclusive).
