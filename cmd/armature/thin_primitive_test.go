@@ -40,7 +40,10 @@ func TestThinPrimitiveDoneMergeAndPromoteWithoutForceOrReview(t *testing.T) {
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
 
-	doctorOut, _ := runTrls(t, repo, "doctor", "--format", "agent")
+	doctorOut, doctorErr := runTrls(t, repo, "doctor", "--format", "agent")
+	if doctorErr != nil {
+		t.Logf("doctor after done: %v", doctorErr)
+	}
 	assert.Contains(t, doctorOut, `"check":"D15"`)
 	assert.Contains(t, doctorOut, `"severity":"warning"`)
 	assert.Contains(t, doctorOut, "task-01")
@@ -64,7 +67,10 @@ func TestThinPrimitiveDoneMergeAndPromoteWithoutForceOrReview(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "merged\n", status)
 
-	doctorOut, _ = runTrls(t, repo, "doctor", "--format", "agent")
+	doctorOut, doctorErr = runTrls(t, repo, "doctor", "--format", "agent")
+	if doctorErr != nil {
+		t.Logf("doctor after merged: %v", doctorErr)
+	}
 	assert.Contains(t, doctorOut, `"check":"D15","severity":"ok"`)
 }
 
