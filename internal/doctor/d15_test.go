@@ -92,12 +92,25 @@ func TestCheckD15DoneTipNotOnIntegration(t *testing.T) {
 
 	t.Run("configured integration branch is honored", func(t *testing.T) {
 		t.Parallel()
+		other := gittest.InitRepo(t)
+		require.NoError(t, os.WriteFile(filepath.Join(other, "base.txt"), []byte("base\n"), 0o644))
+		gittest.Git(t, other, "add", "base.txt")
+		gittest.Git(t, other, "commit", "-m", "base")
+		gittest.Git(t, other, "branch", "-M", "develop")
+		gittest.Git(t, other, "checkout", "-b", "task/T1")
+		require.NoError(t, os.WriteFile(filepath.Join(other, "feat.txt"), []byte("feat\n"), 0o644))
+		gittest.Git(t, other, "add", "feat.txt")
+		gittest.Git(t, other, "commit", "-m", "feat(T1): work")
+		tip := headSHA(t, other)
+		gittest.Git(t, other, "checkout", "develop")
+
 		cfg := filepath.Join(t.TempDir(), "config.json")
-		require.NoError(t, os.WriteFile(cfg, []byte(`{"integration_branch":"main"}`), 0o644))
+		require.NoError(t, os.WriteFile(cfg, []byte(`{"project_type":"go","integration_branch":"develop"}`), 0o644))
 		f := checkD15DoneTipNotOnIntegration(portfake.IO(), map[string]*materialize.Issue{
-			"T1": {ID: "T1", Status: "done", Tip: taskTip},
-		}, repo, cfg)
+			"T1": {ID: "T1", Status: "done", Tip: tip},
+		}, other, cfg)
 		assert.Equal(t, SeverityWarning, f.Severity)
+		assert.Equal(t, []string{"T1"}, f.Items)
 	})
 }
 
