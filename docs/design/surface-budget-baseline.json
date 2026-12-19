@@ -1592,7 +1592,6 @@
         "Git",
         "Git.BeginFilesBatch",
         "Git.BlobExists",
-        "Git.CheckIgnoreSource",
         "Git.CommitDiff",
         "Git.CommitWalkReverse",
         "Git.CommitterUnixRange",

@@ -53,7 +53,7 @@ func cleanTreeCheck(pio ports.IO, worktreePath string) checkResult {
 			continue
 		}
 		if entry.Ignored {
-			exempt, ignoreErr := IgnoreSourceTrackedAtHEAD(git, entry.Path)
+			exempt, ignoreErr := ignoreExemptAtHEAD(git, entry.Path)
 			if ignoreErr != nil {
 				return checkResult{
 					Pass:        false,
@@ -86,10 +86,23 @@ func armatureStateNoise(entry ports.DirtyEntry) bool {
 		(entry.OldPath == "" || strings.HasPrefix(entry.OldPath, armatureStateDir))
 }
 
+type ignoreSourceGit interface {
+	CheckIgnoreSource(path string) (string, bool, error)
+	BlobExists(rev, path string) bool
+}
+
+func ignoreExemptAtHEAD(git ports.Git, path string) (bool, error) {
+	checker, ok := git.(ignoreSourceGit)
+	if !ok {
+		return false, nil
+	}
+	return IgnoreSourceTrackedAtHEAD(checker, path)
+}
+
 // IgnoreSourceTrackedAtHEAD reports whether path is ignored by a .gitignore
 // (or other ignore file) that is tracked at HEAD. Local excludes and untracked
 // ignore files do not exempt the path.
-func IgnoreSourceTrackedAtHEAD(git ports.Git, path string) (bool, error) {
+func IgnoreSourceTrackedAtHEAD(git ignoreSourceGit, path string) (bool, error) {
 	src, ignored, err := git.CheckIgnoreSource(path)
 	if err != nil {
 		return false, err
