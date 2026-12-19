@@ -48,6 +48,12 @@ func TestNameStatusZRenameAndPlain(t *testing.T) {
 	require.Len(t, copied, 1)
 	assert.Equal(t, "old.go", copied[0].OldPath)
 	assert.Equal(t, "copy.go", copied[0].Path)
+	one := NameStatusZ([]byte("M\x00only.go\x00"))
+	require.Len(t, one, 1)
+	assert.Equal(t, "only.go", one[0].Path)
+	rename := NameStatusZ([]byte("R100\x00old.go\x00new.go\x00"))
+	require.Len(t, rename, 1)
+	assert.Equal(t, "new.go", rename[0].Path)
 }
 
 func TestDirtyPorcelainKeepsLeadingSpaceAndRename(t *testing.T) {
