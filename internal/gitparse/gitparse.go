@@ -1,5 +1,4 @@
-// Package gitparse turns git command stdout into the port values adapters
-// and the gittest double both return.
+// Package gitparse turns git command stdout into port values.
 package gitparse
 
 import (
@@ -13,7 +12,7 @@ import (
 	"github.com/scullxbones/armature/internal/ports"
 )
 
-// LogPretty is the NUL-delimited `git log --format` adapters and gittest share.
+// LogPretty is the NUL-delimited `git log --format`.
 const LogPretty = "%H%x00%s%x00%ae%x00%ai%x00%P"
 
 // WalkFormat is the TAB-separated commit-walk header format.

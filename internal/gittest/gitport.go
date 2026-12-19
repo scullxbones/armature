@@ -33,7 +33,7 @@ func GitCommand(dir string, args ...string) *exec.Cmd {
 	return gitrun.Command(dir, args...)
 }
 
-// GitInitMain initializes dir with HEAD on main, matching the fixture helper.
+// GitInitMain initializes dir with HEAD on main.
 func GitInitMain(dir string, extraEnv ...string) error {
 	return gitrun.Init(dir, false, extraEnv...)
 }

@@ -267,10 +267,10 @@ func TestParseCommitWalkOutput_SHA256ObjectIDs_REQ_OPORDER_LOCATE(t *testing.T) 
 
 func TestIsGitObjectID_SHA1AndSHA256_REQ_OPORDER_LOCATE(t *testing.T) {
 	t.Parallel()
-	if !isGitObjectID(strings.Repeat("a", gitoid.LenSHA1)) {
+	if !gitoid.Valid(strings.Repeat("a", gitoid.LenSHA1)) {
 		t.Fatal("40-hex lowercase must be accepted")
 	}
-	if !isGitObjectID(strings.Repeat("b", gitoid.LenSHA256)) {
+	if !gitoid.Valid(strings.Repeat("b", gitoid.LenSHA256)) {
 		t.Fatal("64-hex lowercase must be accepted")
 	}
 	bads := []string{
@@ -278,10 +278,10 @@ func TestIsGitObjectID_SHA1AndSHA256_REQ_OPORDER_LOCATE(t *testing.T) {
 		strings.Repeat("0", gitoid.LenSHA1-1), strings.Repeat("0", gitoid.LenSHA1+1),
 		strings.Repeat("0", gitoid.LenSHA256-1), strings.Repeat("0", gitoid.LenSHA256+1),
 		strings.Repeat("g", gitoid.LenSHA1),
-		strings.Repeat("A", gitoid.LenSHA1), // schema Exact: lowercase only
+		strings.Repeat("A", gitoid.LenSHA1),
 	}
 	for _, bad := range bads {
-		if isGitObjectID(bad) {
+		if gitoid.Valid(bad) {
 			t.Fatalf("accepted invalid oid %q", bad)
 		}
 	}
@@ -363,7 +363,6 @@ exit 0
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected deadline exceeded, got %v", err)
 	}
-	// timeout + WaitDelay slack
 	if elapsed > 3*time.Second {
 		t.Fatalf("networkCmd took %v; want fail-closed near %v (+ WaitDelay)", elapsed, timeout)
 	}
