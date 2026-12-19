@@ -184,38 +184,14 @@ func CommitWalk(out []byte) ([]ports.CommitWalkEntry, error) {
 	parts := bytes.Split(out, []byte{0})
 	var entries []ports.CommitWalkEntry
 	seen := map[string]struct{}{}
-	i := 0
-	for i < len(parts) {
-		raw := parts[i]
-		i = i + 1
-		if len(raw) == 0 {
-			continue
-		}
-		if !isCommitWalkHeader(raw) {
-			return nil, fmt.Errorf("expected commit header, got %q", truncateForErr(raw))
-		}
-		sha, ct, firstParent, herr := parseCommitWalkHeader(raw)
-		if herr != nil {
-			return nil, herr
-		}
-		var files []string
-		for i < len(parts) {
-			p := parts[i]
-			if len(p) == 0 {
-				i = i + 1
-				break
-			}
-			if isCommitWalkHeader(p) {
-				break
-			}
-			path := strings.TrimPrefix(string(p), "\n")
-			if path != "" {
-				files = append(files, path)
-			}
-			i = i + 1
-		}
+	readingFiles := false
+	var sha string
+	var ct int64
+	var firstParent string
+	var files []string
+	flush := func() {
 		if _, dup := seen[sha]; dup {
-			continue
+			return
 		}
 		seen[sha] = struct{}{}
 		if files == nil {
@@ -228,18 +204,61 @@ func CommitWalk(out []byte) ([]ports.CommitWalkEntry, error) {
 			ChangedFiles:  files,
 		})
 	}
+	for _, raw := range parts {
+		if !readingFiles {
+			if len(raw) == 0 {
+				continue
+			}
+			if !isCommitWalkHeader(raw) {
+				return nil, fmt.Errorf("expected commit header, got %q", truncateForErr(raw))
+			}
+			var herr error
+			sha, ct, firstParent, herr = parseCommitWalkHeader(raw)
+			if herr != nil {
+				return nil, herr
+			}
+			files = nil
+			readingFiles = true
+			continue
+		}
+		if len(raw) == 0 {
+			flush()
+			readingFiles = false
+			continue
+		}
+		if isCommitWalkHeader(raw) {
+			flush()
+			var herr error
+			sha, ct, firstParent, herr = parseCommitWalkHeader(raw)
+			if herr != nil {
+				return nil, herr
+			}
+			files = nil
+			continue
+		}
+		path := strings.TrimPrefix(string(raw), "\n")
+		if path != "" {
+			files = append(files, path)
+		}
+	}
+	if readingFiles {
+		flush()
+	}
 	return entries, nil
 }
 
 func isCommitWalkHeader(raw []byte) bool {
-	switch {
-	case len(raw) > gitoid.LenSHA1 && raw[gitoid.LenSHA1] == '\t':
+	if oidTab(raw, gitoid.LenSHA1) {
 		return gitoid.Valid(string(raw[:gitoid.LenSHA1]))
-	case len(raw) > gitoid.LenSHA256 && raw[gitoid.LenSHA256] == '\t':
-		return gitoid.Valid(string(raw[:gitoid.LenSHA256]))
-	default:
-		return false
 	}
+	if oidTab(raw, gitoid.LenSHA256) {
+		return gitoid.Valid(string(raw[:gitoid.LenSHA256]))
+	}
+	return false
+}
+
+func oidTab(raw []byte, n int) bool {
+	return len(raw) > n && raw[n] == '\t'
 }
 
 func parseCommitWalkHeader(raw []byte) (sha string, ct int64, firstParent string, err error) {
