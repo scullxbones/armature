@@ -156,6 +156,8 @@ func TestCommitWalkHeaderDetectsSHA256(t *testing.T) {
 	assert.False(t, isCommitWalkHeader([]byte(sha1[:len(sha1)-1]+"\t1\t")))
 	assert.False(t, isCommitWalkHeader([]byte(sha256+"x1\t")))
 	assert.False(t, oidTab([]byte("short"), gitoid.LenSHA1))
+	assert.False(t, oidTab([]byte(sha1), gitoid.LenSHA1))
+	assert.False(t, oidTab([]byte(sha256), gitoid.LenSHA256))
 	assert.True(t, oidTab([]byte(sha1+"\t"), gitoid.LenSHA1))
 	assert.False(t, oidTab([]byte(sha1+"x"), gitoid.LenSHA1))
 }
