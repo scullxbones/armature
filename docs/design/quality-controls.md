@@ -127,6 +127,7 @@ Statement-coverage floors stay as in ADR 0015. The old whole-repo percent effica
 | `ports-no-io` | deny | `internal/ports` must not import `os`, `os/exec`, `net`, `net/http`, `io/fs`, or `internal/adapters` |
 | `dag-pure`, `issuetype-pure`, `issueref-pure`, `attestation-pure`, `output-pure`, `scopematch-pure`, `gitoid-pure` | deny other `internal` | truly pure packages |
 | `gitrun-pure` | strict `$gostd` | non-interactive git invocation shared by adapters and gittest |
+| `gitparse-boundary` | strict `$gostd` + `gitoid` + `ports` | git stdout parsers shared by adapters and gittest |
 | `statefs-boundary` | strict `$gostd` + `filelock` + `ports` | one state-filesystem implementation (append logs, snapshots, manifests, caches) |
 | `statefs-callers` | deny | `internal/**` other than `adapters` and `portfake` must not import `statefs`; `cmd` keeps calling `adapters` |
 | `worktree-pure` | strict `$gostd` + `ports` | worktree inventory calls `ports.GitExec`; `cmd` wires `adapters.CommandGit` (ErrDot-safe PATH) |

@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/scullxbones/armature/internal/filelock"
+	"github.com/scullxbones/armature/internal/gitparse"
 )
 
 func (r *Repo) BeginPerRunRef(ns string) (string, func(), error) {
@@ -100,7 +101,7 @@ func (r *Repo) sweepLeaseless(ns string) {
 		return
 	}
 	prefix := strings.TrimRight(ns, "/") + "/"
-	for _, ref := range outputLines(out) {
+	for _, ref := range gitparse.Lines(out) {
 		ref = strings.TrimSpace(ref)
 		if !strings.HasPrefix(ref, prefix) {
 			continue
@@ -159,7 +160,7 @@ func (r *Repo) sweepRefNS(ns string) {
 	if err != nil {
 		return
 	}
-	for _, ref := range outputLines(out) {
+	for _, ref := range gitparse.Lines(out) {
 		ref = strings.TrimSpace(ref)
 		if ref != "" {
 			_ = r.DeleteRef(ref) //nolint:errcheck // stale per-run ref sweep
@@ -206,7 +207,7 @@ func (r *Repo) BundleListHeads(bundlePath string) ([]string, error) {
 		return nil, fmt.Errorf("git bundle list-heads: %w\n%s", err, out)
 	}
 	var refs []string
-	for _, line := range outputLines(out) {
+	for _, line := range gitparse.Lines(out) {
 		fields := strings.Fields(strings.TrimSpace(line))
 		if len(fields) >= 2 {
 			refs = append(refs, fields[1])

@@ -2,7 +2,6 @@ package gittest
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"sync/atomic"
 
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/gitparse"
 	"github.com/scullxbones/armature/internal/gitrun"
 	"github.com/scullxbones/armature/internal/ports"
 )
@@ -159,26 +159,7 @@ func (r *Repo) DirtyEntries() ([]ports.DirtyEntry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("git status: %w", err)
 	}
-	var entries []ports.DirtyEntry
-	for line := range strings.SplitSeq(strings.TrimRight(string(out), "\n"), "\n") {
-		if line == "" || len(line) < 4 {
-			continue
-		}
-		rest := line[3:]
-		path := rest
-		oldPath := ""
-		if idx := strings.Index(rest, " -> "); idx >= 0 {
-			oldPath = rest[:idx]
-			path = rest[idx+len(" -> "):]
-		}
-		entries = append(entries, ports.DirtyEntry{
-			Path:      path,
-			OldPath:   oldPath,
-			Untracked: strings.HasPrefix(line, "??"),
-			Ignored:   strings.HasPrefix(line, "!!"),
-		})
-	}
-	return entries, nil
+	return gitparse.DirtyPorcelain(out), nil
 }
 
 func (r *Repo) SetGitConfig(key, value string) error {
@@ -229,21 +210,7 @@ func (r *Repo) CommonGitDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("git rev-parse --git-common-dir: %w", err)
 	}
-	dir := strings.TrimSpace(string(out))
-	if dir == "" {
-		return "", fmt.Errorf("git common dir empty")
-	}
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(r.dir, dir)
-	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return "", err
-	}
-	if resolved, evalErr := filepath.EvalSymlinks(abs); evalErr == nil {
-		abs = resolved
-	}
-	return filepath.Clean(abs), nil
+	return gitparse.CommonDir(r.dir, out)
 }
 
 func (r *Repo) FetchTrackingRefWithoutMovingHEAD(branch string) error {
@@ -287,51 +254,11 @@ func (r *Repo) RevListCount(rangeSpec string) (int, error) {
 }
 
 func (r *Repo) LogRange(base, head string) ([]ports.LogEntry, error) {
-	out, err := r.output("log", base+".."+head, "--format="+gitLogPretty, "--")
+	out, err := r.output("log", base+".."+head, "--format="+gitparse.LogPretty, "--")
 	if err != nil {
 		return nil, fmt.Errorf("git log %s..%s: %w", base, head, err)
 	}
-	return parseLogOutput(out), nil
-}
-
-const gitLogPretty = "%H%x00%s%x00%ae%x00%ai%x00%P"
-
-func parseLogOutput(out []byte) []ports.LogEntry {
-	lines := outputLines(out)
-	if len(lines) == 0 {
-		return []ports.LogEntry{}
-	}
-	entries := make([]ports.LogEntry, 0, len(lines))
-	for _, line := range lines {
-		parts := strings.Split(line, "\x00")
-		if len(parts) != 5 {
-			continue
-		}
-		var parents []string
-		if parts[4] != "" {
-			parents = strings.Fields(parts[4])
-		}
-		entries = append(entries, ports.LogEntry{
-			SHA: parts[0], Subject: parts[1], Author: parts[2], Date: parts[3], Parents: parents,
-		})
-	}
-	return entries
-}
-
-func outputLines(out []byte) []string {
-	raw := strings.TrimSpace(string(out))
-	if raw == "" {
-		return []string{}
-	}
-	return strings.Split(raw, "\n")
-}
-
-func splitNUL(out []byte) []string {
-	raw := strings.TrimRight(string(out), "\x00")
-	if raw == "" {
-		return []string{}
-	}
-	return strings.Split(raw, "\x00")
+	return gitparse.Log(out), nil
 }
 
 func (r *Repo) ListFilesAtCommit(sha string) ([]string, error) {
@@ -339,7 +266,7 @@ func (r *Repo) ListFilesAtCommit(sha string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("git ls-tree %s: %w", sha, err)
 	}
-	return outputLines(out), nil
+	return gitparse.Lines(out), nil
 }
 
 func (r *Repo) ShowFileAtCommit(sha, path string) ([]byte, error) {
@@ -367,34 +294,7 @@ func (r *Repo) DiffNameStatusRange(baseSHA, head string) ([]ports.DiffStatusEntr
 	if err != nil {
 		return nil, fmt.Errorf("git diff --name-status -M %s %s: %w", baseSHA, head, err)
 	}
-	return parseNameStatusZ(out), nil
-}
-
-func parseNameStatusZ(out []byte) []ports.DiffStatusEntry {
-	raw := strings.TrimRight(string(out), "\x00")
-	if raw == "" {
-		return []ports.DiffStatusEntry{}
-	}
-	fields := strings.Split(raw, "\x00")
-	entries := make([]ports.DiffStatusEntry, 0, len(fields))
-	for i := 0; i < len(fields); {
-		status := fields[i]
-		i++
-		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
-			if i+1 >= len(fields) {
-				break
-			}
-			entries = append(entries, ports.DiffStatusEntry{Status: status, OldPath: fields[i], Path: fields[i+1]})
-			i += 2
-			continue
-		}
-		if i >= len(fields) {
-			break
-		}
-		entries = append(entries, ports.DiffStatusEntry{Status: status, Path: fields[i]})
-		i++
-	}
-	return entries
+	return gitparse.NameStatusZ(out), nil
 }
 
 func (r *Repo) ResolveRevision(rev string) (string, error) {
@@ -410,7 +310,7 @@ func (r *Repo) DiffNameOnlyRange(base, head string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to diff --name-only %s...%s: %w", base, head, err)
 	}
-	return splitNUL(output), nil
+	return gitparse.SplitNUL(output), nil
 }
 
 func (r *Repo) RevListReverse(rev string) ([]string, error) {
@@ -418,7 +318,7 @@ func (r *Repo) RevListReverse(rev string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("git rev-list --reverse %s: %w", rev, err)
 	}
-	return outputLines(out), nil
+	return gitparse.Lines(out), nil
 }
 
 func (r *Repo) CommitterUnixRange(rangeSpec string) ([]int64, error) {
@@ -430,23 +330,7 @@ func (r *Repo) CommitterUnixRange(rangeSpec string) ([]int64, error) {
 	if err != nil {
 		return nil, fmt.Errorf("git log committer range %s: %w", rangeSpec, err)
 	}
-	lines := outputLines(out)
-	if len(lines) == 0 {
-		return []int64{}, nil
-	}
-	outUnix := make([]int64, 0, len(lines))
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		n, convErr := strconv.ParseInt(line, 10, 64)
-		if convErr != nil {
-			return nil, fmt.Errorf("parse committer unix in range %s: %q: %w", rangeSpec, line, convErr)
-		}
-		outUnix = append(outUnix, n)
-	}
-	return outUnix, nil
+	return gitparse.CommitterUnix(rangeSpec, out)
 }
 
 func (r *Repo) IsAncestor(anc, desc string) (bool, error) {
@@ -485,7 +369,7 @@ func (r *Repo) FirstParentAfter(base, head string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("git rev-list --first-parent %s..%s: %w", base, head, err)
 	}
-	return outputLines(out), nil
+	return gitparse.Lines(out), nil
 }
 
 func (r *Repo) DiffTwoDot(base, tip string) (string, error) {
@@ -501,7 +385,7 @@ func (r *Repo) DiffNameOnlyTwoDot(base, tip string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to diff --name-only %s %s: %w", base, tip, err)
 	}
-	return splitNUL(output), nil
+	return gitparse.SplitNUL(output), nil
 }
 
 func (r *Repo) StablePatchID(diff string) (string, error) {
@@ -553,20 +437,7 @@ func (r *Repo) TreeEntry(rev, path string) (string, string, error) {
 	if runErr != nil {
 		return "", "", fmt.Errorf("git ls-tree %s -- %s: %w", rev, path, runErr)
 	}
-	raw := strings.TrimRight(string(out), "\x00")
-	if raw == "" {
-		return "", "", nil
-	}
-	line, _, _ := strings.Cut(raw, "\x00")
-	modeType, _, ok := strings.Cut(line, "\t")
-	if !ok {
-		return "", "", fmt.Errorf("git ls-tree %s -- %s: malformed output", rev, path)
-	}
-	fields := strings.Fields(modeType)
-	if len(fields) < 3 {
-		return "", "", fmt.Errorf("git ls-tree %s -- %s: malformed output", rev, path)
-	}
-	return fields[0], fields[2], nil
+	return gitparse.TreeEntry(rev, path, out)
 }
 
 func (r *Repo) CommitWalkReverse(rev string) ([]ports.CommitWalkEntry, error) {
@@ -585,21 +456,19 @@ func (r *Repo) CommitWalkReverse(rev string) ([]ports.CommitWalkEntry, error) {
 		"-c", "diff.noprefix=false",
 		"-c", "diff.relative=false",
 		"log", "-z", "--reverse", "--diff-merges=separate", "--root", "--name-only",
-		"--format=" + commitWalkFormat,
+		"--format=" + gitparse.WalkFormat,
 		rev,
 	}
 	out, err := r.output(args...)
 	if err != nil {
 		return nil, fmt.Errorf("git log commit walk %s: %w", rev, err)
 	}
-	entries, parseErr := parseCommitWalkOutput(out)
+	entries, parseErr := gitparse.CommitWalk(out)
 	if parseErr != nil {
 		return nil, fmt.Errorf("parse commit walk %s: %w", rev, parseErr)
 	}
 	return entries, nil
 }
-
-const commitWalkFormat = "%H%x09%ct%x09%P"
 
 func (r *Repo) BeginFilesBatch() (ports.BlobBatch, error) {
 	cmd := r.cmd("cat-file", "--batch")
@@ -678,97 +547,4 @@ func readCatFileBatchItem(rd *bufio.Reader) (ports.BlobResult, error) {
 		return ports.BlobResult{}, err
 	}
 	return ports.BlobResult{Content: content, OK: true}, nil
-}
-
-func parseCommitWalkOutput(out []byte) ([]ports.CommitWalkEntry, error) {
-	if len(out) == 0 {
-		return []ports.CommitWalkEntry{}, nil
-	}
-	parts := bytes.Split(out, []byte{0})
-	var entries []ports.CommitWalkEntry
-	seen := map[string]struct{}{}
-	i := 0
-	for i < len(parts) {
-		raw := parts[i]
-		i++
-		if len(raw) == 0 {
-			continue
-		}
-		if !isCommitWalkHeader(raw) {
-			return nil, fmt.Errorf("expected commit header, got %q", truncateForErr(raw))
-		}
-		sha, ct, firstParent, herr := parseCommitWalkHeader(raw)
-		if herr != nil {
-			return nil, herr
-		}
-		var files []string
-		for i < len(parts) {
-			p := parts[i]
-			if len(p) == 0 {
-				i++
-				break
-			}
-			if isCommitWalkHeader(p) {
-				break
-			}
-			path := strings.TrimPrefix(string(p), "\n")
-			if path != "" {
-				files = append(files, path)
-			}
-			i++
-		}
-		if _, dup := seen[sha]; dup {
-			continue
-		}
-		seen[sha] = struct{}{}
-		if files == nil {
-			files = []string{}
-		}
-		entries = append(entries, ports.CommitWalkEntry{
-			SHA: sha, CommitterUnix: ct, FirstParent: firstParent, ChangedFiles: files,
-		})
-	}
-	return entries, nil
-}
-
-func isCommitWalkHeader(raw []byte) bool {
-	switch {
-	case len(raw) > gitoid.LenSHA1 && raw[gitoid.LenSHA1] == '\t':
-		return gitoid.Valid(string(raw[:gitoid.LenSHA1]))
-	case len(raw) > gitoid.LenSHA256 && raw[gitoid.LenSHA256] == '\t':
-		return gitoid.Valid(string(raw[:gitoid.LenSHA256]))
-	default:
-		return false
-	}
-}
-
-func parseCommitWalkHeader(raw []byte) (string, int64, string, error) {
-	fields := bytes.SplitN(raw, []byte{'\t'}, 3)
-	if len(fields) != 3 {
-		return "", 0, "", fmt.Errorf("commit header %q: want sha, ct, parents", truncateForErr(raw))
-	}
-	sha := string(fields[0])
-	if !gitoid.Valid(sha) {
-		return "", 0, "", fmt.Errorf("commit header oid %q: want 40- or 64-hex object id", sha)
-	}
-	ct, convErr := strconv.ParseInt(string(fields[1]), 10, 64)
-	if convErr != nil {
-		return "", 0, "", fmt.Errorf("committer unix for %s: %w", sha, convErr)
-	}
-	firstParent := ""
-	if parents := strings.Fields(string(fields[2])); len(parents) > 0 {
-		if !gitoid.Valid(parents[0]) {
-			return "", 0, "", fmt.Errorf("commit header parent oid %q: want 40- or 64-hex object id", parents[0])
-		}
-		firstParent = parents[0]
-	}
-	return sha, ct, firstParent, nil
-}
-
-func truncateForErr(b []byte) string {
-	const max = 96
-	if len(b) <= max {
-		return string(b)
-	}
-	return string(b[:max]) + "…"
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/scullxbones/armature/internal/gitoid"
+	"github.com/scullxbones/armature/internal/gitparse"
 	"github.com/scullxbones/armature/internal/testexec"
 )
 
@@ -216,7 +217,7 @@ func TestParseCommitWalkOutput_KeepsFirstParentMergeBlock_REQ_OPORDER_LOCATE(t *
 		"\nfrom-second-parent.txt\x00" +
 		next + "\t200\t" + merge + "\x00"
 
-	got, err := parseCommitWalkOutput([]byte(raw))
+	got, err := gitparse.CommitWalk([]byte(raw))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -249,7 +250,7 @@ func TestParseCommitWalkOutput_SHA256ObjectIDs_REQ_OPORDER_LOCATE(t *testing.T) 
 		"\nops/worker.log\x00" +
 		merge + "\t100\t" + p1 + " " + p2 + "\x00" +
 		"\nops/other.log\x00"
-	got, err := parseCommitWalkOutput([]byte(raw))
+	got, err := gitparse.CommitWalk([]byte(raw))
 	if err != nil {
 		t.Fatalf("parse sha256 walk: %v", err)
 	}

@@ -684,6 +684,21 @@
         "Valid"
       ]
     },
+    "internal/gitparse": {
+      "names": [
+        "CommitWalk",
+        "CommitterUnix",
+        "CommonDir",
+        "DirtyPorcelain",
+        "Lines",
+        "Log",
+        "LogPretty",
+        "NameStatusZ",
+        "SplitNUL",
+        "TreeEntry",
+        "WalkFormat"
+      ]
+    },
     "internal/gitrun": {
       "names": [
         "Command",
