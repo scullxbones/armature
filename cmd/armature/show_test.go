@@ -400,13 +400,6 @@ func TestCoordinatorShowRecoveryReadsEnvelope_REQ_AOC_S2_T3(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 2, maxCycle, "remedia cycle must be recovered from .issues[0].notes")
-
-	skillPath := filepath.Join("..", "..", "internal", "skillsembed", "skills", "armature-coordinator", "SKILL.md")
-	skill, err := os.ReadFile(skillPath)
-	require.NoError(t, err)
-	body := string(skill)
-	assert.Contains(t, body, ".issues[0].notes")
-	assert.NotContains(t, body, "[.notes // []")
 }
 
 func TestShowFieldExtractionStaysScalar_REQ_AOC_S2_T3(t *testing.T) {

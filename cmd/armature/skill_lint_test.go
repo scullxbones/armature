@@ -43,11 +43,11 @@ func TestSkillLint_REQ_TOPTIER_S1_T1(t *testing.T) {
 	}
 
 	t.Run("ArmatureQuickReferenceUsesCopyableCommands", func(t *testing.T) {
-		skillPath := filepath.Join(projectRoot, "internal", "skillsembed", "skills", "armature", "SKILL.md")
+		skillPath := filepath.Join(projectRoot, "internal", "skillsembed", "skills", "armature-worker", "SKILL.md")
 		content, err := os.ReadFile(skillPath)
 		require.NoError(t, err)
-		require.NotContains(t, string(content), "arm claim ID --worktree /path/to/wt [--ttl 60]")
-		require.NotContains(t, string(content), "arm render-context ID [--budget 4000]")
+		require.Contains(t, string(content), "arm claim --issue ISSUE-ID --worktree")
+		require.NotContains(t, string(content), "arm render-context")
 	})
 
 	t.Run("ValidCommandsPasses", func(t *testing.T) {
@@ -359,7 +359,7 @@ arm invalid-subcommand-after-json --some-flag value
 	})
 
 	t.Run("ArmatureReviewerSkillCommandsAreExtracted", func(t *testing.T) {
-		skillPath := filepath.Join(projectRoot, "internal", "skillsembed", "skills", "armature-reviewer", "SKILL.md")
+		skillPath := filepath.Join(projectRoot, "internal", "skillsembed", "skills", "armature-worker", "SKILL.md")
 		require.FileExists(t, skillPath)
 
 		script := `
@@ -372,7 +372,7 @@ with open("` + skillPath + `", encoding="utf-8") as f:
 
 blocks = skill_lint.extract_code_blocks(content)
 commands = [c for b in blocks for c in skill_lint.extract_arm_commands(b)]
-assert any("arm review commits" in c for c in commands), commands
+assert any("arm merged --issue" in c for c in commands), commands
 `
 		ctx := t.Context()
 		cmd := exec.CommandContext(ctx, pythonBin, "-c", script) //nolint:gosec // pythonBin: test-controlled, not attacker input
@@ -385,7 +385,7 @@ assert any("arm review commits" in c for c in commands), commands
 		if err != nil {
 			t.Logf("stdout: %s\nstderr: %s", output.String(), errOutput.String())
 		}
-		require.NoError(t, err, "arm review show/record commands should be extracted from armature-reviewer/SKILL.md")
+		require.NoError(t, err, "worker skill commands should be extracted from armature-worker/SKILL.md")
 	})
 
 	t.Run("SourcesAddWithPlaceholderArgMissingMandatoryFlagsFails", func(t *testing.T) {

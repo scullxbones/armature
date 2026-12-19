@@ -68,10 +68,41 @@ func TestCleanTreeCheck_IgnoredBuildArtifactsFailButArmatureStateIsExempt_REQ_LN
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".armature", "state", "index.json"), []byte("{}"), 0o644))
 
 	result := cleanTreeCheck(portfake.IO(), tmpDir)
-	assert.False(t, result.Pass, "ignored build artifacts must fail the clean-tree gate")
-	assert.Contains(t, result.Remediation, "bin/")
-	assert.Contains(t, result.Remediation, "coverage.out")
-	assert.NotContains(t, result.Remediation, ".armature/")
+	assert.True(t, result.Pass, "artifacts ignored by a tracked .gitignore must not fail CleanTree")
+	assert.Empty(t, result.Remediation)
+}
+
+func TestCleanTreeCheck_UntrackedIgnoreFileDoesNotExempt_REQ_LNGHZN_S4_T1(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := gittest.InitRepo(t)
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "tracked.txt"), []byte("ok"), 0o644))
+	runGit(t, tmpDir, "add", "tracked.txt")
+	runGit(t, tmpDir, "commit", "-m", "base")
+
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".gitignore"), []byte(".pytest_cache/\n"), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, ".pytest_cache"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".pytest_cache", "dummy"), []byte("x"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "stray.txt"), []byte("dirt"), 0o644))
+
+	result := cleanTreeCheck(portfake.IO(), tmpDir)
+	assert.False(t, result.Pass, "untracked files and ignore rules that are not tracked at HEAD must fail")
+	assert.Contains(t, result.Remediation, "stray.txt")
+}
+
+func TestCleanTreeCheck_TrackedGitignoreExemptsPytestCache_REQ_LNGHZN_S4_T1(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := gittest.InitRepo(t)
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".gitignore"), []byte(".pytest_cache/\n"), 0o644))
+	runGit(t, tmpDir, "add", ".gitignore")
+	runGit(t, tmpDir, "commit", "-m", "base")
+
+	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, ".pytest_cache"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".pytest_cache", "dummy"), []byte("x"), 0o644))
+
+	result := cleanTreeCheck(portfake.IO(), tmpDir)
+	assert.True(t, result.Pass, ".pytest_cache ignored by tracked .gitignore must pass CleanTree")
 }
 
 func TestScopeContainmentCheck_AllFilesWithinScope_REQ_LNGHZN_S4_T1(t *testing.T) {

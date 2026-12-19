@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/scullxbones/armature/internal/config"
 	"github.com/scullxbones/armature/internal/dag"
 	"github.com/scullxbones/armature/internal/materialize"
 	"github.com/scullxbones/armature/internal/ops"
@@ -70,7 +71,7 @@ func runChecks(pio ports.IO, index materialize.Index, allIssues map[string]*mate
 }
 
 func liveCheckIDs() []string {
-	return []string{"D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "D11", "D12", "D13", "D14"}
+	return []string{"D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "D11", "D12", "D13", "D14", "D15"}
 }
 
 func LiveCheckIDs() []string {
@@ -112,6 +113,7 @@ func Run(pio ports.IO, issuesDir string, stateDir string, repoPath string, workt
 	checks = append(checks, checkD12OpsWorktreeLag(pio, worktreePath))
 	checks = append(checks, checkD13MergedWithoutDeliveryMatch(allIssues))
 	checks = append(checks, checkD14DoneUnderMerged(index))
+	checks = append(checks, checkD15DoneTipNotOnIntegration(pio, allIssues, repoPath, filepath.Join(issuesDir, "config.json")))
 	return Report{Checks: checks}, nil
 }
 
@@ -676,6 +678,44 @@ func checkD14DoneUnderMerged(index materialize.Index) Finding {
 		sort.Strings(stuck)
 		f.Severity = SeverityWarning
 		f.Message = "Done work under a merged ancestor"
+		f.Items = stuck
+	}
+	return f
+}
+
+// checkD15DoneTipNotOnIntegration warns when a done leaf's recorded delivery
+// tip is not contained in the integration branch. done is not merged.
+func checkD15DoneTipNotOnIntegration(pio ports.IO, allIssues map[string]*materialize.Issue, repoPath, configPath string) Finding {
+	f := Finding{Check: "D15", Severity: SeverityOK, Message: "No done issues with an unmerged delivery tip"}
+	if repoPath == "" {
+		return f
+	}
+	integration := "main"
+	if cfg, err := config.LoadConfig(pio, configPath); err == nil {
+		integration = cfg.IntegrationBranchOrDefault()
+	}
+	git := pio.Git.Open(repoPath)
+	if _, err := git.ResolveRevision(integration); err != nil {
+		return f
+	}
+	var stuck []string
+	for id, issue := range allIssues {
+		if issue == nil || issue.Status != ops.StatusDone || strings.TrimSpace(issue.Tip) == "" {
+			continue
+		}
+		if len(issue.Children) > 0 {
+			continue
+		}
+		onTarget, err := git.IsAncestor(issue.Tip, integration)
+		if err != nil || onTarget {
+			continue
+		}
+		stuck = append(stuck, id)
+	}
+	if len(stuck) > 0 {
+		sort.Strings(stuck)
+		f.Severity = SeverityWarning
+		f.Message = "Done issues whose delivery tip is not on the integration branch"
 		f.Items = stuck
 	}
 	return f

@@ -1,6 +1,6 @@
 # Validation & Doctor Codes Reference
 
-This document describes all diagnostic codes emitted by `arm validate` (errors E2–E10, E12–E13 and warnings W1–W8, W10–W11) and `arm doctor` (checks D1–D14).
+This document describes all diagnostic codes emitted by `arm validate` (errors E2–E10, E12–E13 and warnings W1–W8, W10–W11) and `arm doctor` (checks D1–D15).
 
 ## Runtime Git floor
 
@@ -735,6 +735,28 @@ arm show --issue <issue-id>
 
 **Context:** Catches stuck `done → merged` promotions after any ancestor story/epic has already rolled up to `merged`. Merged children under a **cancelled** parent (the ORCRUN cancel-of-parent leftover) are intentionally **not** reported — that shape is not a stuck promotion. Non-leaf done items stay in the warning (broad check). `--explain` remediations share `promotion.RemediationsPlanOpts` (CLI Decide) with MERGED-1 / sync.
 
+---
+
+### D15: Done Tip Not On Integration Branch
+
+**Check:** Warns when a `done` leaf has a recorded delivery tip that is not contained in the integration branch.
+
+**Trigger:** Issue `status == done`, a non-empty `tip`, no children, and `git merge-base --is-ancestor <tip> <integration>` is false.
+
+**Message:** `Done issues whose delivery tip is not on the integration branch` / `No done issues with an unmerged delivery tip`.
+
+**Items:** Issue IDs, sorted.
+
+**Severity:** Warning. Plain `arm doctor` still exits 0; `--strict` promotes. Not part of `doctor --fix`.
+
+**Context:** `done` is not `merged`. A finished worktree tip can sit off `main` until it is merged and promoted with `arm merged`.
+
+**Fix:**
+```bash
+git merge task/<issue-id>
+arm merged --issue <issue-id>
+```
+
 **Fix:** Remediations are a typed set of **alternatives** (Option A / Option B),
 each with ordered steps — never a flat sequence that reopens then force-cancels.
 Running either Option must clear the finding and obey the tree-consistency
@@ -851,6 +873,7 @@ arm doctor [flags]
 | D12 | Doctor | Error | Ops worktree behind origin/_armature, or fetch failed |
 | D13 | Doctor | Warning | Merged leaf with no stored delivery match (never demotes) |
 | D14 | Doctor | Warning | Done issue whose parent is already merged (not merged-under-cancelled) |
+| D15 | Doctor | Warning | Done leaf whose delivery tip is not on the integration branch |
 
 ---
 

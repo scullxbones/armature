@@ -512,6 +512,7 @@ func appendMergedIfCurrent(
 	integration string,
 	explicitInto bool,
 	pr string,
+	skipAssessment bool,
 ) (bool, error) {
 	if ctx == nil {
 		return false, fmt.Errorf("appendMergedIfCurrent: command context unavailable")
@@ -538,7 +539,7 @@ func appendMergedIfCurrent(
 		if integ == "" {
 			integ = live.IntegrationBranch
 		}
-		res := promotion.Evaluate(git, promotionIssueFacts(*live), allOps, integ, pr, nil, promotion.PlanOpts{})
+		res := promotion.Evaluate(git, promotionIssueFacts(*live), allOps, integ, pr, nil, promotion.PlanOpts{SkipAssessment: skipAssessment})
 		if !res.Promote {
 			return nil
 		}

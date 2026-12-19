@@ -293,24 +293,24 @@ func TestE2EClaimAutoProvisionsWorktree_REQ_LNGHZN_S5_T5(t *testing.T) {
 	t.Logf("Successfully verified worktree auto-provisioned at canonical location .worktrees/%s with valid binding", taskID)
 }
 
-func TestCoordinatorWavePlanningReference_REQ_TOPTIER_S1_T2(t *testing.T) {
+func TestWorkerSkillDocumentsThinPath_REQ_TOPTIER_S1_T2(t *testing.T) {
 	t.Parallel()
 
-	referencePath := filepath.Join("..", "skillsembed", "skills", "armature-coordinator", "references", "parallel-dispatch.md")
-	content, err := os.ReadFile(referencePath)
+	skillPath := filepath.Join("..", "skillsembed", "skills", "armature-worker", "SKILL.md")
+	content, err := os.ReadFile(skillPath)
 	if err != nil {
-		t.Fatalf("read coordinator wave-planning reference: %v", err)
+		t.Fatalf("read worker skill: %v", err)
 	}
 
-	reference := string(content)
-	if !strings.Contains(reference, "arm ready --waves --format json") {
-		t.Error("coordinator reference must request JSON waves output")
+	skill := string(content)
+	if !strings.Contains(skill, "arm claim --issue ISSUE-ID --worktree") {
+		t.Error("worker skill must claim with --worktree")
 	}
-	if !strings.Contains(reference, `"issue": "STORY-S1-T1"`) {
-		t.Error("coordinator reference must use the waves output issue field")
+	if !strings.Contains(skill, "arm merged --issue ISSUE-ID") {
+		t.Error("worker skill must promote with arm merged")
 	}
-	if strings.Contains(reference, `"id": "STORY-S1-T1"`) {
-		t.Error("coordinator reference must not document a nonexistent waves id field")
+	if strings.Contains(skill, "armature-coordinator") {
+		t.Error("worker skill must not require coordinator ceremony")
 	}
 }
 

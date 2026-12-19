@@ -155,7 +155,7 @@ func evaluate(git ports.Git, in input) Result {
 		return refuse(res, in, target, tip, kind, &Error{issueID: id, kind: kind, msg: checkMessage(id, kind)})
 	}
 
-	if !hasMatchingAssessment(in, base, tip) {
+	if !in.Opts.SkipAssessment && !hasMatchingAssessment(in, base, tip) {
 		return refuse(res, in, target, tip, KindMissingAssessment, &Error{
 			issueID: id, kind: KindMissingAssessment, msg: checkMessage(id, KindMissingAssessment),
 			base: base, tip: tip,

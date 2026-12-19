@@ -46,6 +46,9 @@ func TestRepoCoversTheGitPort(t *testing.T) {
 	if _, err := r.DirtyEntries(); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := r.CheckIgnoreSource("dirty.txt"); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(fx.Dir, "dirty.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}

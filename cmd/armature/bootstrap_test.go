@@ -160,6 +160,32 @@ func TestBootstrapDeployFlatSkillsCreatesFlatMDFiles(t *testing.T) {
 	assert.Contains(t, string(content), "demo-skill", "flat md should contain SKILL.md body")
 }
 
+func TestBootstrapInstallsOnlyWorkerSkill(t *testing.T) {
+	t.Parallel()
+	repo := gittest.InitWithOrigin(t).Dir
+	run(t, repo, "git", "commit", "--allow-empty", "-m", "init")
+
+	cmd := testRootCmd(t)
+	cmd.SetOut(new(strings.Builder))
+	cmd.SetArgs([]string{"bootstrap", "--repo", repo, "--format", "json"})
+	require.NoError(t, cmd.Execute())
+
+	entries, err := os.ReadDir(filepath.Join(repo, ".claude", "skills"))
+	require.NoError(t, err)
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	assert.Contains(t, names, "armature-worker")
+	assert.NotContains(t, names, "test-skill")
+	assert.NotContains(t, names, "armature-coordinator")
+	assert.NotContains(t, names, "armature-reviewer")
+	assert.NotContains(t, names, "armature-planner")
+	assert.NotContains(t, names, "armature-activity-indexer")
+	assert.NotContains(t, names, "armature-auditor")
+	assert.NotContains(t, names, "armature")
+}
+
 func TestBootstrapDeploysCapturingDogfoodFindingsFromAgentsSkills(t *testing.T) {
 	t.Parallel()
 	repo := gittest.InitWithOrigin(t).Dir

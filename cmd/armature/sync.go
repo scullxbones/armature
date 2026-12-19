@@ -205,7 +205,7 @@ func persistClassifications(ctx *config.Context, git *adapters.Client, items []c
 			continue
 		}
 		wrote, appendErr := appendMergedIfCurrent(
-			ctx, git, logPath, workerID, item.Issue, item.Integration, item.ExplicitInto, item.PR,
+			ctx, git, logPath, workerID, item.Issue, item.Integration, item.ExplicitInto, item.PR, false,
 		)
 		if appendErr != nil {
 			return appendErr

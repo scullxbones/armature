@@ -162,6 +162,38 @@ func (r *Repo) DirtyEntries() ([]ports.DirtyEntry, error) {
 	return gitparse.DirtyPorcelain(out), nil
 }
 
+func (r *Repo) CheckIgnoreSource(path string) (string, bool, error) {
+	out, err := r.output("check-ignore", "-v", "--no-index", "--", path)
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("git check-ignore: %w", err)
+	}
+	return parseCheckIgnoreSource(string(out)), true, nil
+}
+
+func parseCheckIgnoreSource(raw string) string {
+	line := strings.TrimSpace(raw)
+	if i := strings.IndexByte(line, '\t'); i >= 0 {
+		line = line[:i]
+	}
+	for i := 0; i < len(line)-2; i++ {
+		if line[i] != ':' || line[i+1] < '0' || line[i+1] > '9' {
+			continue
+		}
+		j := i + 1
+		for j < len(line) && line[j] >= '0' && line[j] <= '9' {
+			j++
+		}
+		if j < len(line) && line[j] == ':' {
+			return line[:i]
+		}
+	}
+	return line
+}
+
 func (r *Repo) SetGitConfig(key, value string) error {
 	return r.setGitConfig("--local", key, value, "git config set")
 }

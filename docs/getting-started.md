@@ -77,7 +77,7 @@ again. To install skills globally for Claude Code:
 arm bootstrap --global
 ```
 
-This deploys the bundled skills (`armature`, `coordinator`, `worker`, `planner`, `auditor`) to `~/.claude/skills/`. For other agent platforms, copy the skill files manually to the appropriate skills directory.
+This deploys the bundled worker skill to `~/.claude/skills/`. For other agent platforms, copy the skill files manually to the appropriate skills directory.
 
 ## 3. Register Knowledge Sources
 
@@ -133,12 +133,14 @@ arm render-context DEMO-S1-T1 --format agent
 cd .worktrees/DEMO-S1-T1
 arm note DEMO-S1-T1 --msg "Started implementation"
 # implement, commit with feat(DEMO-S1-T1): ...
-arm transition DEMO-S1-T1 --to done --outcome "Implemented the greeting file for the demo story" --force
+arm transition DEMO-S1-T1 --to done --outcome "Implemented the greeting file for the demo story"
 ```
 
-> The done-branch check reads the primary checkout (often still `main`) even
-> when the claim worktree is already on `task/<id>`, so `--force` is required
-> for that path. Prefer a concrete outcome string; vague outcomes are refused.
+> Run this from the claim worktree. The done-branch check reads that worktree
+> (or the bound claim worktree), so the happy path does not need `--force`.
+> Prefer a concrete outcome string; vague outcomes are refused. `done` is not
+> `merged`: after this command warns that the tip is not on `main`, merge
+> `task/DEMO-S1-T1` and run `arm merged --issue DEMO-S1-T1`.
 
 ### Loop Until Done
 ```bash

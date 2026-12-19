@@ -34,6 +34,7 @@ type Git interface {
 	CurrentBranch() (string, error)
 	MergeBase(rev1, rev2 string) (string, error)
 	DirtyEntries() ([]DirtyEntry, error)
+	CheckIgnoreSource(path string) (source string, ignored bool, err error)
 	SetGitConfig(key, value string) error
 	SetGitConfigWorktree(key, value string) error
 	ReadGitConfigWorktree(key string) (string, error)

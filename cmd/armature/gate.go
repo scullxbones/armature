@@ -12,6 +12,7 @@ import (
 
 	"github.com/scullxbones/armature/internal/adapters"
 	"github.com/scullxbones/armature/internal/config"
+	"github.com/scullxbones/armature/internal/deliverygate"
 	"github.com/scullxbones/armature/internal/ops"
 	"github.com/spf13/cobra"
 )
@@ -195,7 +196,7 @@ func gateTreeUncommitted(git *adapters.Client) (bool, error) {
 			continue
 		}
 		if entry.Ignored {
-			exempt, err := ignoreSourceTrackedAtHEAD(git, entry.Path)
+			exempt, err := deliverygate.IgnoreSourceTrackedAtHEAD(git, entry.Path)
 			if err != nil {
 				return false, err
 			}
@@ -220,24 +221,6 @@ func gateTreeUncommitted(git *adapters.Client) (bool, error) {
 
 func isArmatureStatePath(path string) bool {
 	return path == ".armature" || strings.HasPrefix(path, ".armature/")
-}
-
-func ignoreSourceTrackedAtHEAD(git *adapters.Client, path string) (bool, error) {
-	src, ignored, err := git.CheckIgnoreSource(path)
-	if err != nil {
-		return false, err
-	}
-	if !ignored || src == "" || strings.HasPrefix(src, ".git/") || filepath.IsAbs(src) {
-		return false, nil
-	}
-	_, err = git.ShowFileAtCommit("HEAD", src)
-	if err != nil {
-		if isAbsentAtCommit(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
 }
 
 func isAbsentAtCommit(err error) bool {

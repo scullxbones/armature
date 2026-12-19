@@ -1,6 +1,6 @@
 {
   "name": "armature",
-  "description": "Armature coordination system skills: quick reference, worker, coordinator, auditor, and planner guidance for managing arm repositories",
+  "description": "Armature worker skill for the thin ready-claim-commit-done-merged path",
   "version": "1.0.0",
   "author": {
     "name": "Brian Scully",
@@ -9,6 +9,6 @@
   "homepage": "https://github.com/scullxbones/armature",
   "repository": "https://github.com/scullxbones/armature",
   "license": "MIT",
-  "keywords": ["armature", "task-management", "coordination", "workers", "planning"],
+  "keywords": ["armature", "task-management", "workers"],
   "skills": "../../skills"
 }

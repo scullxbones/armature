@@ -26,7 +26,7 @@ func newDoctorCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:               "doctor",
-		Short:             "Run repo health checks (D1-D14); --fix reconciles expired claims",
+		Short:             "Run repo health checks (D1-D15); --fix reconciles expired claims",
 		PersistentPreRunE: doctorPreRun,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runDoctor(cmd, strict, verbose, fix, dryRun, explain)

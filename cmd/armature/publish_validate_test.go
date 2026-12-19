@@ -144,15 +144,13 @@ func TestPushOpsOverrideRequiresReasonAndTTY_REQ_PUBLISH_VALIDATE(t *testing.T) 
 	assert.Contains(t, err.Error(), "controlling terminal")
 }
 
-func TestPlannerSkillTreatsPublishValidateFailureAsStop_REQ_PUBLISH_VALIDATE(t *testing.T) {
+func TestWorkerSkillOmitsPublishValidateOverride_REQ_PUBLISH_VALIDATE(t *testing.T) {
 	t.Parallel()
 	root := projectRootDir(t)
-	data, err := os.ReadFile(filepath.Join(root, "internal/skillsembed/skills/armature-planner/SKILL.md"))
+	data, err := os.ReadFile(filepath.Join(root, "internal/skillsembed/skills/armature-worker/SKILL.md"))
 	require.NoError(t, err)
 	text := string(data)
-	assert.Contains(t, text, "arm validate --ci")
-	assert.Contains(t, text, "make validate-graph")
-	assert.Contains(t, strings.ToLower(text), "stop")
+	assert.Contains(t, text, "arm merged --issue")
 	assert.NotContains(t, text, "--override-validate")
 }
 

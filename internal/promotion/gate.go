@@ -15,6 +15,10 @@ type PlanOpts struct {
 	// graph g (same refusals as claim/transition). Required in production
 	// print paths; when nil, only wouldViolateTreeConsistency gates claims.
 	Decide func(argv string, g Graph) error
+
+	// SkipAssessment lets arm merged promote a landed delivery without a
+	// recorded review assessment. Sync and land keep the assessment gate.
+	SkipAssessment bool
 }
 
 func issueFlag(argv string) string {

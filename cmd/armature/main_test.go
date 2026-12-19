@@ -3773,8 +3773,8 @@ func TestTransitionToDone_UncitedIssue_ForceSupressesWarning(t *testing.T) {
 	_, stderr, err := runTrlsWithStderr(t, repo, "transition", "--issue", "uncited-force-01", "--to", "done",
 		"--skip-delivery-gate", "--force", "--outcome", "done")
 	require.NoError(t, err)
-	assert.NotContains(t, stderr, "WARNING", "no WARNING should appear when --force is used")
 	assert.NotContains(t, stderr, "source citation", "no citation warning when --force is used")
+	assert.Contains(t, stderr, "done on its branch", "done is not merged")
 }
 
 func TestTransitionToDone_CitedIssue_NoWarning(t *testing.T) {
@@ -3799,8 +3799,8 @@ func TestTransitionToDone_CitedIssue_NoWarning(t *testing.T) {
 
 	_, stderr, err := runTrlsWithStderr(t, repo, "transition", "--issue", "cited-01", "--to", "done", "--skip-delivery-gate", "--outcome", "done")
 	require.NoError(t, err)
-	assert.NotContains(t, stderr, "WARNING", "no WARNING should appear for a cited issue")
 	assert.NotContains(t, stderr, "source citation", "no citation warning for a cited issue")
+	assert.Contains(t, stderr, "done on its branch", "done is not merged")
 }
 
 func TestSourceLinkCommand_MultiIssue(t *testing.T) {

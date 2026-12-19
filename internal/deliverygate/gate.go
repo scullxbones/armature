@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	"path/filepath"
+
 	"github.com/scullxbones/armature/internal/commitref"
 	"github.com/scullxbones/armature/internal/ports"
 	"github.com/scullxbones/armature/internal/scopematch"
@@ -50,6 +52,18 @@ func cleanTreeCheck(pio ports.IO, worktreePath string) checkResult {
 		if armatureStateNoise(entry) {
 			continue
 		}
+		if entry.Ignored {
+			exempt, ignoreErr := IgnoreSourceTrackedAtHEAD(git, entry.Path)
+			if ignoreErr != nil {
+				return checkResult{
+					Pass:        false,
+					Remediation: fmt.Sprintf("Failed to check ignore rules: %v", ignoreErr),
+				}
+			}
+			if exempt {
+				continue
+			}
+		}
 		paths = append(paths, entry.Path)
 	}
 
@@ -70,6 +84,23 @@ func armatureStateNoise(entry ports.DirtyEntry) bool {
 	const armatureStateDir = ".armature/"
 	return strings.HasPrefix(entry.Path, armatureStateDir) &&
 		(entry.OldPath == "" || strings.HasPrefix(entry.OldPath, armatureStateDir))
+}
+
+// IgnoreSourceTrackedAtHEAD reports whether path is ignored by a .gitignore
+// (or other ignore file) that is tracked at HEAD. Local excludes and untracked
+// ignore files do not exempt the path.
+func IgnoreSourceTrackedAtHEAD(git ports.Git, path string) (bool, error) {
+	src, ignored, err := git.CheckIgnoreSource(path)
+	if err != nil {
+		return false, err
+	}
+	if !ignored || src == "" || strings.HasPrefix(src, ".git/") || filepath.IsAbs(src) {
+		return false, nil
+	}
+	if !git.BlobExists("HEAD", src) {
+		return false, nil
+	}
+	return true, nil
 }
 
 func scopeContainmentCheck(pio ports.IO, worktreePath, baseCommit, head string, scope []string) checkResult {

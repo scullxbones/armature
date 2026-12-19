@@ -115,5 +115,6 @@ func TestRepositoryDiscoversCanonicalPlanAndActivityIndexExamples(t *testing.T) 
 		found[example.path] = example.artifactType
 	}
 	require.Equal(t, "plan", found["docs/commands.md"])
-	require.Equal(t, "activity-index", found["internal/skillsembed/skills/armature-activity-indexer/SKILL.md"])
+	_, hasIndexer := found["internal/skillsembed/skills/armature-activity-indexer/SKILL.md"]
+	require.False(t, hasIndexer, "thin primitive ships no activity-indexer skill")
 }

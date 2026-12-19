@@ -31,6 +31,8 @@ D13 warns when a `merged` leaf has no stored delivery match (ADR 0022 §8).
 It never demotes; the issue stays `merged`.
 D14 warns when an issue is still `done` while its parent is already `merged`.
 Merged children under a cancelled parent (ORCRUN) are not reported.
+D15 warns when a `done` leaf's delivery tip is not on the integration branch.
+`done` is not `merged`; merge the tip, then run `arm merged`.
 
 <!-- live-check-ids: generated; do not hand-edit -->
 | ID |
@@ -49,6 +51,7 @@ Merged children under a cancelled parent (ORCRUN) are not reported.
 | `D12` |
 | `D13` |
 | `D14` |
+| `D15` |
 
 ## Open reservations
 

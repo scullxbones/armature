@@ -35,7 +35,7 @@ func runShow(cmd *cobra.Command, args []string, issueID, field string, full bool
 	format, _ := cmd.Root().PersistentFlags().GetString("format")
 	var ctx *config.Context
 	var snap *snapshot.Snapshot
-	return output.Show(
+	err := output.Show(
 		cmd.OutOrStdout(),
 		cmd.ErrOrStderr(),
 		issueID,
@@ -53,6 +53,13 @@ func runShow(cmd *cobra.Command, args []string, issueID, field string, full bool
 			return showSpendLines(ctx, snap, ids)
 		},
 	)
+	if err != nil {
+		return err
+	}
+	if field == "" && !isStructuredFormat(format) && snap != nil {
+		warnUnmergedDoneIssues(cmd, ctx, snap.Issues)
+	}
+	return nil
 }
 
 func loadShowFacts(cmd *cobra.Command) (*config.Context, *snapshot.Snapshot, map[string]output.IssueFacts, error) {

@@ -341,6 +341,18 @@ func TestRunGateExitAndLaterErrors_REQ_THINCMD(t *testing.T) {
 	require.ErrorIs(t, err, exitErr)
 	require.True(t, skip)
 
+	s = &gateScript{
+		blob: gatesJSON(`{"full":{"command":["true"]}}`),
+		body: []byte("collected 0 items\nno tests ran\n"),
+	}
+	stdout, _, err, skip = s.run("full", "", "", "")
+	require.True(t, s.recorded)
+	require.Equal(t, 1, s.evidence.Exit)
+	require.Equal(t, "gate full exit=1 log=rel.log\n", stdout)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "vacuous gate")
+	require.True(t, skip)
+
 	recheck := errors.New("recheck")
 	second := &secondDirty{gateScript: &gateScript{blob: gatesJSON(`{"full":{"command":["true"]}}`)}, err: recheck}
 	_, _, err, skip = RunGate(

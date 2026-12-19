@@ -41,6 +41,7 @@ func TestCommandCleanReport_REQ_THINCMD(t *testing.T) {
 	assert.False(t, skip)
 	assert.Contains(t, text, "✓ D1: No git/armature divergence detected\n")
 	assert.Contains(t, text, "✓ D14: No done issues under a merged parent\n")
+	assert.Contains(t, text, "✓ D15: No done issues with an unmerged delivery tip\n")
 	assert.NotContains(t, text, "Explanation:")
 
 	_, rows, help, exit, skip, err = Command(

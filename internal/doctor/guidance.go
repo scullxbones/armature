@@ -74,5 +74,10 @@ func guidanceByCheck() map[string]checkGuidance {
 				"it predates ADR 0022 or bypassed arm sync / arm merged. It stays merged: doctor never demotes it.",
 			suggested: []string{"arm show --issue <issue-id>"},
 		},
+		"D15": {
+			explanation: "A done issue's delivery tip is not on the integration branch. done is not merged: " +
+				"merge the tip, then promote with arm merged.",
+			suggested: []string{"arm merged --issue <issue-id>"},
+		},
 	}
 }

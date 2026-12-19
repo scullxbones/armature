@@ -295,6 +295,7 @@ func (s *mergedSession) Prepare() (promotion.Result, promotion.Graph, promotion.
 	s.integration = integration
 	s.graph = graph
 	s.opts = planOptsForRemediation(s.ctx, viewer)
+	s.opts.SkipAssessment = true
 	res := promotion.Evaluate(s.client(), promotionIssueFacts(*s.issue), allOps, integration, s.pr, graph, s.opts)
 	return res, graph, s.opts, nil
 }
@@ -351,7 +352,7 @@ func (s *mergedSession) Promote() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return appendMergedIfCurrent(state.ctx, s.client(), logPath, workerID, *s.issue, s.integration, false, s.pr)
+	return appendMergedIfCurrent(state.ctx, s.client(), logPath, workerID, *s.issue, s.integration, false, s.pr, true)
 }
 
 func (s *mergedSession) Reload() (bool, string, error) {

@@ -1306,11 +1306,17 @@ func TestTransitionToMergedExitsTRANSITION1_REQ_LNGHZN_S11_T2(t *testing.T) {
 func TestMergedRefusalNamesRecovery_REQ_LNGHZN_S11_T2(t *testing.T) {
 	t.Parallel()
 	repo := setupRepoWithTask(t)
-	_, err := runTrls(t, repo, "transition", "--issue", "task-01", "--to", "done", "--skip-delivery-gate", "--outcome", "Completed", "--force")
+	_, err := runTrls(t, repo, "claim", "--issue", "task-01", "--worktree")
+	require.NoError(t, err)
+	wt := filepath.Join(repo, ".worktrees", "task-01")
+	require.NoError(t, os.MkdirAll(filepath.Join(wt, "cmd", "armature"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(wt, "cmd", "armature", "task_01.go"), []byte("package main\n"), 0o644))
+	run(t, wt, "git", "add", "cmd/armature/task_01.go")
+	run(t, wt, "git", "commit", "-m", "feat(task-01): delivery stays off main")
+	_, err = runTrls(t, wt, "transition", "--issue", "task-01", "--to", "done", "--outcome", "Completed delivery on the task branch")
 	require.NoError(t, err)
 	_, err = runTrls(t, repo, "materialize")
 	require.NoError(t, err)
-
 	stdout := new(bytes.Buffer)
 	code := executeThenHandleRootError(t, stdout, new(bytes.Buffer),
 		"merged", "--repo", repo, "--issue", "task-01", "--force", "--format", "agent")

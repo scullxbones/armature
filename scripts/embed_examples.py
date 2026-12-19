@@ -267,12 +267,13 @@ def main():
     # Add acceptance fields
     example_with_acceptance = add_acceptance_fields(example)
 
-    # Find the planner skill
+    # Find the planner skill. The thin primitive bundle ships only the worker
+    # skill, so a missing planner file is a successful no-op.
     skill_path = repo_root / "internal/skillsembed/skills/armature-planner/SKILL.md"
 
     if not skill_path.exists():
-        print(f"Error: Skill file not found: {skill_path}")
-        sys.exit(1)
+        print("No planner skill to embed; skipping example check")
+        sys.exit(0)
 
     if mode == "embed":
         print(f"Embedding example into {skill_path}...")

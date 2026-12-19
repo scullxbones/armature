@@ -44,7 +44,11 @@ func newListCmd() *cobra.Command {
 				}
 				return output.WriteListEnvelope(out, rows, groups, group, filtered)
 			}
-			return output.RenderList(out, listHumanRows(snap.Index, snap.State.Issues, ids), group, filterParent != "")
+			if err := output.RenderList(out, listHumanRows(snap.Index, snap.State.Issues, ids), group, filterParent != ""); err != nil {
+				return err
+			}
+			warnUnmergedDoneIssues(cmd, ctx, snap.State.Issues)
+			return nil
 		},
 	}
 

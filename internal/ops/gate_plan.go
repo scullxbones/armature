@@ -173,6 +173,9 @@ func runLoaded(
 	if err != nil {
 		return "", "", err, false
 	}
+	if runErr == nil && vacuousZeroTestOutput(body) {
+		runErr = errVacuousZeroTests
+	}
 	ev := gateEvidence(st, actions, runID, repo, start, end, runErr, afterDirty, afterHEAD, body, abs)
 	if err = record(st.workerID, st.logPath, ev); err != nil {
 		return "", "", fmt.Errorf("record gate evidence: %w", err), false
@@ -215,6 +218,13 @@ func noGates() error {
 
 func gateUncommitted(before, after bool, head, afterHEAD string) bool {
 	return before || after || head != afterHEAD
+}
+
+var errVacuousZeroTests = errors.New("vacuous gate: command reported zero tests")
+
+func vacuousZeroTestOutput(body []byte) bool {
+	text := strings.ToLower(string(body))
+	return strings.Contains(text, "no tests ran") || strings.Contains(text, "collected 0 items")
 }
 
 func gateExitCode(runErr error) int {

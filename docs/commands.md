@@ -463,7 +463,7 @@ arm delivery record --issue TASK-001 --base abc123 --tip def456
 
 ## doctor
 
-Run repository health checks (D1-D14).
+Run repository health checks (D1-D15).
 
 **Synopsis:**
 `arm doctor [flags]`
@@ -495,7 +495,7 @@ arm doctor quarantine --log worker-a1.log --line 2
 ```
 
 **Doctor Checks:**
-See [Validation & Doctor Codes Reference](./validation-codes.md) for complete documentation of all doctor checks (D1–D14), their triggers, and remediation steps.
+See [Validation & Doctor Codes Reference](./validation-codes.md) for complete documentation of all doctor checks (D1–D15), their triggers, and remediation steps.
 
 **D9 — Unrecognized managed worktrees.** A worktree living under the managed
 `.worktrees/` root that carries no issue binding is reported as a health problem
@@ -556,6 +556,11 @@ knowable, plus `arm review record` assessment step; else a **legacy** `<sha>`
 template). All-cancelled children do not roll up (needs ≥1 merged child) —
 cancel/reopen the parent when not under a merged ancestor. All-merged children
 are owned by materialize rollup. D14 is not part of `doctor --fix`.
+
+**D15 — Done tip not on integration branch.** Warns when a `done` leaf's
+recorded delivery tip is not contained in the integration branch. `done` is
+not `merged`. Merge the tip, then run `arm merged --issue <id>`. D15 is not
+part of `doctor --fix`.
 
 ---
 
@@ -817,13 +822,14 @@ File-concat remains only for non-git test layouts that omit `OpsWorktree`.
 
 ## merged
 
-Promote one done leaf when its recorded delivery is on the integration branch
-and a matching assessment (or post-delivery ADR-0016 Release Override bound to
-those `base`/`tip` SHAs) exists. The merged op stores the target SHA, combined
-patch-id, and matched commit, then deletes `refs/armature/deliveries/<id>` and
-removes the worktree. Otherwise the leaf stays `done` and a `promotion-check`
-op is appended. `--pr` may be stored and is not evidence. `--force` remains the
-hook-log override only; it does not waive the git check or the assessment.
+Promote one done leaf when its recorded delivery is on the integration branch.
+A recorded `arm review record` assessment is not required. The merged op stores
+the target SHA, combined patch-id, and matched commit, then deletes
+`refs/armature/deliveries/<id>` and removes the worktree. Otherwise the leaf
+stays `done` and a `promotion-check` op is appended. `--pr` may be stored and
+is not evidence. `--force` remains the hook-log override only; it does not
+waive the git check. `arm merged` refuses while the delivery is not on the
+integration branch.
 
 Non-leaves are refused (`MERGED-1` / `not-leaf`); `next_actions` comes from the
 typed `promotion.RemediationsPlanOpts` (same model as doctor `--explain` suggested):

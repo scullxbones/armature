@@ -131,7 +131,8 @@ func runIssueTransition(cmd *cobra.Command, req transitionRequest, fieldFlag str
 			return found, worktreeErr
 		},
 		func() (string, bool) {
-			current, branchErr := adapters.New(loaded.state.ctx.RepoPath).CurrentBranch()
+			path := transitionBranchPath(loaded.state.ctx, req.issueID)
+			current, branchErr := adapters.New(path).CurrentBranch()
 			if branchErr != nil {
 				return "", false
 			}
@@ -168,6 +169,9 @@ func runIssueTransition(cmd *cobra.Command, req transitionRequest, fieldFlag str
 		return nil
 	}
 	writeTransitionOutcome(cmd, req.issueID, outTo, fieldFlag, amendment, human)
+	if outTo == ops.StatusDone {
+		warnDoneNotMerged(cmd, loaded.state.ctx, req.issueID)
+	}
 	return nil
 }
 

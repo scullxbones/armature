@@ -19,7 +19,7 @@ Where `<ISSUE-ID>` is the task or story ID (e.g., `ARCHIMP-S14-T6`, `TOPTIER-S2-
 
 The `_REQ_<ISSUE-ID>` suffix is mandatory for any test that verifies an acceptance criterion from the task definition of done. Tests that verify general correctness or regression testing do not require the suffix, but doing so will make them visible in trace reports and is encouraged.
 
-See [armature-worker SKILL.md](../internal/skillsembed/skills/armature-worker/SKILL.md#test-naming-and-traceability) for additional context on test naming.
+See [armature-worker SKILL.md](../internal/skillsembed/skills/armature-worker/SKILL.md) for the worker path.
 
 ## Commit Format
 
