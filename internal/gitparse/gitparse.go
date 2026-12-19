@@ -72,22 +72,22 @@ func NameStatusZ(out []byte) []ports.DiffStatusEntry {
 	}
 	fields := strings.Split(raw, "\x00")
 	entries := make([]ports.DiffStatusEntry, 0, len(fields))
-	for i := 0; i < len(fields); {
+	i := 0
+	for i < len(fields) {
 		status := fields[i]
-		i++
 		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
-			if i+1 >= len(fields) {
+			if i+2 >= len(fields) {
 				break
 			}
-			entries = append(entries, ports.DiffStatusEntry{Status: status, OldPath: fields[i], Path: fields[i+1]})
-			i += 2
+			entries = append(entries, ports.DiffStatusEntry{Status: status, OldPath: fields[i+1], Path: fields[i+2]})
+			i = i + 3
 			continue
 		}
-		if i >= len(fields) {
+		if i+1 >= len(fields) {
 			break
 		}
-		entries = append(entries, ports.DiffStatusEntry{Status: status, Path: fields[i]})
-		i++
+		entries = append(entries, ports.DiffStatusEntry{Status: status, Path: fields[i+1]})
+		i = i + 2
 	}
 	return entries
 }
@@ -187,7 +187,7 @@ func CommitWalk(out []byte) ([]ports.CommitWalkEntry, error) {
 	i := 0
 	for i < len(parts) {
 		raw := parts[i]
-		i++
+		i = i + 1
 		if len(raw) == 0 {
 			continue
 		}
@@ -202,7 +202,7 @@ func CommitWalk(out []byte) ([]ports.CommitWalkEntry, error) {
 		for i < len(parts) {
 			p := parts[i]
 			if len(p) == 0 {
-				i++
+				i = i + 1
 				break
 			}
 			if isCommitWalkHeader(p) {
@@ -212,7 +212,7 @@ func CommitWalk(out []byte) ([]ports.CommitWalkEntry, error) {
 			if path != "" {
 				files = append(files, path)
 			}
-			i++
+			i = i + 1
 		}
 		if _, dup := seen[sha]; dup {
 			continue

@@ -60,6 +60,11 @@ func TestDirtyPorcelainKeepsLeadingSpaceAndRename(t *testing.T) {
 	assert.True(t, got[2].Ignored)
 	assert.Equal(t, "old.txt", got[3].OldPath)
 	assert.Equal(t, "new.txt", got[3].Path)
+	short := DirtyPorcelain([]byte("?? a\nxxx\nR   -> dest\n"))
+	require.Len(t, short, 2)
+	assert.Equal(t, "a", short[0].Path)
+	assert.Equal(t, "", short[1].OldPath)
+	assert.Equal(t, "dest", short[1].Path)
 }
 
 func TestCommonDirResolvesRelativeAndEmpty(t *testing.T) {
@@ -142,6 +147,23 @@ func TestCommitWalkKeepsFirstParentMergeBlock(t *testing.T) {
 	assert.Equal(t, next, got[1].SHA)
 }
 
+func TestCommitWalkHeaderDetectsSHA256(t *testing.T) {
+	t.Parallel()
+	sha1 := gitoid.PadSHA1("a")
+	sha256 := gitoid.PadSHA256("a")
+	assert.True(t, isCommitWalkHeader([]byte(sha1+"\t1\t")))
+	assert.True(t, isCommitWalkHeader([]byte(sha256+"\t1\t")))
+	assert.False(t, isCommitWalkHeader([]byte(sha1[:len(sha1)-1]+"\t1\t")))
+	assert.False(t, isCommitWalkHeader([]byte(sha256+"x1\t")))
+}
+
+func TestTruncateForErrBoundary(t *testing.T) {
+	t.Parallel()
+	exact := strings.Repeat("a", 96)
+	assert.Equal(t, exact, truncateForErr([]byte(exact)))
+	assert.Equal(t, exact+"…", truncateForErr([]byte(exact+"b")))
+}
+
 func TestCommitWalkSHA256AndErrors(t *testing.T) {
 	t.Parallel()
 	got, err := CommitWalk(nil)
@@ -174,4 +196,9 @@ func TestCommitWalkSHA256AndErrors(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Equal(t, []string{}, got[0].ChangedFiles)
 	assert.Empty(t, got[0].FirstParent)
+
+	got, err = CommitWalk([]byte(sha + "\t4\t"))
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, sha, got[0].SHA)
 }
