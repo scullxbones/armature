@@ -72,22 +72,21 @@ func NameStatusZ(out []byte) []ports.DiffStatusEntry {
 	}
 	fields := strings.Split(raw, "\x00")
 	entries := make([]ports.DiffStatusEntry, 0, len(fields))
-	i := 0
-	for i < len(fields) {
-		status := fields[i]
+	for len(fields) > 0 {
+		status := fields[0]
 		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
-			if i+2 >= len(fields) {
+			if len(fields) < 3 {
 				break
 			}
-			entries = append(entries, ports.DiffStatusEntry{Status: status, OldPath: fields[i+1], Path: fields[i+2]})
-			i = i + 3
+			entries = append(entries, ports.DiffStatusEntry{Status: status, OldPath: fields[1], Path: fields[2]})
+			fields = fields[3:]
 			continue
 		}
-		if i+1 >= len(fields) {
+		if len(fields) < 2 {
 			break
 		}
-		entries = append(entries, ports.DiffStatusEntry{Status: status, Path: fields[i+1]})
-		i = i + 2
+		entries = append(entries, ports.DiffStatusEntry{Status: status, Path: fields[1]})
+		fields = fields[2:]
 	}
 	return entries
 }
