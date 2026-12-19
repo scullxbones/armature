@@ -132,6 +132,15 @@ linters:
             - "!**/*_test.go"
           allow:
             - "$gostd"
+        gitparse-boundary:
+          list-mode: strict
+          files:
+            - "**/internal/gitparse/*.go"
+            - "!**/*_test.go"
+          allow:
+            - "$gostd"
+            - "github.com/scullxbones/armature/internal/gitoid"
+            - "github.com/scullxbones/armature/internal/ports"
         statefs-boundary:
           list-mode: strict
           files:
