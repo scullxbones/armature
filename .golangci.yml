@@ -141,6 +141,26 @@ linters:
             - "$gostd"
             - "github.com/scullxbones/armature/internal/gitoid"
             - "github.com/scullxbones/armature/internal/ports"
+        gitlocal-boundary:
+          list-mode: strict
+          files:
+            - "**/internal/gitlocal/*.go"
+            - "!**/*_test.go"
+          allow:
+            - "$gostd"
+            - "github.com/scullxbones/armature/internal/gitoid"
+            - "github.com/scullxbones/armature/internal/gitparse"
+            - "github.com/scullxbones/armature/internal/ports"
+        gitlocal-callers:
+          list-mode: lax
+          files:
+            - "**/internal/**/*.go"
+            - "!**/internal/gitlocal/**"
+            - "!**/internal/adapters/**"
+            - "!**/internal/gittest/**"
+          deny:
+            - pkg: "github.com/scullxbones/armature/internal/gitlocal"
+              desc: "local git port methods have one implementation; adapters and gittest inject process start"
         statefs-boundary:
           list-mode: strict
           files:

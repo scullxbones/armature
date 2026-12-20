@@ -3458,3 +3458,14 @@ func TestBeginPerRunRef_SweepsAgedLeaseTempFiles_REQ_TOPTIER_S12_T1G(t *testing.
 	_, err = os.Stat(foreignAged)
 	require.NoError(t, err, "foreign aged .other.tmp must survive leaseTempName tighten")
 }
+
+func TestLocalGitRunnerReportsCommandFailures(t *testing.T) {
+	t.Parallel()
+	c := adapters.New(t.TempDir())
+	if err := c.SetGitConfig("k", "v"); err == nil {
+		t.Fatal("config set outside a repo must fail")
+	}
+	if err := c.UpdateRef("refs/x", "deadbeef"); err == nil {
+		t.Fatal("update-ref outside a repo must fail")
+	}
+}

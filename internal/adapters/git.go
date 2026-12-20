@@ -1,12 +1,10 @@
 package adapters
 
 import (
-	"bufio"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -16,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/scullxbones/armature/internal/gitoid"
 	"github.com/scullxbones/armature/internal/gitparse"
 	"github.com/scullxbones/armature/internal/gitrun"
 	"github.com/scullxbones/armature/internal/ports"
@@ -280,27 +277,6 @@ func (c *Client) Toplevel() (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
-func (c *Client) CurrentBranch() (string, error) {
-	cmd := c.cmd("rev-parse", "--abbrev-ref", "HEAD")
-	output, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("failed to get current branch: %w", err)
-	}
-	return strings.TrimSpace(string(output)), nil
-}
-
-func (c *Client) MergeBase(rev1, rev2 string) (string, error) {
-	cmd := c.cmd("merge-base", rev1, rev2)
-	output, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("failed to find merge-base of %s and %s: %w", rev1, rev2, err)
-	}
-	return strings.TrimSpace(string(output)), nil
-}
-
-// IsWorkingTreeDirty checks if the working tree has uncommitted changes to tracked files.
-// Returns true if there are modified tracked files or staged changes, false if clean.
-// Untracked files are ignored (only tracked file changes count as "dirty").
 func (c *Client) IsWorkingTreeDirty() (bool, error) {
 	entries, err := c.DirtyEntries()
 	if err != nil {
@@ -312,10 +288,6 @@ func (c *Client) IsWorkingTreeDirty() (bool, error) {
 		}
 	}
 	return false, nil
-}
-
-func (c *Client) DirtyEntries() ([]DirtyEntry, error) {
-	return c.dirtyEntries("status", "--porcelain", "--ignored")
 }
 
 func (c *Client) DirtyEntriesIncludingSubmodules() ([]DirtyEntry, error) {
@@ -616,68 +588,6 @@ func (c *Client) AddWorktree(branch, path string) error {
 	return nil
 }
 
-func (c *Client) SetGitConfig(key, value string) error {
-	return c.setGitConfig("--local", key, value, "git config set")
-}
-
-// SetGitConfigWorktree writes a worktree-scoped git config key (--worktree).
-func (c *Client) SetGitConfigWorktree(key, value string) error {
-	return c.setGitConfig("--worktree", key, value, "git config --worktree set")
-}
-
-func (c *Client) setGitConfig(scope, key, value, errLabel string) error {
-	if out, err := c.cmd("config", scope, key, value).CombinedOutput(); err != nil {
-		return fmt.Errorf("%s %s: %w\n%s", errLabel, key, err, out)
-	}
-	return nil
-}
-
-// ReadGitConfigWorktree reads a worktree-scoped git config key.
-func (c *Client) ReadGitConfigWorktree(key string) (string, error) {
-	return c.getGitConfig([]string{"--worktree", "--get", key}, "git config --worktree get", key)
-}
-
-// CommonGitDir returns git rev-parse --git-common-dir (absolute).
-func (c *Client) CommonGitDir() (string, error) {
-	cmd := c.cmd("rev-parse", "--git-common-dir")
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("git rev-parse --git-common-dir: %w", err)
-	}
-	return gitparse.CommonDir(c.repoPath, out)
-}
-
-// ReadGitConfig reads a local git config key. Returns error if unset.
-func (c *Client) ReadGitConfig(key string) (string, error) {
-	return c.getGitConfig([]string{"--local", key}, "git config get", key)
-}
-
-func (c *Client) getGitConfig(args []string, errLabel, key string) (string, error) {
-	out, err := c.cmd(append([]string{"config"}, args...)...).Output()
-	if err != nil {
-		return "", fmt.Errorf("%s %s: %w", errLabel, key, err)
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-// UnsetGitConfig removes a local git config key. It is a no-op (returns nil)
-// if the key is not currently set, so callers can use it to opportunistically
-// clear stale config without needing to check existence first.
-func (c *Client) UnsetGitConfig(key string) error {
-	cmd := c.cmd("config", "--local", "--unset", key)
-	out, err := cmd.CombinedOutput()
-	if err == nil {
-		return nil
-	}
-	if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 5 {
-		return nil // git config --unset exits 5 when the key was never set
-	}
-	return fmt.Errorf("git config unset %s: %w\n%s", key, err, out)
-}
-
-// CommitWorktreeOp stages and commits a single file change within a worktree.
-// The receiver's repoPath must be the worktree root (not the main repo root).
-// relPath is relative to the worktree root. If there is nothing to commit, this is a no-op.
 func (c *Client) CommitWorktreeOp(relPath, message string) error {
 	if out, err := c.runMutatingWithRetry("git add "+relPath, "add", relPath); err != nil {
 		return fmt.Errorf("%s", enhanceGitLockfileError(
@@ -996,50 +906,6 @@ func networkResult(ctx context.Context, out []byte, err error) ([]byte, error) {
 	return out, err
 }
 
-func (c *Client) RevListCount(rangeSpec string) (int, error) {
-	cmd := c.cmd("rev-list", "--count", rangeSpec)
-	out, err := cmd.Output()
-	if err != nil {
-		return 0, fmt.Errorf("git rev-list --count %s: %w", rangeSpec, err)
-	}
-	n, convErr := strconv.Atoi(strings.TrimSpace(string(out)))
-	if convErr != nil {
-		return 0, fmt.Errorf("git rev-list --count %s: parse %q: %w", rangeSpec, strings.TrimSpace(string(out)), convErr)
-	}
-	return n, nil
-}
-
-// LogRange returns log entries reachable from head but not from base
-// (`git log base..head`), most recent first.
-func (c *Client) LogRange(base, head string) ([]LogEntry, error) {
-	return c.gitLogEntries("git log "+base+".."+head, "log", base+".."+head, "--format="+gitparse.LogPretty, "--")
-}
-
-func (c *Client) ListFilesAtCommit(sha string) ([]string, error) {
-	cmd := c.cmd("ls-tree", "-r", "--name-only", sha)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git ls-tree %s: %w", sha, err)
-	}
-	return gitparse.Lines(out), nil
-}
-
-func (c *Client) ShowFileAtCommit(sha, path string) ([]byte, error) {
-	cmd := c.cmd("show", sha+":"+path)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git show %s:%s: %w", sha, path, err)
-	}
-	return out, nil
-}
-
-func (c *Client) BlobExists(rev, path string) bool {
-	cmd := c.cmd("cat-file", "-e", rev+":"+path)
-	return cmd.Run() == nil
-}
-
-// LogBranch returns up to n log entries from the tip of branch, most recent first.
-// A non-positive n returns all entries.
 func (c *Client) LogBranch(branch string, n int) ([]LogEntry, error) {
 	if strings.HasPrefix(branch, "-") {
 		return nil, fmt.Errorf("invalid branch %q", branch)
@@ -1062,20 +928,6 @@ func (c *Client) gitLogEntries(errPrefix string, args ...string) ([]LogEntry, er
 	return gitparse.Log(out), nil
 }
 
-func (c *Client) HeadSHA() (string, error) {
-	cmd := c.cmd("rev-parse", "HEAD")
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("git rev-parse HEAD: %w", err)
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-// MoveWorktree relocates a linked worktree's directory and updates git's worktree
-// registration atomically via `git worktree move`. Unlike a manual rename paired
-// with RemoveWorktree/AddWorktree, this cannot leave a partially-registered
-// worktree behind: if it fails, the worktree remains fully valid at its original
-// path, so rollback is simply calling MoveWorktree again with the paths reversed.
 func (c *Client) MoveWorktree(oldPath, newPath string) error {
 	cmd := c.cmd("worktree", "move", oldPath, newPath)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -1104,23 +956,6 @@ func (c *Client) RemovePartiallyProvisionedWorktree(path string) error {
 		return fmt.Errorf("force-remove partial worktree %s: %w\n%s", path, err, out)
 	}
 	return nil
-}
-
-// DiffNameStatusRange returns file changes between baseSHA and head, with
-// rename detection enabled (-M) so renamed files report both source and
-// destination paths. Scope checks need that: `git diff --name-only` collapses
-// a rename to only its destination, which can hide an out-of-scope source.
-func (c *Client) DiffNameStatusRange(baseSHA, head string) ([]DiffStatusEntry, error) {
-	// -z switches git to NUL-delimited, unquoted output: without it, git
-	// quotes and octal-escapes any path containing non-ASCII or special
-	// characters (e.g. "caf\303\251.go" instead of the literal "café.go"),
-	// which breaks scope-containment comparisons against the literal path.
-	cmd := c.cmd("diff", "--name-status", "-M", "-z", baseSHA, head)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git diff --name-status -M %s %s: %w", baseSHA, head, err)
-	}
-	return gitparse.NameStatusZ(out), nil
 }
 
 func (c *Client) ResetHard(ref string) error {
@@ -1249,15 +1084,6 @@ func (c *Client) CommitIndexNoVerify(message string) error {
 	return nil
 }
 
-func (c *Client) ResolveRevision(rev string) (string, error) {
-	cmd := c.cmd("rev-parse", "--verify", rev+"^{object}")
-	output, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve revision %s: %w", rev, err)
-	}
-	return strings.TrimSpace(string(output)), nil
-}
-
 func (c *Client) DiffRange(base, head string) (string, error) {
 	cmd := c.cmd("diff", base+"..."+head, "--")
 	output, err := cmd.Output()
@@ -1265,319 +1091,6 @@ func (c *Client) DiffRange(base, head string) (string, error) {
 		return "", fmt.Errorf("failed to diff range %s...%s: %w", base, head, err)
 	}
 	return string(output), nil
-}
-
-func (c *Client) DiffNameOnlyRange(base, head string) ([]string, error) {
-	cmd := c.cmd("diff", "--name-only", "-z", base+"..."+head, "--")
-	output, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("failed to diff --name-only %s...%s: %w", base, head, err)
-	}
-	return gitparse.SplitNUL(output), nil
-}
-
-// RevListReverse returns commit SHAs reachable from rev, oldest first.
-func (c *Client) RevListReverse(rev string) ([]string, error) {
-	cmd := c.cmd("rev-list", "--reverse", rev)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git rev-list --reverse %s: %w", rev, err)
-	}
-	return gitparse.Lines(out), nil
-}
-
-// CommitterUnixRange returns committer unix timestamps for every commit in
-// rangeSpec (e.g. "origin/_armature..HEAD") in one git process. Empty ranges
-// yield an empty slice, not an error. Order matches `git log` (newest first).
-func (c *Client) CommitterUnixRange(rangeSpec string) ([]int64, error) {
-	rangeSpec = strings.TrimSpace(rangeSpec)
-	if rangeSpec == "" {
-		return nil, fmt.Errorf("git log committer range: range is required")
-	}
-	cmd := c.cmd("log", "--format=%ct", rangeSpec)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git log committer range %s: %w", rangeSpec, err)
-	}
-	return gitparse.CommitterUnix(rangeSpec, out)
-}
-
-// commitWalkConfigPins force walk output independent of user git config.
-// log.diffMerges=separate matches `--diff-merges=separate` (per-parent
-// blocks). The CLI flag alone already overrides hostile log.diffMerges
-// (combined/dense-combined/remerge/off/…); the -c pin stays as belt-and-
-// suspenders. diff.renames=true matches DiffNameOnlyRange rename detection.
-func commitWalkConfigPins() []string {
-	return []string{
-		"-c", "log.diffMerges=separate",
-		"-c", "log.showRoot=true",
-		"-c", "core.quotePath=false",
-		"-c", "color.ui=never",
-		"-c", "color.diff=never",
-		"-c", "log.decorate=false",
-		"-c", "diff.renames=true",
-		"-c", "diff.noprefix=false",
-		"-c", "diff.relative=false",
-	}
-}
-
-// CommitWalkReverse returns every commit reachable from rev, oldest first, in
-// one git process. FirstParent and ChangedFiles use first-parent merge diffs.
-//
-// Walk target is Git 2.34+: `--diff-merges=separate` (Git 2.31+) for
-// per-parent merge diffs, `--root` so log.showRoot=false still emits the
-// root commit, `-z` so core.quotePath cannot C-quote non-ASCII paths.
-// `--diff-merges=separate` repeats merge SHAs once per parent;
-// gitparse.CommitWalk keeps the first block (first-parent diff).
-// Walk-affecting config is pinned via commitWalkConfigPins so user
-// log.diffMerges / showRoot / quotePath / color / decorate / renames /
-// noprefix / relative cannot change the machine-readable output (hash
-// algorithm is still repo-native: SHA-1 40-hex or SHA-256 64-hex OIDs).
-func (c *Client) CommitWalkReverse(rev string) ([]CommitWalkEntry, error) {
-	rev = strings.TrimSpace(rev)
-	if rev == "" {
-		return nil, fmt.Errorf("git log commit walk: rev is required")
-	}
-	args := make([]string, 0, len(commitWalkConfigPins())+8)
-	args = append(args, commitWalkConfigPins()...)
-	args = append(args,
-		"log",
-		"-z",
-		"--reverse",
-		"--diff-merges=separate",
-		"--root",
-		"--name-only",
-		"--format="+gitparse.WalkFormat,
-		rev,
-	)
-	cmd := c.cmd(args...)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git log commit walk %s: %w", rev, err)
-	}
-	entries, parseErr := gitparse.CommitWalk(out)
-	if parseErr != nil {
-		return nil, fmt.Errorf("parse commit walk %s: %w", rev, parseErr)
-	}
-	return entries, nil
-}
-
-// FilesBatchSession is one `git cat-file --batch` process. Read one BlobRef at
-// a time so callers can discard each snapshot before requesting the next
-// (LocateOps must stay O(history) memory, not O(history×log-size)).
-type FilesBatchSession struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	reader *bufio.Reader
-	closed bool
-}
-
-// BeginFilesBatch starts a Git 2.25+ `cat-file --batch` session.
-func (c *Client) BeginFilesBatch() (ports.BlobBatch, error) {
-	cmd := c.cmd("cat-file", "--batch")
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, fmt.Errorf("git cat-file --batch stdin: %w", err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close() //nolint:errcheck // best-effort abort before start
-		return nil, fmt.Errorf("git cat-file --batch stdout: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		_ = stdin.Close() //nolint:errcheck // best-effort abort before start
-		return nil, fmt.Errorf("git cat-file --batch start: %w", err)
-	}
-	return &FilesBatchSession{
-		cmd:    cmd,
-		stdin:  stdin,
-		reader: bufio.NewReader(stdout),
-	}, nil
-}
-
-// Read requests one rev:path and returns its blob. The returned Content is not
-// retained by the session; callers should drop it before the next Read.
-func (s *FilesBatchSession) Read(ref BlobRef) (BlobResult, error) {
-	if s == nil || s.closed {
-		return BlobResult{}, fmt.Errorf("git cat-file --batch: session closed")
-	}
-	line := ref.Rev + ":" + ref.Path + "\n"
-	if _, err := io.WriteString(s.stdin, line); err != nil {
-		return BlobResult{}, fmt.Errorf("git cat-file --batch write %s:%s: %w", ref.Rev, ref.Path, err)
-	}
-	res, err := readCatFileBatchItem(s.reader)
-	if err != nil {
-		return BlobResult{}, fmt.Errorf("git cat-file --batch read %s:%s: %w", ref.Rev, ref.Path, err)
-	}
-	return res, nil
-}
-
-// Close ends the batch session. Safe to call multiple times.
-func (s *FilesBatchSession) Close() error {
-	if s == nil || s.closed {
-		return nil
-	}
-	s.closed = true
-	_ = s.stdin.Close() //nolint:errcheck // closing writer signals EOF to cat-file
-	if err := s.cmd.Wait(); err != nil {
-		return fmt.Errorf("git cat-file --batch: %w", err)
-	}
-	return nil
-}
-
-func readCatFileBatchItem(r *bufio.Reader) (BlobResult, error) {
-	header, err := r.ReadBytes('\n')
-	if err != nil {
-		return BlobResult{}, err
-	}
-	line := strings.TrimSuffix(string(header), "\n")
-	if strings.HasSuffix(line, " missing") {
-		return BlobResult{OK: false}, nil
-	}
-	// <oid> SP <type> SP <size> — oid is 40-hex (SHA-1) or 64-hex (SHA-256).
-	fields := strings.Fields(line)
-	if len(fields) < 3 {
-		return BlobResult{}, fmt.Errorf("bad cat-file header %q", line)
-	}
-	if !gitoid.Valid(fields[0]) {
-		return BlobResult{}, fmt.Errorf("bad cat-file oid in %q: want 40- or 64-hex object id", line)
-	}
-	size, err := strconv.Atoi(fields[len(fields)-1])
-	if err != nil || size < 0 {
-		return BlobResult{}, fmt.Errorf("bad cat-file size in %q: %w", line, err)
-	}
-	content := make([]byte, size)
-	if _, err := io.ReadFull(r, content); err != nil {
-		return BlobResult{}, err
-	}
-	// cat-file --batch appends a trailing LF after the payload.
-	if _, err := r.ReadByte(); err != nil {
-		return BlobResult{}, err
-	}
-	return BlobResult{Content: content, OK: true}, nil
-}
-
-// IsAncestor reports whether anc is an ancestor of desc (inclusive).
-func (c *Client) IsAncestor(anc, desc string) (bool, error) {
-	cmd := c.cmd("merge-base", "--is-ancestor", anc, desc)
-	err := cmd.Run()
-	if err == nil {
-		return true, nil
-	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
-		return false, nil
-	}
-	return false, fmt.Errorf("git merge-base --is-ancestor %s %s: %w", anc, desc, err)
-}
-
-// FirstParent returns the first parent of sha. ok is false for a root commit.
-func (c *Client) FirstParent(sha string) (parent string, ok bool, err error) {
-	cmd := c.cmd("rev-parse", "--verify", sha+"^")
-	out, runErr := cmd.Output()
-	if runErr != nil {
-		var exitErr *exec.ExitError
-		if errors.As(runErr, &exitErr) {
-			return "", false, nil
-		}
-		return "", false, fmt.Errorf("git rev-parse %s^: %w", sha, runErr)
-	}
-	p := strings.TrimSpace(string(out))
-	if p == "" {
-		return "", false, nil
-	}
-	return p, true, nil
-}
-
-// UpdateRef points ref at sha (fully resolved by the caller).
-func (c *Client) UpdateRef(ref, sha string) error {
-	out, err := c.cmd("update-ref", ref, sha).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("git update-ref %s %s: %w\n%s", ref, sha, err, out)
-	}
-	return nil
-}
-
-// DeleteRef removes ref. A missing ref is success.
-func (c *Client) DeleteRef(ref string) error {
-	if _, err := c.ResolveRevision(ref); err != nil {
-		return nil
-	}
-	out, err := c.cmd("update-ref", "-d", ref).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("git update-ref -d %s: %w\n%s", ref, err, out)
-	}
-	return nil
-}
-
-// FirstParentAfter returns first-parent commits of head after base, oldest first.
-func (c *Client) FirstParentAfter(base, head string) ([]string, error) {
-	cmd := c.cmd("rev-list", "--first-parent", "--reverse", base+".."+head)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git rev-list --first-parent %s..%s: %w", base, head, err)
-	}
-	return gitparse.Lines(out), nil
-}
-
-// DiffTwoDot is path-literal `git diff --no-renames base tip` (two-dot combined range).
-func (c *Client) DiffTwoDot(base, tip string) (string, error) {
-	cmd := c.cmd("diff", "--no-ext-diff", "--no-color", "--no-renames", base, tip, "--")
-	output, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("failed to diff %s %s: %w", base, tip, err)
-	}
-	return string(output), nil
-}
-
-// DiffNameOnlyTwoDot is path-literal `git diff --name-only base tip` (no rename detection).
-func (c *Client) DiffNameOnlyTwoDot(base, tip string) ([]string, error) {
-	cmd := c.cmd("diff", "--name-only", "--no-renames", "-z", base, tip, "--")
-	output, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("failed to diff --name-only %s %s: %w", base, tip, err)
-	}
-	return gitparse.SplitNUL(output), nil
-}
-
-// StablePatchID is `git patch-id --stable` of a raw diff. Empty diff is "".
-func (c *Client) StablePatchID(diff string) (string, error) {
-	if strings.TrimSpace(diff) == "" {
-		return "", nil
-	}
-	cmd := c.cmd("patch-id", "--stable")
-	cmd.Stdin = strings.NewReader(diff)
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("git patch-id --stable: %w", err)
-	}
-	fields := strings.Fields(string(out))
-	if len(fields) == 0 {
-		return "", nil
-	}
-	return fields[0], nil
-}
-
-// CommitDiff is the first-parent patch of sha (`git diff sha^ sha`).
-func (c *Client) CommitDiff(sha string) (string, error) {
-	parent, ok, err := c.FirstParent(sha)
-	if err != nil {
-		return "", err
-	}
-	if !ok {
-		return "", fmt.Errorf("commit %s has no first parent", sha)
-	}
-	return c.DiffTwoDot(parent, sha)
-}
-
-// TreeEntry returns mode and object ID at rev:path. Missing paths are empty strings.
-func (c *Client) TreeEntry(rev, path string) (mode, oid string, err error) {
-	cmd := c.cmd("ls-tree", "-z", rev, "--", path)
-	out, runErr := cmd.Output()
-	if runErr != nil {
-		return "", "", fmt.Errorf("git ls-tree %s -- %s: %w", rev, path, runErr)
-	}
-	return gitparse.TreeEntry(rev, path, out)
 }
 
 func (c *Client) initTempBare(errPrefix string) (bare string, bareClient *Client, release func(), err error) {
