@@ -10,21 +10,37 @@ import (
 type repoGit struct{ r *Repo }
 
 func (g repoGit) Output(args ...string) ([]byte, error) {
-	return g.r.output(args...)
+	out, err := g.r.output(args...)
+	if err != nil {
+		return out, err
+	}
+	return out, nil
 }
 
 func (g repoGit) CombinedOutput(args ...string) ([]byte, error) {
-	return g.r.cmd(args...).CombinedOutput()
+	out, err := g.r.cmd(args...).CombinedOutput()
+	if err != nil {
+		return out, err
+	}
+	return out, nil
 }
 
 func (g repoGit) Run(args ...string) error {
-	return g.r.cmd(args...).Run()
+	err := g.r.cmd(args...).Run()
+	if err != nil {
+		return err
+	}
+	return nil
 }
 
 func (g repoGit) OutputStdin(stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := g.r.cmd(args...)
 	cmd.Stdin = stdin
-	return cmd.Output()
+	out, err := cmd.Output()
+	if err != nil {
+		return out, err
+	}
+	return out, nil
 }
 
 func (g repoGit) Start(args ...string) (gitlocal.Proc, error) {

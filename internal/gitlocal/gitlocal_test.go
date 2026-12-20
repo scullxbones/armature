@@ -561,6 +561,13 @@ func TestCatFileBatchItemErrors(t *testing.T) {
 	if err != nil || !got.OK || string(got.Content) != "hi" {
 		t.Fatalf("%+v %v", got, err)
 	}
+	empty, err := readCatFileBatchItem(bufio.NewReader(strings.NewReader(oid + " blob 0\n\n")))
+	if err != nil || !empty.OK || len(empty.Content) != 0 {
+		t.Fatalf("empty blob %+v %v", empty, err)
+	}
+	if _, err := readCatFileBatchItem(bufio.NewReader(strings.NewReader(oid + " blob 0\n"))); err == nil {
+		t.Fatal("empty blob missing trailing LF")
+	}
 }
 
 func TestFilesBatchWriteError(t *testing.T) {

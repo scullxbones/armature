@@ -230,8 +230,7 @@ func (r *Repo) CommitWalkReverse(rev string) ([]ports.CommitWalkEntry, error) {
 	if rev == "" {
 		return nil, fmt.Errorf("git log commit walk: rev is required")
 	}
-	args := make([]string, 0, len(commitWalkConfigPins())+8)
-	args = append(args, commitWalkConfigPins()...)
+	args := append([]string{}, commitWalkConfigPins()...)
 	args = append(args,
 		"log",
 		"-z",

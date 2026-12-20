@@ -10,21 +10,37 @@ import (
 type clientGit struct{ c *Client }
 
 func (g clientGit) Output(args ...string) ([]byte, error) {
-	return g.c.cmd(args...).Output()
+	out, err := g.c.cmd(args...).Output()
+	if err != nil {
+		return out, err
+	}
+	return out, nil
 }
 
 func (g clientGit) CombinedOutput(args ...string) ([]byte, error) {
-	return g.c.cmd(args...).CombinedOutput()
+	out, err := g.c.cmd(args...).CombinedOutput()
+	if err != nil {
+		return out, err
+	}
+	return out, nil
 }
 
 func (g clientGit) Run(args ...string) error {
-	return g.c.cmd(args...).Run()
+	err := g.c.cmd(args...).Run()
+	if err != nil {
+		return err
+	}
+	return nil
 }
 
 func (g clientGit) OutputStdin(stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := g.c.cmd(args...)
 	cmd.Stdin = stdin
-	return cmd.Output()
+	out, err := cmd.Output()
+	if err != nil {
+		return out, err
+	}
+	return out, nil
 }
 
 func (g clientGit) Start(args ...string) (gitlocal.Proc, error) {
