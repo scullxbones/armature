@@ -2,6 +2,7 @@ package gitlocal
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -30,12 +31,10 @@ func (r *Repo) BeginFilesBatch() (ports.BlobBatch, error) {
 	}
 	stdout, err := proc.StdoutPipe()
 	if err != nil {
-		_ = stdin.Close() //nolint:errcheck // best-effort abort before start
-		return nil, fmt.Errorf("git cat-file --batch stdout: %w", err)
+		return nil, closeStdin(stdin, fmt.Errorf("git cat-file --batch stdout: %w", err))
 	}
 	if err := proc.Start(); err != nil {
-		_ = stdin.Close() //nolint:errcheck // best-effort abort before start
-		return nil, fmt.Errorf("git cat-file --batch start: %w", err)
+		return nil, closeStdin(stdin, fmt.Errorf("git cat-file --batch start: %w", err))
 	}
 	return &filesBatch{proc: proc, stdin: stdin, reader: bufio.NewReader(stdout)}, nil
 }
@@ -60,11 +59,19 @@ func (s *filesBatch) Close() error {
 		return nil
 	}
 	s.closed = true
-	_ = s.stdin.Close() //nolint:errcheck // closing writer signals EOF to cat-file
-	if err := s.proc.Wait(); err != nil {
-		return fmt.Errorf("git cat-file --batch: %w", err)
+	closeErr := s.stdin.Close()
+	waitErr := s.proc.Wait()
+	if waitErr != nil {
+		waitErr = fmt.Errorf("git cat-file --batch: %w", waitErr)
 	}
-	return nil
+	return errors.Join(waitErr, closeErr)
+}
+
+func closeStdin(stdin io.WriteCloser, primary error) error {
+	if cerr := stdin.Close(); cerr != nil {
+		return errors.Join(primary, cerr)
+	}
+	return primary
 }
 
 func readCatFileBatchItem(r *bufio.Reader) (ports.BlobResult, error) {

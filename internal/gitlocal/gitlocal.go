@@ -1,6 +1,5 @@
-// Package gitlocal implements the local git port methods shared by the
-// production adapter and the test double. Callers inject process start so
-// environment, PATH, and isolation stay at the composition root.
+// Package gitlocal implements local git port methods. Callers inject process
+// start so environment, PATH, and isolation stay at the composition root.
 package gitlocal
 
 import (

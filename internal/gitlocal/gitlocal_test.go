@@ -465,7 +465,9 @@ func (p *stubProc) StdinPipe() (io.WriteCloser, error) {
 	}
 	r, w := io.Pipe()
 	go func() {
-		_, _ = io.Copy(io.Discard, r) //nolint:errcheck // drain stdin until the session closes
+		if _, err := io.Copy(io.Discard, r); err != nil {
+			return
+		}
 	}()
 	return w, nil
 }
@@ -479,6 +481,18 @@ func (p *stubProc) StdoutPipe() (io.ReadCloser, error) {
 
 func (p *stubProc) Start() error { return p.startErr }
 func (p *stubProc) Wait() error  { return p.waitErr }
+
+type closeFailWriter struct {
+	io.WriteCloser
+	err error
+}
+
+func (w closeFailWriter) Close() error {
+	if err := w.WriteCloser.Close(); err != nil {
+		return errors.Join(w.err, err)
+	}
+	return w.err
+}
 
 func TestFilesBatchSession(t *testing.T) {
 	t.Parallel()
@@ -548,6 +562,57 @@ func TestFilesBatchStartFailures(t *testing.T) {
 	}
 }
 
+func TestFilesBatchStdinCloseErrors(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("close boom")
+	pr, pw := io.Pipe()
+	t.Cleanup(func() {
+		if err := pr.Close(); err != nil {
+			t.Errorf("pipe reader close: %v", err)
+		}
+	})
+	r := Open(t.TempDir(), &fakeGit{startProc: &stubProc{
+		stdoutErr: errors.New("stdout boom"),
+		stdin:     closeFailWriter{WriteCloser: pw, err: boom},
+	}})
+	if _, err := r.BeginFilesBatch(); err == nil || !errors.Is(err, boom) {
+		t.Fatalf("stdout abort close: %v", err)
+	}
+
+	pr2, pw2 := io.Pipe()
+	t.Cleanup(func() {
+		if err := pr2.Close(); err != nil {
+			t.Errorf("pipe reader close: %v", err)
+		}
+	})
+	r = Open(t.TempDir(), &fakeGit{startProc: &stubProc{
+		startErr: errors.New("start boom"),
+		stdout:   io.NopCloser(strings.NewReader("")),
+		stdin:    closeFailWriter{WriteCloser: pw2, err: boom},
+	}})
+	if _, err := r.BeginFilesBatch(); err == nil || !errors.Is(err, boom) {
+		t.Fatalf("start abort close: %v", err)
+	}
+
+	pr3, pw3 := io.Pipe()
+	t.Cleanup(func() {
+		if err := pr3.Close(); err != nil {
+			t.Errorf("pipe reader close: %v", err)
+		}
+	})
+	r = Open(t.TempDir(), &fakeGit{startProc: &stubProc{
+		stdout: io.NopCloser(strings.NewReader("")),
+		stdin:  closeFailWriter{WriteCloser: pw3, err: boom},
+	}})
+	batch, err := r.BeginFilesBatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := batch.Close(); !errors.Is(err, boom) {
+		t.Fatalf("session close: %v", err)
+	}
+}
+
 func TestCatFileBatchItemErrors(t *testing.T) {
 	t.Parallel()
 	cases := []string{
@@ -583,7 +648,9 @@ func TestCatFileBatchItemErrors(t *testing.T) {
 func TestFilesBatchWriteError(t *testing.T) {
 	t.Parallel()
 	pr, pw := io.Pipe()
-	_ = pr.Close() //nolint:errcheck // closed reader makes the next write fail
+	if err := pr.Close(); err != nil {
+		t.Fatal(err)
+	}
 	f := &fakeGit{startProc: &stubProc{
 		stdin:  pw,
 		stdout: io.NopCloser(strings.NewReader("")),
