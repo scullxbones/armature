@@ -36,11 +36,7 @@ func (g repoGit) Run(args ...string) error {
 func (g repoGit) OutputStdin(stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := g.r.cmd(args...)
 	cmd.Stdin = stdin
-	out, err := cmd.Output()
-	if err != nil {
-		return out, err
-	}
-	return out, nil
+	return cmd.Output()
 }
 
 func (g repoGit) Start(args ...string) (gitlocal.Proc, error) {

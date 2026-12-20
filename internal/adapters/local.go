@@ -36,11 +36,7 @@ func (g clientGit) Run(args ...string) error {
 func (g clientGit) OutputStdin(stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := g.c.cmd(args...)
 	cmd.Stdin = stdin
-	out, err := cmd.Output()
-	if err != nil {
-		return out, err
-	}
-	return out, nil
+	return cmd.Output()
 }
 
 func (g clientGit) Start(args ...string) (gitlocal.Proc, error) {
