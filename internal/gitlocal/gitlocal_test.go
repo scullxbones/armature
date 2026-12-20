@@ -96,6 +96,20 @@ func walkArgs(rev string) []string {
 		"--format="+gitparse.WalkFormat, rev)
 }
 
+func setOut(f *fakeGit, out []byte, args ...string) {
+	if f.out == nil {
+		f.out = map[string][]byte{}
+	}
+	f.out[key(args)] = out
+}
+
+func setOutErr(f *fakeGit, err error, args ...string) {
+	if f.outErr == nil {
+		f.outErr = map[string]error{}
+	}
+	f.outErr[key(args)] = err
+}
+
 func TestLocalReadsAndWrites(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -106,32 +120,6 @@ func TestLocalReadsAndWrites(t *testing.T) {
 	parent := gitoid.PadSHA1("b")
 	logLine := sha + "\x00subj\x00a@b\x00date\x00\n"
 	f := &fakeGit{
-		out: map[string][]byte{
-			key([]string{"rev-parse", "--abbrev-ref", "HEAD"}):                                      []byte("main\n"),
-			key([]string{"merge-base", "a", "b"}):                                                   []byte(sha + "\n"),
-			key([]string{"status", "--porcelain", "--ignored"}):                                     []byte(" M file.go\n"),
-			key([]string{"config", "--local", "k"}):                                                 []byte("v\n"),
-			key([]string{"config", "--worktree", "--get", "wk"}):                                    []byte("wv\n"),
-			key([]string{"rev-parse", "--git-common-dir"}):                                          []byte(".git\n"),
-			key([]string{"rev-list", "--count", "HEAD"}):                                            []byte("3\n"),
-			key([]string{"log", "a..b", "--format=" + gitparse.LogPretty, "--"}):                    []byte(logLine),
-			key([]string{"ls-tree", "-r", "--name-only", sha}):                                      []byte("a.go\nb.go\n"),
-			key([]string{"show", sha + ":a.go"}):                                                    []byte("body"),
-			key([]string{"rev-parse", "HEAD"}):                                                      []byte(sha + "\n"),
-			key([]string{"diff", "--name-status", "-M", "-z", "a", "b"}):                            []byte("M\x00a.go\x00"),
-			key([]string{"rev-parse", "--verify", "HEAD^{object}"}):                                 []byte(sha + "\n"),
-			key([]string{"diff", "--name-only", "-z", "a...b", "--"}):                               []byte("a.go\x00"),
-			key([]string{"rev-list", "--reverse", "HEAD"}):                                          []byte(sha + "\n"),
-			key([]string{"log", "--format=%ct", "HEAD"}):                                            []byte("11\n"),
-			key([]string{"rev-parse", "--verify", sha + "^"}):                                       []byte(parent + "\n"),
-			key([]string{"rev-list", "--first-parent", "--reverse", "a..b"}):                        []byte(sha + "\n"),
-			key([]string{"diff", "--no-ext-diff", "--no-color", "--no-renames", "a", "b", "--"}):    []byte("diff"),
-			key([]string{"diff", "--name-only", "--no-renames", "-z", "a", "b", "--"}):              []byte("a.go\x00"),
-			key([]string{"ls-tree", "-z", "HEAD", "--", "a.go"}):                                    []byte("100644 blob " + sha + "\ta.go\x00"),
-			key([]string{"diff", "--no-ext-diff", "--no-color", "--no-renames", parent, sha, "--"}): []byte("pdiff"),
-			key([]string{"rev-parse", "--verify", "refs/x^{object}"}):                               []byte(sha + "\n"),
-			key(walkArgs("HEAD")):                                                                   []byte(sha + "\t11\t" + parent + "\x00\nfile.go\x00\x00"),
-		},
 		combined: map[string][]byte{
 			key([]string{"config", "--local", "k", "v"}):       nil,
 			key([]string{"config", "--worktree", "wk", "wv"}):  nil,
@@ -141,6 +129,30 @@ func TestLocalReadsAndWrites(t *testing.T) {
 		},
 		stdinOut: []byte(sha + " 123\n"),
 	}
+	setOut(f, []byte("main\n"), "rev-parse", "--abbrev-ref", "HEAD")
+	setOut(f, []byte(sha+"\n"), "merge-base", "a", "b")
+	setOut(f, []byte(" M file.go\n"), "status", "--porcelain", "--ignored")
+	setOut(f, []byte("v\n"), "config", "--local", "k")
+	setOut(f, []byte("wv\n"), "config", "--worktree", "--get", "wk")
+	setOut(f, []byte(".git\n"), "rev-parse", "--git-common-dir")
+	setOut(f, []byte("3\n"), "rev-list", "--count", "HEAD")
+	setOut(f, []byte(logLine), "log", "a..b", "--format="+gitparse.LogPretty, "--")
+	setOut(f, []byte("a.go\nb.go\n"), "ls-tree", "-r", "--name-only", sha)
+	setOut(f, []byte("body"), "show", sha+":a.go")
+	setOut(f, []byte(sha+"\n"), "rev-parse", "HEAD")
+	setOut(f, []byte("M\x00a.go\x00"), "diff", "--name-status", "-M", "-z", "a", "b")
+	setOut(f, []byte(sha+"\n"), "rev-parse", "--verify", "HEAD^{object}")
+	setOut(f, []byte("a.go\x00"), "diff", "--name-only", "-z", "a...b", "--")
+	setOut(f, []byte(sha+"\n"), "rev-list", "--reverse", "HEAD")
+	setOut(f, []byte("11\n"), "log", "--format=%ct", "HEAD")
+	setOut(f, []byte(parent+"\n"), "rev-parse", "--verify", sha+"^")
+	setOut(f, []byte(sha+"\n"), "rev-list", "--first-parent", "--reverse", "a..b")
+	setOut(f, []byte("diff"), "diff", "--no-ext-diff", "--no-color", "--no-renames", "a", "b", "--")
+	setOut(f, []byte("a.go\x00"), "diff", "--name-only", "--no-renames", "-z", "a", "b", "--")
+	setOut(f, []byte("100644 blob "+sha+"\ta.go\x00"), "ls-tree", "-z", "HEAD", "--", "a.go")
+	setOut(f, []byte("pdiff"), "diff", "--no-ext-diff", "--no-color", "--no-renames", parent, sha, "--")
+	setOut(f, []byte(sha+"\n"), "rev-parse", "--verify", "refs/x^{object}")
+	setOut(f, []byte(sha+"\t11\t"+parent+"\x00\nfile.go\x00\x00"), walkArgs("HEAD")...)
 
 	r := Open(dir, f)
 	if got, err := r.CurrentBranch(); err != nil || got != "main" {
@@ -259,30 +271,6 @@ func TestLocalErrorPaths(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
 	f := &fakeGit{
-		outErr: map[string]error{
-			key([]string{"rev-parse", "--abbrev-ref", "HEAD"}):                                   boom,
-			key([]string{"merge-base", "a", "b"}):                                                boom,
-			key([]string{"status", "--porcelain", "--ignored"}):                                  boom,
-			key([]string{"config", "--local", "k"}):                                              boom,
-			key([]string{"config", "--worktree", "--get", "wk"}):                                 boom,
-			key([]string{"rev-parse", "--git-common-dir"}):                                       boom,
-			key([]string{"rev-list", "--count", "HEAD"}):                                         boom,
-			key([]string{"log", "a..b", "--format=" + gitparse.LogPretty, "--"}):                 boom,
-			key([]string{"ls-tree", "-r", "--name-only", "sha"}):                                 boom,
-			key([]string{"show", "sha:a.go"}):                                                    boom,
-			key([]string{"rev-parse", "HEAD"}):                                                   boom,
-			key([]string{"diff", "--name-status", "-M", "-z", "a", "b"}):                         boom,
-			key([]string{"rev-parse", "--verify", "HEAD^{object}"}):                              boom,
-			key([]string{"diff", "--name-only", "-z", "a...b", "--"}):                            boom,
-			key([]string{"rev-list", "--reverse", "HEAD"}):                                       boom,
-			key([]string{"log", "--format=%ct", "HEAD"}):                                         boom,
-			key([]string{"rev-parse", "--verify", "sha^"}):                                       boom,
-			key([]string{"rev-list", "--first-parent", "--reverse", "a..b"}):                     boom,
-			key([]string{"diff", "--no-ext-diff", "--no-color", "--no-renames", "a", "b", "--"}): boom,
-			key([]string{"diff", "--name-only", "--no-renames", "-z", "a", "b", "--"}):           boom,
-			key([]string{"ls-tree", "-z", "HEAD", "--", "a.go"}):                                 boom,
-			key(walkArgs("HEAD")):                                                                boom,
-		},
 		combinedErr: map[string]error{
 			key([]string{"config", "--local", "k", "v"}):       boom,
 			key([]string{"config", "--worktree", "wk", "wv"}):  boom,
@@ -301,6 +289,28 @@ func TestLocalErrorPaths(t *testing.T) {
 		},
 		stdinErr: boom,
 	}
+	setOutErr(f, boom, "rev-parse", "--abbrev-ref", "HEAD")
+	setOutErr(f, boom, "merge-base", "a", "b")
+	setOutErr(f, boom, "status", "--porcelain", "--ignored")
+	setOutErr(f, boom, "config", "--local", "k")
+	setOutErr(f, boom, "config", "--worktree", "--get", "wk")
+	setOutErr(f, boom, "rev-parse", "--git-common-dir")
+	setOutErr(f, boom, "rev-list", "--count", "HEAD")
+	setOutErr(f, boom, "log", "a..b", "--format="+gitparse.LogPretty, "--")
+	setOutErr(f, boom, "ls-tree", "-r", "--name-only", "sha")
+	setOutErr(f, boom, "show", "sha:a.go")
+	setOutErr(f, boom, "rev-parse", "HEAD")
+	setOutErr(f, boom, "diff", "--name-status", "-M", "-z", "a", "b")
+	setOutErr(f, boom, "rev-parse", "--verify", "HEAD^{object}")
+	setOutErr(f, boom, "diff", "--name-only", "-z", "a...b", "--")
+	setOutErr(f, boom, "rev-list", "--reverse", "HEAD")
+	setOutErr(f, boom, "log", "--format=%ct", "HEAD")
+	setOutErr(f, boom, "rev-parse", "--verify", "sha^")
+	setOutErr(f, boom, "rev-list", "--first-parent", "--reverse", "a..b")
+	setOutErr(f, boom, "diff", "--no-ext-diff", "--no-color", "--no-renames", "a", "b", "--")
+	setOutErr(f, boom, "diff", "--name-only", "--no-renames", "-z", "a", "b", "--")
+	setOutErr(f, boom, "ls-tree", "-z", "HEAD", "--", "a.go")
+	setOutErr(f, boom, walkArgs("HEAD")...)
 
 	r := Open(t.TempDir(), f)
 	checks := []func() error{
