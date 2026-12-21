@@ -1,5 +1,7 @@
 # Armature
 
+> **We're archiving Armature.** Active development is ending. Read the [postmortem and evaluation results](POSTMORTEM.md) and [what we'll carry into the next project](docs/retrospective.md). The documentation below describes the project as built.
+
 **Git-Native Work Orchestration for Multi-Agent AI Coordination**
 
 > "Every agent decision. Every requirement cited. All of it in git."
