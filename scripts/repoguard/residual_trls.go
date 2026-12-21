@@ -81,10 +81,16 @@ func scanResidualTrlsDir(root, relDir string, idx *allowIndex) ([]string, error)
 			rel = path
 		}
 		rel = filepath.ToSlash(rel)
-		// Product + test Go under cmd/internal; asciinema casts under docs/assets.
-		switch {
-		case strings.HasSuffix(rel, ".go"):
-		case strings.HasSuffix(rel, ".cast"):
+		switch filepath.Ext(rel) {
+		case ".go", ".cast":
+		case ".md", ".sh":
+			if !underDir(rel, "internal/skillsembed") {
+				return nil
+			}
+		case ".svg":
+			if !underDir(rel, "docs/assets") {
+				return nil
+			}
 		default:
 			return nil
 		}

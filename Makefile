@@ -321,6 +321,7 @@ lint: adr-principles
 	@$(GO) run ./scripts/repoguard -check golangci-in-tests .
 	@$(GO) run ./scripts/repoguard -check object-id .
 	@$(GO) run ./scripts/repoguard -check residual-trls .
+	@$(GO) test ./scripts/repoguard -run '^TestResidualTrls'
 	@$(GO) run ./scripts/repoguard -check git-network .
 	@$(GO) run ./scripts/repoguard -check err-swallow .
 	@$(GO) run ./scripts/repoguard -check rev-verify .

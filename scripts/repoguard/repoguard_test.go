@@ -1268,6 +1268,42 @@ func TestResidualTrls_CastFails_REQ_421(t *testing.T) {
 	}
 }
 
+func TestResidualTrls_ShippedTextFails_REQ_427(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{
+		"internal/skillsembed/skills/example/SKILL.md",
+		"internal/skillsembed/skills/example/run.sh",
+		"docs/assets/demo.svg",
+	} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			root := writeTree(t, map[string]string{
+				"go.mod": "module fixture\n\ngo 1.22\n",
+				path:     "controls\ntrls ready\n",
+			})
+			_, errOut, code := runCheck(t, "residual-trls", root)
+			if code == 0 || !strings.Contains(errOut, path+":2: trls ready") {
+				t.Fatalf("expected residual name at %s:2, exit=%d stderr=%s", path, code, errOut)
+			}
+		})
+	}
+}
+
+func TestResidualTrls_EmbeddedTextScope_REQ_427(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{"go.mod": "module fixture\n\ngo 1.22\n"}
+	files["internal/skillsembed/skills/example/SKILL.md"] = "The controls run arm ready.\n"
+	files["internal/skillsembed/skills/example/run.sh"] = "arm ready\n"
+	files["docs/assets/demo.svg"] = "<svg><text>arm</text></svg>\n"
+	files["docs/archive/rename.md"] = "trls was renamed to arm.\n"
+	files["internal/foo/notes.md"] = "trls was renamed to arm.\n"
+	root := writeTree(t, files)
+	out, errOut, code := runCheckAllows(t, "residual-trls", root, nil)
+	if code != 0 {
+		t.Fatalf("expected pass, stdout=%s stderr=%s", out, errOut)
+	}
+}
+
 func TestResidualTrls_CleanPasses_REQ_421(t *testing.T) {
 	t.Parallel()
 	root := writeTree(t, map[string]string{
